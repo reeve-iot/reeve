@@ -505,30 +505,34 @@ debugger call answers as for a session that does not exist.
 ### Waking a parked run
 
 `WorkflowRunWaker` wakes the machine runs that are parked on a trigger or a device property. A trigger fire and a device
-report call it.
+report call it. A run parked on helpers is woken by [the helper grain](#the-helper-grain) of each of them.
 
 A trigger fire finds the runs in the wait index of the run store (`IMachineRunStore.FindWaitersAsync`). A device report
-does not read the index: it gets the runs that wait on the properties it carries from
-[the device grain](#the-device-grain), so it sends no statement to find them. The keys are the ones the blocks name, with
-no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every delivery carries the
-wait sequence of the waiter, and the kernel drops one whose sequence or key is not the run's, so a repeated or late
-delivery does nothing and one fire never passes two waits.
+does not read the index: it gets the runs that wait on the properties it carries from [the device
+grain](#the-device-grain), so it sends no statement to find them. The keys are the ones the blocks name: a trigger id,
+for a property wait the device id and `{deviceId}/{propertyKey}`, and for a helper `helper/{helperId}`. Every delivery
+carries the wait sequence of the waiter, and the kernel drops one whose sequence or key is not the run's, so a repeated
+or late delivery does nothing and one fire never passes two waits.
 
 The two ways follow one rule: a run that waits on a value attaches to its holder, and a run that waits for something
-that happens is looked up when it happens ([constraint](constraints.md#an-object-is-a-grain-only-when-it-holds-something-of-its-own)). A device holds a
-value, which the attach answers with. A trigger fire is an event with nothing to read again, and its lookup is exact: a
-row of the wait index appears with the commit that parks the run and leaves with the commit that ends the park.
+that happens is looked up when it happens
+([constraint](constraints.md#an-object-is-a-grain-only-when-it-holds-something-of-its-own)). A device holds a value,
+which the attach answers with. A helper holds one too, but the attach answers nothing: once the run has attached to
+every helper of its park, it delivers itself one check, which reads them. A trigger fire is an event with nothing to
+read again, and its lookup is exact: a row of the wait index appears with the commit that parks the run and leaves with
+the commit that ends the park.
 
 A fire asks its gate and builds its payload only when a run waits for the trigger. The lookup is complete before the
 fire is answered, so a run the same fire starts afterwards is not woken by it. A device report wakes only the runs whose
 workflow owner may view the device at that moment.
 
-The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the run
-grain also uses for what it hands back, and the workflow grain for a user's cancel whose first call failed. The first call of an empty lane is sent at once. A call that fails, for example
-because the activation meets a block that is not registered yet, is sent again after the retry interval (ten seconds), and
-the calls behind it wait; other runs are not held up. A delivery that finds 256 calls waiting replaces the oldest delivery
-that still waits, with a warning, so the newest value of a property is not the one that is lost. The lanes live in memory:
-a replica that stops loses the calls that were not confirmed as taken, with a warning that counts them.
+The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the
+run grain also uses for what it hands back, the helper grain for its waiting runs, and the workflow grain for a user's
+cancel whose first call failed. The first call of an empty lane is sent at once. A call that fails, for example because
+the activation meets a block that is not registered yet, is sent again after the retry interval (ten seconds), and the
+calls behind it wait; other runs are not held up. A delivery that finds 256 calls waiting replaces the oldest delivery
+that still waits, with a warning, so the newest value of a property is not the one that is lost. The lanes live in
+memory: a replica that stops loses the calls that were not confirmed as taken, with a warning that counts them.
 
 ### A stopping replica leaves the others' grains alone
 
@@ -711,46 +715,63 @@ the evaluations of an expression helper ([evaluation](automation.md#evaluation))
 caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
 
 - **Activation** is one statement that reads the row and raises its `value_version` by 2^20, so two activations never
-  give the same version. The statement announces no configuration change. A helper without a row is answered as
-  unknown, and the grain ends. The grain works with one whole definition of the helper, at first that of the row. Once
-  the [configuration state](#configuration-writes) holds a record of the helper other than the one it held before that
-  statement, the grain takes the name, attached device, expression, debounce and config from it, provided the record
-  has the type and result type of the activation, which never change. A replica that has reloaded another type or
-  result type requests the helper. The request ends the grain once the grain's own replica has reloaded, and the next
-  call starts it from the stored row. An activation of an expression helper requests one evaluation, which makes up
-  for one that ran or waited when the previous activation ended.
-- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `SourceSwitched`, `Reset` and `Refused`. `SourceSwitched` drops
-  the replica's view of the device before it requests an evaluation, so the evaluation reads the new source even when
-  the replica has not yet heard of the switch. It and `InputsChanged` carry the time of a report that
-  [arrived too late to start an automation](automation.md#evaluation). A refusal of a value is an answer, not
-  an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
-  and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
-  with the held value announces nothing, and an evaluation that moves neither the value nor the status stores nothing.
-  The grain announces a change in the same stretch as it takes it, so the changes of a helper keep their order. A
-  listener of the state feed therefore never waits for a helper grain. A grain on a replica that is stopping hands the
-  change of a `Set` or `Increment` back, and the caller's replica announces it, because the stopping one no longer
-  listens. Two changes handed back at nearly the same moment may be announced in either order.
-- **The writer.** `HelperValueWriter`, one per replica, stores changed values together within 250 ms, as
-  [the writer of device states](#states-are-stored-later) does. A row is written only while the helper has the type and
-  result type it was held under and the stored version is lower. A refused row, and a row of a removed helper, is told
-  to the grain, which ends, and its next caller starts it from the stored row.
+  give the same version. The statement announces no configuration change. A helper without a row is answered as unknown,
+  and the grain ends. The grain works with one whole definition of the helper, at first that of the row. Once the
+  [configuration state](#configuration-writes) holds a record of the helper other than the one it held before that
+  statement, the grain takes the name, attached device, expression, debounce and config from it, provided the record has
+  the type and result type of the activation, which never change. A replica that has reloaded another type or result
+  type requests the helper. The request ends the grain once the grain's own replica has reloaded, and the next call
+  starts it from the stored row. An activation of an expression helper requests one evaluation, which makes up for one
+  that ran or waited when the previous activation ended. Before the statement the grain reads from the wait index the
+  runs that wait on the helper, and after it asks each of them to check ([waiting runs](#runs-waiting-on-a-helper)).
+- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `SourceSwitched`, `Reset`, `Refused`, `Attach` and `Detach`.
+  `SourceSwitched` drops the replica's view of the device before it requests an evaluation, so the evaluation reads the
+  new source even when the replica has not yet heard of the switch. It and `InputsChanged` carry the time of a report
+  that [arrived too late to start an automation](automation.md#evaluation). A refusal of a value is an answer, not an
+  exception. `Read`, `Reset`, `Refused`, `Attach` and `Detach` give up after 2 s. Each accepted value or status raises
+  the version by one and is handed to the writer. `Set` always stores and announces the value. An evaluation or an
+  increment that ends with the held value announces nothing, and an evaluation that moves neither the value nor the
+  status stores nothing. The grain announces a change in the same stretch as it takes it, so the changes of a helper
+  keep their order. A listener of the state feed therefore never waits for a helper grain. A grain on a replica that is
+  stopping hands the change of a `Set` or `Increment` back, and the caller's replica announces it, because the stopping
+  one no longer listens. Two changes handed back at nearly the same moment may be announced in either order.
+- **The writer.** `HelperValueWriter`, one per replica, stores changed values together within 250 ms, as [the writer of
+  device states](#states-are-stored-later) does. A row is written only while the helper has the type and result type it
+  was held under and the stored version is lower. A refused row, and a row of a removed helper, is told to the grain,
+  which ends, and its next caller starts it from the stored row.
 - **Reset** follows the commit of a change of the type, the result type or the config, and of a removal, also by the
-  removal of the device. It cancels the running evaluation, has the writer store what it holds and ends the grain. A
-  value accepted between the read of the grain that a type change makes and the reset was announced, and is then
-  refused with a warning. A change whose reset failed holds once the grain's replica has reloaded the configuration.
-  An expression helper whose type changed that way is evaluated at the next call to it.
+  removal of the device. It cancels the running evaluation, has the writer store what it holds, asks the waiting runs to
+  check and ends the grain. A value accepted between the read of the grain that a type change makes and the reset was
+  announced, and is then refused with a warning. A change whose reset failed holds once the grain's replica has reloaded
+  the configuration. An expression helper whose type changed that way is evaluated at the next call to it.
 - **The end of an activation** cancels the running evaluation and waits until the writer has stored what it holds. An
   orderly stop therefore loses nothing while the database answers.
 - **A crash** takes with it at most the last 250 ms of helper values, those set by hand included, or everything since
   the database stopped answering. A run that set such a value goes on. While a dead replica is being noticed, a call to
   a helper it held fails or waits.
 
-**Who asks it.** The value and increment calls of the API, the blocks and scripts that write a helper, state conditions
-of triggers, helper expressions and the reads of a helper. A list asks the grains of the listed helpers all at once and
-shows the stored value of one that does not answer, so the first list after a start activates every listed helper on
-that replica. An expression asks the grains of the helpers it reads once per evaluation and takes their type and value
-from that answer; a grain that does not answer fails the evaluation. Compiling, saving and starting a run read the types
-from PostgreSQL.
+#### Runs waiting on a helper
+
+A run parked on a helper key attaches to the helper's grain after the commit of the park, and then delivers itself one
+check, so a change made between the evaluation that parked it and the attach is seen. The grain keeps the waiting runs
+in memory, each with its wait sequence. It asks all of them to check when `Set`, `Increment` or an evaluation changes
+the value, on a replica that is stopping too, and at a reset, which follows a removal. A change of the status alone asks
+nobody, and neither does a rename of the helper. A check is a delivery with no value and no data: the run reads the
+helpers itself, and an unsatisfied check writes nothing.
+
+The list is not carried with a moved activation. Every activation of a helper that has a row reads it from the wait
+index and asks each run once, which covers a restart, a move, a crash and a change whose delivery was lost. It needs a
+caller: a change that a dead replica stored but did not deliver is seen when something next activates the helper's
+grain, and a run that nothing else wakes ends at its timeout. The run detaches as it does from a device ([waiting
+runs](#waiting-runs)). An entry left by a run that ended while its grain was not active is removed after the next check,
+which the run grain answers with a detach, or with the end of the helper's activation.
+
+**Who asks it.** The run grains of the runs that wait on it, the value and increment calls of the API, the blocks and
+scripts that write a helper, state conditions of triggers, helper expressions and the reads of a helper. A list asks the
+grains of the listed helpers all at once and shows the stored value of one that does not answer, so the first list after
+a start activates every listed helper on that replica. An expression asks the grains of the helpers it reads once per
+evaluation and takes their type and value from that answer; a grain that does not answer fails the evaluation.
+Compiling, saving and starting a run read the types from PostgreSQL.
 
 ## Replica identity
 
