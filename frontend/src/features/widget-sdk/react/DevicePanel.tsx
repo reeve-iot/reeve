@@ -1,11 +1,11 @@
 import { useMemo } from 'react'
 import { resolveDeviceCommandTarget, type DeviceCommandTarget } from '../../devices/commandTarget'
 import { DeviceControlPanel } from '../../devices/DeviceControlPanel'
-import type { HostDeviceView } from '../contract/refs'
+import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { useWidgetHost } from './WidgetHostContext'
 
 interface DevicePanelProps {
-  view: HostDeviceView
+  view: { model: TypedDeviceSummary | TypedDeviceDetail; canControl: boolean }
   compact?: boolean
   showExtraInfo?: boolean
   collapsiblePreview?: boolean

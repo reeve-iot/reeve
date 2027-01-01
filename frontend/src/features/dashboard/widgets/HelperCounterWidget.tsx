@@ -1,5 +1,3 @@
-import { useMemo } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import AddIcon from '@mui/icons-material/Add'
 import RemoveIcon from '@mui/icons-material/Remove'
 import Alert from '@mui/material/Alert'
@@ -7,62 +5,17 @@ import Box from '@mui/material/Box'
 import CircularProgress from '@mui/material/CircularProgress'
 import IconButton from '@mui/material/IconButton'
 import Typography from '@mui/material/Typography'
-import { apiClient } from '../../../lib/api'
-import { useCanChangeHelper } from './useCanChangeHelper'
-import { queryKeys } from '../../../lib/queryKeys'
-import { type CounterHelperConfig, type Helper, parseHelperConfig } from '../../../contracts/helperContracts'
 import type { HelperCounterWidget as HelperCounterWidgetType } from '../types'
-import { useReportRemovedTargets } from '../../widget-sdk/react/removedTargetReport'
-import { isRemovedTarget } from '../../../lib/missingReferences'
-import { helperQueryOptions, useHelperRealtime } from '../../helpers/helperRealtime'
+import { useAct } from '../../widget-sdk/react/useAct'
+import { useWatch } from '../../widget-sdk/react/useWatch'
 
 interface Props {
   widget: HelperCounterWidgetType
 }
 
 export function HelperCounterWidget({ widget }: Props) {
-  const queryClient = useQueryClient()
-  useHelperRealtime()
-
-  const { data: helper, isLoading, error } = useQuery({
-    queryKey: queryKeys.helper(widget.helperId),
-    ...helperQueryOptions,
-    queryFn: () => apiClient.helpers.get(widget.helperId),
-    enabled: !!widget.helperId,
-  })
-  const canChange = useCanChangeHelper(helper)
-
-  const config = useMemo<CounterHelperConfig>(
-    () => (helper ? (parseHelperConfig(helper.configJson) as CounterHelperConfig) : {}),
-    [helper],
-  )
-
-  const mutation = useMutation({
-    mutationFn: (delta: number) => apiClient.helpers.increment(widget.helperId, { delta }),
-    onMutate: async (delta) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.helper(widget.helperId) })
-      const previous = queryClient.getQueryData<Helper>(queryKeys.helper(widget.helperId))
-      if (previous) {
-        const current = Number(previous.valueJson) || 0
-        queryClient.setQueryData<Helper>(queryKeys.helper(widget.helperId), {
-          ...previous,
-          valueJson: String(current + delta),
-        })
-      }
-      return { previous }
-    },
-    onError: (_error, _delta, ctx) => {
-      if (ctx?.previous) {
-        queryClient.setQueryData(queryKeys.helper(widget.helperId), ctx.previous)
-      }
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
-    },
-  })
-
-  const removed = isRemovedTarget(error)
-  useReportRemovedTargets(removed ? [{ kind: 'helper', targetId: widget.helperId }] : [])
+  const watched = useWatch(widget.helperId ? { kind: 'helper', id: widget.helperId } : null)
+  const { act, isPending, error } = useAct({ onError: 'inline' })
 
   if (!widget.helperId) {
     return (
@@ -72,7 +25,7 @@ export function HelperCounterWidget({ widget }: Props) {
     )
   }
 
-  if (isLoading) {
+  if (watched.status === 'loading') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', minHeight: 80 }}>
         <CircularProgress size={20} />
@@ -80,9 +33,9 @@ export function HelperCounterWidget({ widget }: Props) {
     )
   }
 
-  if (removed) return null
+  if (watched.status === 'missing') return null
 
-  if (error || !helper) {
+  if (watched.status === 'failed') {
     return (
       <Box sx={{ p: 2 }}>
         <Alert severity="error">Helper could not be loaded</Alert>
@@ -90,8 +43,11 @@ export function HelperCounterWidget({ widget }: Props) {
     )
   }
 
+  const helper = watched.value
+
   const value = Number(helper.valueJson) || 0
-  const step = config.defaultIncrement ?? 1
+  const step = helper.settings.defaultIncrement ?? 1
+  const increment = (delta: number) => act({ kind: 'incrementHelper', helperId: widget.helperId, delta })
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '100%', p: 1.5, gap: 0.5 }}>
@@ -99,8 +55,8 @@ export function HelperCounterWidget({ widget }: Props) {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
         <IconButton
           color="primary"
-          onClick={() => mutation.mutate(-step)}
-          disabled={mutation.isPending || !canChange}
+          onClick={() => increment(-step)}
+          disabled={isPending || !helper.canChange}
           aria-label={`Decrement ${helper.name}`}
           data-testid={`helper-counter-dec-${helper.name}`}
         >
@@ -111,15 +67,15 @@ export function HelperCounterWidget({ widget }: Props) {
         </Typography>
         <IconButton
           color="primary"
-          onClick={() => mutation.mutate(step)}
-          disabled={mutation.isPending || !canChange}
+          onClick={() => increment(step)}
+          disabled={isPending || !helper.canChange}
           aria-label={`Increment ${helper.name}`}
           data-testid={`helper-counter-inc-${helper.name}`}
         >
           <AddIcon />
         </IconButton>
       </Box>
-      {mutation.error ? <Alert severity="error">{mutation.error.message}</Alert> : null}
+      {error ? <Alert severity="error">{error.message}</Alert> : null}
     </Box>
   )
 }

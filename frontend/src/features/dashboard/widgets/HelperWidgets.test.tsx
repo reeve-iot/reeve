@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/apiErrors'
 import { queryClient } from '../../../lib/queryClient'
-import { queryKeys } from '../../../lib/queryKeys'
 import type { Helper } from '../../../contracts/helperContracts'
 import { render } from '../../../test/render'
 import { buildUser, testIds, typedDeviceDetailsFixture } from '../../../test/fixtures'
@@ -88,7 +87,7 @@ afterEach(() => {
 
 describe('HelperBooleanWidget', () => {
   it('renders the helper name and current value (false = off)', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeBoolHelper('false'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeBoolHelper('false')])
 
     render(<HelperBooleanWidget widget={boolWidget} />)
 
@@ -98,7 +97,7 @@ describe('HelperBooleanWidget', () => {
   })
 
   it('renders with value true = checked', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeBoolHelper('true'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeBoolHelper('true')])
 
     render(<HelperBooleanWidget widget={boolWidget} />)
 
@@ -114,7 +113,7 @@ describe('HelperBooleanWidget', () => {
 
   it('calls setValue with correct valueJson when toggle is flipped', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeBoolHelper('false'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeBoolHelper('false')])
     const setValueSpy = vi.spyOn(apiClient.helpers, 'setValue').mockResolvedValue(makeBoolHelper('true'))
 
     render(<HelperBooleanWidget widget={boolWidget} />)
@@ -132,7 +131,7 @@ describe('HelperBooleanWidget', () => {
 
   it('calls setValue with false when toggle is flipped from on to off', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeBoolHelper('true'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeBoolHelper('true')])
     const setValueSpy = vi.spyOn(apiClient.helpers, 'setValue').mockResolvedValue(makeBoolHelper('false'))
 
     render(<HelperBooleanWidget widget={boolWidget} />)
@@ -151,7 +150,7 @@ describe('HelperBooleanWidget', () => {
 
 describe('HelperNumberWidget', () => {
   it('renders the display name and current value', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeNumberHelper('21.5'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeNumberHelper('21.5')])
 
     render(<HelperNumberWidget widget={numberWidget} />)
 
@@ -160,7 +159,7 @@ describe('HelperNumberWidget', () => {
   })
 
   it('shows slider when min/max are configured', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeNumberHelper('21.5', '{"min":10,"max":30}'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeNumberHelper('21.5', '{"min":10,"max":30}')])
 
     render(<HelperNumberWidget widget={numberWidget} />)
 
@@ -170,7 +169,7 @@ describe('HelperNumberWidget', () => {
   })
 
   it('shows text input when no min/max configured', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeNumberHelper('21.5', '{}'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeNumberHelper('21.5', '{}')])
 
     render(<HelperNumberWidget widget={numberWidget} />)
 
@@ -187,7 +186,7 @@ describe('HelperNumberWidget', () => {
 
   it('calls setValue when text input value changes and blurs', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeNumberHelper('21.5', '{}'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeNumberHelper('21.5', '{}')])
     const setValueSpy = vi.spyOn(apiClient.helpers, 'setValue').mockResolvedValue(makeNumberHelper('25'))
 
     render(<HelperNumberWidget widget={numberWidget} />)
@@ -211,7 +210,7 @@ describe('HelperNumberWidget', () => {
 
 describe('HelperCounterWidget', () => {
   it('renders the display name and current value', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeCounterHelper('5'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeCounterHelper('5')])
 
     render(<HelperCounterWidget widget={counterWidget} />)
 
@@ -220,7 +219,7 @@ describe('HelperCounterWidget', () => {
   })
 
   it('shows increment and decrement buttons', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeCounterHelper('5'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeCounterHelper('5')])
 
     render(<HelperCounterWidget widget={counterWidget} />)
 
@@ -237,7 +236,7 @@ describe('HelperCounterWidget', () => {
 
   it('calls increment with +step when + button is clicked', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeCounterHelper('5'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeCounterHelper('5')])
     const incrementSpy = vi.spyOn(apiClient.helpers, 'increment').mockResolvedValue(makeCounterHelper('6'))
 
     render(<HelperCounterWidget widget={counterWidget} />)
@@ -255,7 +254,7 @@ describe('HelperCounterWidget', () => {
 
   it('calls increment with -step when - button is clicked', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeCounterHelper('5'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeCounterHelper('5')])
     const incrementSpy = vi.spyOn(apiClient.helpers, 'increment').mockResolvedValue(makeCounterHelper('4'))
 
     render(<HelperCounterWidget widget={counterWidget} />)
@@ -273,9 +272,7 @@ describe('HelperCounterWidget', () => {
 
   it('uses defaultIncrement from config as step', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(
-      makeCounterHelper('0', '{"min":0,"max":100,"defaultIncrement":5}'),
-    )
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeCounterHelper('0', '{"min":0,"max":100,"defaultIncrement":5}')])
     const incrementSpy = vi.spyOn(apiClient.helpers, 'increment').mockResolvedValue(makeCounterHelper('5'))
 
     render(<HelperCounterWidget widget={counterWidget} />)
@@ -294,8 +291,7 @@ describe('HelperCounterWidget', () => {
 
 describe('helper widgets on a failed read', () => {
   it('keeps a load failure apart from a removal', async () => {
-    queryClient.removeQueries({ queryKey: queryKeys.helper(HELPER_ID) })
-    vi.spyOn(apiClient.helpers, 'get').mockRejectedValue(new ApiError('Server error', 500))
+    vi.spyOn(apiClient.helpers, 'list').mockRejectedValue(new ApiError('Server error', 500))
     render(<HelperCounterWidget widget={counterWidget} />)
 
     expect(await screen.findByText('Helper could not be loaded')).toBeInTheDocument()
@@ -309,7 +305,7 @@ describe('helper widgets for a dashboard viewer without device control', () => {
   })
 
   it('shows a boolean helper without a toggle the server would refuse', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeBoolHelper('true'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeBoolHelper('true')])
 
     render(<HelperBooleanWidget widget={boolWidget} />)
 
@@ -319,7 +315,7 @@ describe('helper widgets for a dashboard viewer without device control', () => {
   })
 
   it('shows a counter without increment buttons the server would refuse', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeCounterHelper('5'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeCounterHelper('5')])
 
     render(<HelperCounterWidget widget={counterWidget} />)
 
@@ -329,7 +325,7 @@ describe('helper widgets for a dashboard viewer without device control', () => {
   })
 
   it('shows a number helper without an input the server would refuse', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeNumberHelper('21.5', '{}'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeNumberHelper('21.5', '{}')])
 
     render(<HelperNumberWidget widget={numberWidget} />)
 
@@ -339,7 +335,7 @@ describe('helper widgets for a dashboard viewer without device control', () => {
 
   it('offers the controls once the user can control devices', async () => {
     useAuthStore.setState({ user: buildUser(['dashboards.view', 'devices.control'], ['Family Member']), status: 'authenticated' })
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(makeBoolHelper('false'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeBoolHelper('false')])
 
     render(<HelperBooleanWidget widget={boolWidget} />)
 
@@ -357,7 +353,7 @@ describe('helper widgets on a helper attached to a device', () => {
     ['a device the user may only view', testIds.logicalHallSensor, false],
     ['a device the user can control', testIds.logicalKitchenLight, true],
   ])('offers the counter buttons on %s only when the user can control it', async (_case, deviceId, enabled) => {
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue({ ...makeCounterHelper('5'), attachedToLogicalDeviceId: deviceId })
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([{ ...makeCounterHelper('5'), attachedToLogicalDeviceId: deviceId }])
 
     render(<HelperCounterWidget widget={counterWidget} />)
 
@@ -374,11 +370,151 @@ describe('helper widgets on a helper attached to a device', () => {
 
   it('offers the toggle on a view-only device to a user who manages helpers', async () => {
     useAuthStore.setState({ user: buildUser(['dashboards.view', 'helpers.manage'], ['Admin']), status: 'authenticated' })
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue({ ...makeBoolHelper('false'), attachedToLogicalDeviceId: testIds.logicalHallSensor })
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([{ ...makeBoolHelper('false'), attachedToLogicalDeviceId: testIds.logicalHallSensor }])
 
     render(<HelperBooleanWidget widget={boolWidget} />)
 
     expect(await screen.findByRole('switch')).toBeEnabled()
     expect(apiClient.devices.getTypedDevicesBulk).not.toHaveBeenCalled()
+  })
+})
+
+function serve(helper: Helper) {
+  vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([helper])
+}
+
+function held() {
+  let reject!: (error: Error) => void
+  const promise = new Promise<Helper>((_resolve, onReject) => {
+    reject = onReject
+  })
+  return { promise, reject }
+}
+
+const notifications = vi.fn()
+
+describe('helper widgets while reading', () => {
+  it.each([
+    ['boolean', <HelperBooleanWidget widget={boolWidget} />],
+    ['number', <HelperNumberWidget widget={numberWidget} />],
+    ['counter', <HelperCounterWidget widget={counterWidget} />],
+  ])('spins and then says the %s helper could not be loaded', async (_name, widget) => {
+    vi.spyOn(apiClient.helpers, 'list').mockRejectedValue(new ApiError('Server error', 500))
+
+    render(widget)
+
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    expect(await screen.findByText('Helper could not be loaded')).toBeInTheDocument()
+  })
+})
+
+describe('helper widgets while a value is written', () => {
+  beforeEach(() => window.addEventListener('reeve:notification', notifications))
+  afterEach(() => {
+    window.removeEventListener('reeve:notification', notifications)
+    notifications.mockReset()
+  })
+
+  it('shows the switch flipped and locked, and puts it back with the reason when the write fails', async () => {
+    serve(makeBoolHelper('false'))
+    const write = held()
+    vi.spyOn(apiClient.helpers, 'setValue').mockReturnValue(write.promise)
+    render(<HelperBooleanWidget widget={boolWidget} />)
+    const toggle = await screen.findByRole('switch')
+
+    await setupUser().click(toggle)
+
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(toggle).toBeDisabled()
+
+    write.reject(new Error('Refused by the server'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused by the server')
+    await waitFor(() => expect(toggle).not.toBeChecked())
+    expect(toggle).toBeEnabled()
+    expect(notifications).not.toHaveBeenCalled()
+  })
+
+  it('counts at once, locks both buttons, and puts the count back with the reason', async () => {
+    serve(makeCounterHelper('5'))
+    const write = held()
+    vi.spyOn(apiClient.helpers, 'increment').mockReturnValue(write.promise)
+    render(<HelperCounterWidget widget={counterWidget} />)
+    const increment = await screen.findByTestId('helper-counter-inc-button_presses')
+    const value = screen.getByTestId('helper-counter-value-button_presses')
+
+    await setupUser().click(increment)
+
+    await waitFor(() => expect(value).toHaveTextContent('6'))
+    expect(increment).toBeDisabled()
+    expect(screen.getByTestId('helper-counter-dec-button_presses')).toBeDisabled()
+
+    write.reject(new Error('Refused by the server'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused by the server')
+    await waitFor(() => expect(value).toHaveTextContent('5'))
+    expect(notifications).not.toHaveBeenCalled()
+  })
+
+  it('shows the typed number at once, locks the field, and puts the number back with the reason', async () => {
+    serve(makeNumberHelper('21.5', '{"unit":"°C"}'))
+    const write = held()
+    const setValue = vi.spyOn(apiClient.helpers, 'setValue').mockReturnValue(write.promise)
+    render(<HelperNumberWidget widget={numberWidget} />)
+    const input = (await screen.findByTestId('helper-number-input-thermostat')).querySelector('input') as HTMLInputElement
+    expect(screen.getByText('°C')).toBeInTheDocument()
+    const user = setupUser()
+
+    await user.clear(input)
+    await user.type(input, '25{Enter}')
+
+    expect(await screen.findByRole('heading', { level: 6 })).toHaveTextContent('25°C')
+    expect(input).toBeDisabled()
+    expect(setValue).toHaveBeenCalledWith(HELPER_ID, { valueJson: '25' })
+
+    write.reject(new Error('Refused by the server'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused by the server')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 6 })).toHaveTextContent('21.5°C'))
+    expect(input).toHaveValue('21.5')
+    expect(notifications).not.toHaveBeenCalled()
+  })
+
+  it('does not write a number that was not changed', async () => {
+    serve(makeNumberHelper('21.5', '{}'))
+    const setValue = vi.spyOn(apiClient.helpers, 'setValue')
+    render(<HelperNumberWidget widget={numberWidget} />)
+    const input = (await screen.findByTestId('helper-number-input-thermostat')).querySelector('input') as HTMLInputElement
+    const user = setupUser()
+
+    await user.click(input)
+    await user.tab()
+
+    expect(setValue).not.toHaveBeenCalled()
+  })
+
+  it('writes the number a slider is moved to', async () => {
+    serve(makeNumberHelper('21', '{"min":10,"max":30,"step":1}'))
+    const setValue = vi.spyOn(apiClient.helpers, 'setValue').mockResolvedValue(makeNumberHelper('22'))
+    render(<HelperNumberWidget widget={numberWidget} />)
+    const slider = await screen.findByRole('slider')
+
+    slider.focus()
+    await setupUser().keyboard('{ArrowRight}')
+
+    await waitFor(() => expect(setValue).toHaveBeenCalledWith(HELPER_ID, { valueJson: '22' }))
+  })
+
+  it('shows a dash for a number that is none, and zero for a count that is none', async () => {
+    serve(makeNumberHelper('unknown', '{}'))
+    const { unmount } = render(<HelperNumberWidget widget={numberWidget} />)
+    expect(await screen.findByRole('heading', { level: 6 })).toHaveTextContent('—')
+    unmount()
+    queryClient.clear()
+    vi.restoreAllMocks()
+
+    serve(makeCounterHelper('unknown'))
+    render(<HelperCounterWidget widget={counterWidget} />)
+    expect(await screen.findByTestId('helper-counter-value-button_presses')).toHaveTextContent('0')
   })
 })

@@ -1,40 +1,26 @@
-import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import CircularProgress from '@mui/material/CircularProgress'
 import Slider from '@mui/material/Slider'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { apiClient } from '../../../lib/api'
-import { useCanChangeHelper } from './useCanChangeHelper'
-import { queryKeys } from '../../../lib/queryKeys'
-import { type Helper, type NumberHelperConfig, parseHelperConfig } from '../../../contracts/helperContracts'
 import type { HelperNumberWidget as HelperNumberWidgetType } from '../types'
-import { useReportRemovedTargets } from '../../widget-sdk/react/removedTargetReport'
-import { isRemovedTarget } from '../../../lib/missingReferences'
 import { DecimalField } from '../../../components/DecimalField'
 import { canonicalDecimalText } from '../../../lib/decimal'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
-import { helperQueryOptions, useHelperRealtime } from '../../helpers/helperRealtime'
+import { useAct } from '../../widget-sdk/react/useAct'
+import { useWatch } from '../../widget-sdk/react/useWatch'
 
 interface Props {
   widget: HelperNumberWidgetType
 }
 
 export function HelperNumberWidget({ widget }: Props) {
-  const queryClient = useQueryClient()
-  useHelperRealtime()
+  const watched = useWatch(widget.helperId ? { kind: 'helper', id: widget.helperId } : null)
+  const { act, isPending, error } = useAct({ onError: 'inline' })
 
-  const { data: helper, isLoading, error } = useQuery({
-    queryKey: queryKeys.helper(widget.helperId),
-    ...helperQueryOptions,
-    queryFn: () => apiClient.helpers.get(widget.helperId),
-    enabled: !!widget.helperId,
-  })
-  const canChange = useCanChangeHelper(helper)
-
-  const canonicalValue = helper?.valueJson ?? ''
+  const canonicalValue = watched.status === 'ready' ? watched.value.valueJson : ''
   const [draftState, setDraftState] = useState<{ value: number | null; synced: string }>({ value: null, synced: '' })
   if (draftState.synced !== canonicalValue) {
     setDraftState({ value: canonicalValue.trim() === '' ? null : Number(canonicalValue), synced: canonicalValue })
@@ -42,34 +28,6 @@ export function HelperNumberWidget({ widget }: Props) {
   const draft = draftState.value
   const inputGuard = useDecimalGuard()
   const setDraft = (value: number | null) => setDraftState((prev) => ({ ...prev, value }))
-
-  const config = useMemo<NumberHelperConfig>(
-    () => (helper ? (parseHelperConfig(helper.configJson) as NumberHelperConfig) : {}),
-    [helper],
-  )
-
-  const mutation = useMutation({
-    mutationFn: (valueJson: string) => apiClient.helpers.setValue(widget.helperId, { valueJson }),
-    onMutate: async (next) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.helper(widget.helperId) })
-      const previous = queryClient.getQueryData<Helper>(queryKeys.helper(widget.helperId))
-      if (previous) {
-        queryClient.setQueryData<Helper>(queryKeys.helper(widget.helperId), { ...previous, valueJson: next })
-      }
-      return { previous }
-    },
-    onError: (_error, _value, ctx) => {
-      if (ctx?.previous) {
-        queryClient.setQueryData(queryKeys.helper(widget.helperId), ctx.previous)
-      }
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['helpers'] })
-    },
-  })
-
-  const removed = isRemovedTarget(error)
-  useReportRemovedTargets(removed ? [{ kind: 'helper', targetId: widget.helperId }] : [])
 
   if (!widget.helperId) {
     return (
@@ -79,7 +37,7 @@ export function HelperNumberWidget({ widget }: Props) {
     )
   }
 
-  if (isLoading) {
+  if (watched.status === 'loading') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', minHeight: 80 }}>
         <CircularProgress size={20} />
@@ -87,9 +45,9 @@ export function HelperNumberWidget({ widget }: Props) {
     )
   }
 
-  if (removed) return null
+  if (watched.status === 'missing') return null
 
-  if (error || !helper) {
+  if (watched.status === 'failed') {
     return (
       <Box sx={{ p: 2 }}>
         <Alert severity="error">Helper could not be loaded</Alert>
@@ -97,6 +55,9 @@ export function HelperNumberWidget({ widget }: Props) {
     )
   }
 
+  const helper = watched.value
+
+  const config = helper.settings
   const numericValue = Number(helper.valueJson)
   const hasMinMax = typeof config.min === 'number' && typeof config.max === 'number'
 
@@ -104,7 +65,7 @@ export function HelperNumberWidget({ widget }: Props) {
     if (value === null || !Number.isFinite(value) || inputGuard.blocked) return
     const canonical = canonicalDecimalText(value)
     if (canonical === helper.valueJson) return
-    mutation.mutate(canonical)
+    act({ kind: 'setHelper', helperId: widget.helperId, valueJson: canonical })
   }
 
   return (
@@ -122,7 +83,7 @@ export function HelperNumberWidget({ widget }: Props) {
             min={config.min ?? 0}
             max={config.max ?? 100}
             step={config.step ?? undefined}
-            disabled={mutation.isPending || !canChange}
+            disabled={isPending || !helper.canChange}
             onChange={(_event, value) => {
               if (typeof value === 'number') setDraft(value)
             }}
@@ -148,14 +109,14 @@ export function HelperNumberWidget({ widget }: Props) {
                 ;(event.target as HTMLInputElement).blur()
               }
             }}
-            disabled={mutation.isPending || !canChange}
+            disabled={isPending || !helper.canChange}
             data-testid={`helper-number-input-${helper.name}`}
             sx={{ mt: 1 }}
           />
         </DecimalGuardContext>
       )}
 
-      {mutation.error ? <Alert severity="error">{mutation.error.message}</Alert> : null}
+      {error ? <Alert severity="error">{error.message}</Alert> : null}
     </Box>
   )
 }

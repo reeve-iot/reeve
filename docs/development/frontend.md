@@ -201,7 +201,7 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 ### The device list
 
-- It is one query. Every reader (home screen, room widgets, pickers, trigger forms) uses the shared typed-devices query options and narrows with `select`. Realtime patches that single entry.
+- It is one query. Every reader (home screen, room widgets through the widget host, pickers, trigger forms) uses the shared typed-devices query options and narrows the result to what it needs. Realtime patches that single entry.
 - After a command or scene, mark the list stale without refetching. Refetch only when membership changes (an access edit, new devices).
 - A device-state push that arrives during a post-command detail read wins over that read.
 - The list is read in its lean view (`view=lean`): no `capabilities` rows, an empty `unmappedProperties`, no null members. A mirrored member the list can omit is `.nullish()` or `.nullable().default(null)`.
@@ -210,9 +210,10 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 ### The widget host
 
-`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference and performs actions, `react/` gives widgets `useWatch`, `useAct` and `DevicePanel`, and `contract/` holds the types. The device widget reads and commands only through it.
+`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference and performs actions, `react/` gives widgets `useWatch`, `useAct` and `DevicePanel`, and `contract/` holds the types. The device, helper, scene and room widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
 
-- `useWatch(null)` stays `loading` and asks for nothing. A device or helper that turns `missing` is reported to the widget's slot, which shows the removed notice.
+- `useWatch(null)` stays `loading` and asks for nothing. A device or helper that turns `missing` is reported to the widget's slot, which shows the removed notice. A helper is `missing` when the helper list does not have it.
+- A `deviceCommands` action asks one confirmation for all its critical devices and then sends every command. The `onSuccess` given to `act` also runs when the widget is gone by the time the answer arrives.
 - A watcher of an ended session gets no more updates, so `useWatch` subscribes again when the signed-in user changes.
 
 ### Cache timings
@@ -710,7 +711,7 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 | Every visible tile refetches after a network blip | The realtime connection reconnected and re-validated the visible devices | Expected |
 | Realtime updates stop app-wide behind a load balancer | The route to `/hubs` drops the WebSocket upgrade, and the client opens the socket directly with no long-polling fallback | Forward `Upgrade` and `Connection` on `/hubs`, as the shipped nginx does. No session affinity is needed |
 | The camera tile shows a crossed-out camera icon | The stream URL is missing or failed to load | Check the source URL. A spinner there is the picture still connecting |
-| A dashboard widget shows a warning strip such as "Device removed" or "Bound device removed" | The dashboard's list read reports the device or helper the widget names as deleted, or the widget's own read answers 404 with `device.not-found` or `helper.not-found`. A 403 or any other failure stays a load error | Edit the dashboard and use the strip's Remove widget, or reconfigure the widget. The banner above the dashboard counts what it lost, see [removed devices](../operations/troubleshooting.md#removed-devices) |
+| A dashboard widget shows a warning strip such as "Device removed" or "Bound device removed" | The dashboard's list read reports the device or helper the widget names as deleted, or the widget's own read answers 404 with `device.not-found`, or the helper list no longer has the widget's helper. A 403 or any other failure stays a load error | Edit the dashboard and use the strip's Remove widget, or reconfigure the widget. The banner above the dashboard counts what it lost, see [removed devices](../operations/troubleshooting.md#removed-devices) |
 | A dashboard tile says "This widget could not be shown." | That widget threw while rendering. Each widget has its own error boundary | Reconfigure or remove the widget. The browser console has the error |
 | A page says "Something went wrong" with a Reload button, inside the navigation | The page threw while rendering, or a code chunk failed to load again within 30 seconds of the automatic reload | Reload. The navigation and other pages are unaffected |
 | The whole screen says "Something went wrong" with a Reload button and no navigation | The sign-in, OIDC callback, camera embed or privacy page threw, or the app layout did | Reload. The browser console has the error |

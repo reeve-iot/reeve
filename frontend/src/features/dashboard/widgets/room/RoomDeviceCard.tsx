@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Paper from '@mui/material/Paper'
 import Typography from '@mui/material/Typography'
@@ -8,21 +7,18 @@ import IconButton from '@mui/material/IconButton'
 import Collapse from '@mui/material/Collapse'
 import ExpandMoreOutlinedIcon from '@mui/icons-material/ExpandMoreOutlined'
 import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
-import { typedDeviceQueryOptions } from '../../../devices/joinedDeviceRead'
-import { DeviceControlPanel } from '../../../devices/DeviceControlPanel'
 import { DeviceCategory, getCategoryIcon, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
+import { DevicePanel } from '../../../widget-sdk/react/DevicePanel'
+import { useWatch } from '../../../widget-sdk/react/useWatch'
 
 export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
   const [expanded, setExpanded] = useState(false)
   const canControl = device.effectiveAccess.canControl
   const fresh = device.freshness.trim().toLowerCase()
   const showFreshness = fresh !== 'fresh'
-  const detailQuery = useQuery({
-    ...typedDeviceQueryOptions(device.id),
-    enabled: expanded,
-  })
+  const detail = useWatch(expanded ? { kind: 'device', id: device.id } : null)
   const cameraOpen = expanded && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Camera
-  const expandedDevice = detailQuery.data ? { ...device, unmappedProperties: detailQuery.data.unmappedProperties } : device
+  const expandedDevice = detail.status === 'ready' ? { ...device, unmappedProperties: detail.value.model.unmappedProperties } : device
 
   const dim = { opacity: showFreshness ? 0.7 : 1 }
 
@@ -55,13 +51,13 @@ export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
 
       {!cameraOpen && (
         <Box sx={dim}>
-          <DeviceControlPanel device={device} canControl={canControl} compact showExtraInfo={false} collapsiblePreview />
+          <DevicePanel view={{ model: device, canControl }} compact showExtraInfo={false} collapsiblePreview />
         </Box>
       )}
 
       <Collapse in={expanded} unmountOnExit>
         <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider', ...dim }}>
-          <DeviceControlPanel device={expandedDevice} canControl={canControl} showExtraInfo liveOnDemand />
+          <DevicePanel view={{ model: expandedDevice, canControl }} showExtraInfo liveOnDemand />
         </Box>
       </Collapse>
     </Paper>
