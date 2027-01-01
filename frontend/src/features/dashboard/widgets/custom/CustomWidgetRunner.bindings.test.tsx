@@ -55,6 +55,9 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   server.use(
     http.get(`/api/widgets/installed/${INSTALLATION_ID}/manifest`, () => HttpResponse.json(manifest)),
+    http.get(`/api/widgets/installed/${INSTALLATION_ID}/compatibility`, () =>
+      HttpResponse.json({ sdkCompatibility: null }),
+    ),
     http.get('/api/devices/bulk', () => {
       requests.push('bulk')
       return HttpResponse.json([detail(lamp)])

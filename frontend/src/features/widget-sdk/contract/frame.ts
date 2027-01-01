@@ -26,7 +26,7 @@ export interface DeviceView {
   silent: boolean
   canControl: boolean
   capabilities: readonly DeviceCapability[]
-  values: Readonly<Record<string, DeviceValue>>
+  values: Readonly<Record<string, DeviceValue | undefined>>
 }
 
 export interface DeviceCommand {

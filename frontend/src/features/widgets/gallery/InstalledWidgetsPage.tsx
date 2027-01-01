@@ -30,6 +30,7 @@ import { WIDGET_TABS } from '../../layout/pageTabsConfig'
 import { useInstalledWidgetOptions, type InstalledWidgetOption } from '../installedWidgetOptions'
 import { Timestamp } from '../../../lib/Timestamp'
 import { useYankedConfirm } from '../../ui/useYankedConfirm'
+import { widgetSdkRefusal } from '../widgetSdk'
 
 export function InstalledWidgetsPage() {
   const navigate = useNavigate()
@@ -61,6 +62,22 @@ export function InstalledWidgetsPage() {
   const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   const renderUpdate = (inst: InstalledWidgetOption, result: WidgetGalleryUpdateCheck) => {
+    const refusal = widgetSdkRefusal(result.sdkCompatibility)
+    if (refusal && result.latestVersion !== inst.installedVersion) {
+      return (
+        <>
+          <Box>
+            <Chip label={`${result.latestVersion}: ${refusal.label}`} size="small" color="error" />
+            <Typography variant="caption" color="textSecondary" component="div">
+              {refusal.message}
+            </Typography>
+          </Box>
+          <Button size="small" variant="outlined" disabled>
+            Update
+          </Button>
+        </>
+      )
+    }
     const yankedUpdate = result.latestYanked && result.latestVersion !== inst.installedVersion
     if (!result.hasUpdate && !yankedUpdate) {
       return <Chip label="Up to date" size="small" color="success" variant="outlined" />
@@ -141,6 +158,7 @@ export function InstalledWidgetsPage() {
             <TableBody>
               {installations.map((inst) => {
                 const updateResult = updateResults[inst.installationId]
+                const refusal = widgetSdkRefusal(inst.sdkCompatibility)
                 return (
                   <TableRow key={inst.installationId} hover>
                     <TableCell>
@@ -164,6 +182,14 @@ export function InstalledWidgetsPage() {
                     <TableCell>
                       <Typography variant="body2">{inst.installedVersion}</Typography>
                       {inst.installedYanked && <Chip label="Yanked" size="small" color="warning" />}
+                      {refusal && (
+                        <>
+                          <Chip label={refusal.label} size="small" color="error" />
+                          <Typography variant="caption" color="textSecondary" component="div">
+                            {refusal.message}
+                          </Typography>
+                        </>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2">

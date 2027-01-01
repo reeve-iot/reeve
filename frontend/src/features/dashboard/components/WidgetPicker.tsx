@@ -22,6 +22,7 @@ import { queryKeys } from '../../../lib/queryKeys'
 import { apiClient } from '../../../lib/api'
 import { useDashboardStore } from '../store/dashboardStore'
 import { useInstalledWidgetChoices } from '../../widgets/installedWidgetOptions'
+import { widgetSdkRefusal } from '../../widgets/widgetSdk'
 import type { InstalledWidgetChoice } from '../../../contracts/generated/dashboards'
 import type { Widget, WidgetType } from '../types'
 import { widgetDefinitions } from '../definitions/widgetDefinitions'
@@ -169,6 +170,11 @@ export const WidgetPicker: React.FC<WidgetPickerProps> = ({ open, onClose, conta
                         <Typography variant="caption" color="textSecondary">
                           v{option.installedVersion}
                         </Typography>
+                        {option.sdkCompatibility?.compatible === false && (
+                          <Typography variant="caption" color="errorText" component="div">
+                            {widgetSdkRefusal(option.sdkCompatibility)?.label}
+                          </Typography>
+                        )}
                       </CardContent>
                     </CardActionArea>
                   </Card>

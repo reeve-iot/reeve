@@ -283,6 +283,7 @@ import {
   type WidgetGalleryUpdateCheck,
   type WidgetGalleryInstalled,
   installedWidgetChoiceSchema,
+  installedWidgetCompatibilitySchema,
   utilityMeterResponseSchema,
   mainMeterDevicesResponseSchema,
   homeUseResponseSchema,
@@ -3605,6 +3606,12 @@ export const apiClient = {
       apiRequest(
         { method: 'GET', url: `/api/widgets/installed/${installationId}/manifest` },
         z.unknown(),
+        signal,
+      ),
+    getInstalledCompatibility: (installationId: string, signal?: AbortSignal) =>
+      apiRequest(
+        { method: 'GET', url: `/api/widgets/installed/${installationId}/compatibility` },
+        installedWidgetCompatibilitySchema,
         signal,
       ),
     updateInstalled: (installationId: string) =>

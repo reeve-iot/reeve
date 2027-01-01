@@ -7,6 +7,7 @@ import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/apiErrors'
 import { WidgetPicker } from './WidgetPicker'
 import { useDashboardStore } from '../store/dashboardStore'
+import { tooOld } from '../../../test/widgetSdk'
 import type { CustomWidget } from '../types'
 
 const installation = {
@@ -47,5 +48,12 @@ describe('WidgetPicker — installed widgets', () => {
       repositoryId: installation.repositoryId,
       catalogWidgetId: 'light-group',
     })
+  })
+
+  it('says why a widget does not fit', async () => {
+    vi.spyOn(apiClient.widgets, 'getInstalledChoices').mockResolvedValue([{ ...installation, sdkCompatibility: tooOld }])
+    render(<WidgetPicker open onClose={() => {}} containerId={ROOT_CONTAINER_ID} />)
+
+    expect(await screen.findByText('Needs a newer Reeve backend')).toBeInTheDocument()
   })
 })

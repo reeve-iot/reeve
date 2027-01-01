@@ -37,3 +37,19 @@ export function useCustomWidgetManifest(widget: CustomWidgetSource) {
     hasSource,
   }
 }
+
+export function useCustomWidgetSdkVerdict(widget: CustomWidgetSource, manifest: WidgetManifest | null) {
+  const declaresFloor = manifest?.minSdkVersion !== undefined
+
+  const query = useQuery({
+    queryKey: queryKeys.widgetInstalledCompatibility(widget.installationId ?? ''),
+    queryFn: ({ signal }) => apiClient.widgets.getInstalledCompatibility(widget.installationId as string, signal),
+    enabled: declaresFloor,
+  })
+
+  return {
+    verdict: declaresFloor ? (query.data?.sdkCompatibility ?? null) : null,
+    isPending: declaresFloor && query.isPending,
+    error: declaresFloor ? query.error : null,
+  }
+}

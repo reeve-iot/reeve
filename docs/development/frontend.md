@@ -364,6 +364,7 @@ Ending the login declines every waiting confirmation, so such a command is not s
 ### Security rules
 
 - The API version is read from the manifest only, never from the frame: a manifest with `minSdkVersion` gets version 2 (`window.reeve`), one without it version 1 (`ReeveWidgetSDK`). The browser does not compare the version it names.
+- Whether a widget runs on this Reeve is the server's verdict (`sdkCompatibility`); `widgetSdkRefusal` (`features/widgets/widgetSdk.ts`) turns it into the words every surface shows. `CustomWidgetRunner` asks `GET .../compatibility` only for a manifest with `minSdkVersion`, and creates no frame until the answer is in. A verdict that cannot be read is treated like a manifest that cannot be read.
 - Messages are parsed with strict Zod schemas. Only a device watch, a history query, a command by value, a log line and a height can be expressed.
 - Each message is checked in this order: schema, capability (version 2: `realtime`, `action-execute`, `history-query`), bound device, then the widget host with the viewer's own rights and the confirmation of critical commands. Version 1 watches a key and version 2 a device; the other form is refused as malformed.
 - The bound devices are the GUID values of the manifest's `Device` and `DeviceList` bindings, compared exactly.
