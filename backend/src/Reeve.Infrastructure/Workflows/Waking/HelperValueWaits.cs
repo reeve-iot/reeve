@@ -7,13 +7,27 @@ namespace Reeve.Infrastructure.Workflows.Waking;
 internal sealed partial class HelperValueWaits(ILiveHelperValues values, ILogger<HelperValueWaits> logger)
     : IWorkflowRunWaitSource
 {
-    public IReadOnlyList<string> Claim(IEnumerable<string> keys) => [.. keys.Where(key => HelperWaitKey.TryParse(key, out _))];
-
-    public async Task<MachineRunDelivery?> AttachAsync(
-        Guid executionId, IReadOnlyList<string> keys, long waitSequence, Guid ownerId)
+    public WorkflowRunWaitClaim? Claim(IEnumerable<string> keys)
     {
-        await Task.WhenAll(keys.Select(key => AttachOneAsync(executionId, key, waitSequence))).ConfigureAwait(false);
-        return new MachineRunDelivery(keys[0], waitSequence);
+        var claimed = new List<(string Key, Guid HelperId)>();
+        foreach (var key in keys)
+        {
+            if (HelperWaitKey.TryParse(key, out var helperId))
+            {
+                claimed.Add((key, helperId));
+            }
+        }
+
+        return claimed.Count == 0
+            ? null
+            : new WorkflowRunWaitClaim(
+                [.. claimed.Select(wait => wait.Key)],
+                async (executionId, waitSequence, _) =>
+                {
+                    await Task.WhenAll(claimed.Select(wait => AttachOneAsync(executionId, wait.HelperId, waitSequence)))
+                        .ConfigureAwait(false);
+                    return new MachineRunDelivery(claimed[0].Key, waitSequence);
+                });
     }
 
     public void Detach(Guid executionId, string key, long waitSequence)
@@ -27,13 +41,8 @@ internal sealed partial class HelperValueWaits(ILiveHelperValues values, ILogger
         _ = DetachInBackgroundAsync(helperId, executionId, waitSequence);
     }
 
-    private async Task AttachOneAsync(Guid executionId, string key, long waitSequence)
+    private async Task AttachOneAsync(Guid executionId, Guid helperId, long waitSequence)
     {
-        if (!HelperWaitKey.TryParse(key, out var helperId))
-        {
-            return;
-        }
-
         try
         {
             await values.AttachAsync(helperId, executionId, waitSequence).ConfigureAwait(false);

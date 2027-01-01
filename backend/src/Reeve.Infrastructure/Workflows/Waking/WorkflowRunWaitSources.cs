@@ -4,7 +4,7 @@ internal sealed class WorkflowRunWaitSources(DevicePropertyWaits properties, Hel
 {
     public IReadOnlyList<IWorkflowRunWaitSource> All { get; } = [properties, helpers];
 
-    public bool Owns(string key) => All.Any(source => source.Claim([key]).Count > 0);
+    public bool Owns(string key) => All.Any(source => source.Claim([key]) is not null);
 
     public void Detach(Guid executionId, string key, long waitSequence)
     {

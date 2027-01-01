@@ -80,7 +80,7 @@ internal sealed class WorkflowRunWaitAttachments(Guid executionId, WorkflowRunWa
     private async Task MovedAsync(MachineRunTarget target, MachineRunRow row)
     {
         Held? over = null;
-        var parking = new List<(IWorkflowRunWaitSource Source, IReadOnlyList<string> Keys)>();
+        List<WorkflowRunWaitClaim> parking = [];
         lock (gate)
         {
             latest = row;
@@ -90,10 +90,7 @@ internal sealed class WorkflowRunWaitAttachments(Guid executionId, WorkflowRunWa
             }
             else
             {
-                var claims = sources.All
-                    .Select(source => (Source: source, Keys: source.Claim(parked.Keys)))
-                    .Where(claim => claim.Keys.Count > 0)
-                    .ToList();
+                var claims = sources.All.Select(source => source.Claim(parked.Keys)).OfType<WorkflowRunWaitClaim>().ToList();
                 var known = sequence == row.WaitSequence && claims.All(claim => claim.Keys.All(attached.Contains));
                 if (sequence != row.WaitSequence)
                 {
@@ -111,9 +108,9 @@ internal sealed class WorkflowRunWaitAttachments(Guid executionId, WorkflowRunWa
 
         Detach(over);
 
-        foreach (var (source, keys) in parking)
+        foreach (var claim in parking)
         {
-            if (await source.AttachAsync(executionId, keys, row.WaitSequence, row.OwnerUserId).ConfigureAwait(false) is { } delivery)
+            if (await claim.AttachAsync(executionId, row.WaitSequence, row.OwnerUserId).ConfigureAwait(false) is { } delivery)
             {
                 deliver(delivery);
             }

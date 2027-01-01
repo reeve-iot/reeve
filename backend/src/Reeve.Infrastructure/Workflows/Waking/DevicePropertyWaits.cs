@@ -14,14 +14,26 @@ internal sealed partial class DevicePropertyWaits(
     IWorkflowOwnerDeviceView ownerDeviceView,
     ILogger<DevicePropertyWaits> logger) : IWorkflowRunWaitSource
 {
-    public IReadOnlyList<string> Claim(IEnumerable<string> keys) =>
-        [.. keys.Where(key => PropertyWaitKey.TryParse(key, out _, out _)).Take(1)];
+    public WorkflowRunWaitClaim? Claim(IEnumerable<string> keys) =>
+        FirstProperty(keys) is var (key, deviceId, property)
+            ? new WorkflowRunWaitClaim(
+                [key],
+                (executionId, waitSequence, ownerId) =>
+                    AttachAsync(deviceId, new WaitingRun(executionId, property, waitSequence, ownerId)))
+            : null;
 
-    public Task<MachineRunDelivery?> AttachAsync(
-        Guid executionId, IReadOnlyList<string> keys, long waitSequence, Guid ownerId) =>
-        PropertyWaitKey.TryParse(keys[0], out var deviceId, out var property)
-            ? AttachAsync(deviceId, new WaitingRun(executionId, property, waitSequence, ownerId))
-            : Task.FromResult<MachineRunDelivery?>(null);
+    private static (string Key, Guid DeviceId, string Property)? FirstProperty(IEnumerable<string> keys)
+    {
+        foreach (var key in keys)
+        {
+            if (PropertyWaitKey.TryParse(key, out var deviceId, out var property))
+            {
+                return (key, deviceId, property);
+            }
+        }
+
+        return null;
+    }
 
     public async Task<MachineRunDelivery?> AttachAsync(Guid deviceId, WaitingRun run)
     {

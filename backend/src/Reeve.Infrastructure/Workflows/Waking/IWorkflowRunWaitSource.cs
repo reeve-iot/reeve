@@ -2,11 +2,13 @@ using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Waking;
 
+internal sealed record WorkflowRunWaitClaim(
+    IReadOnlyList<string> Keys,
+    Func<Guid, long, Guid, Task<MachineRunDelivery?>> AttachAsync);
+
 internal interface IWorkflowRunWaitSource
 {
-    IReadOnlyList<string> Claim(IEnumerable<string> keys);
-
-    Task<MachineRunDelivery?> AttachAsync(Guid executionId, IReadOnlyList<string> keys, long waitSequence, Guid ownerId);
+    WorkflowRunWaitClaim? Claim(IEnumerable<string> keys);
 
     void Detach(Guid executionId, string key, long waitSequence);
 }
