@@ -461,6 +461,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         if (!ReferenceEquals(capabilityDescriptor, DeviceReachability.ControllableDescriptor(Device)))
         {
             ApplyLiveDevice(Device);
+            ApplyCapabilities(Device, onlyWhenChanged: true);
         }
 
         RefreshClimate();

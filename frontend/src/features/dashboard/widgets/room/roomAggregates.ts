@@ -1,7 +1,7 @@
 import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
 import { CapabilityKind } from '../../../../contracts/capabilityAvailability'
 import { countsTowardsAverageTemperature, temperatureReadings } from '../../../devices/averageTemperature'
-import { isDeviceUnavailable } from '../../../devices/basic/basicAvailability'
+import { isDeviceUnavailable, isUnreachable } from '../../../devices/basic/basicAvailability'
 import { buildCapabilityModel, toggleValue, type CapabilityModelEntry } from '../../../devices/controls/capabilityRendering'
 import { detectionOf, isAlarmStateKey, isCriticalAlarmState } from '../../../devices/detection'
 import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
@@ -29,10 +29,11 @@ function isUndescribedSensor(device: TypedDeviceSummary): boolean {
   return device.availabilityDescriptor == null && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Sensor
 }
 
-function isUndescribedDetector(device: TypedDeviceSummary): boolean {
+function isUnheardDetector(device: TypedDeviceSummary): boolean {
   if (device.retiredAtUtc != null) return false
   const category = normalizeDeviceCategory(device.deviceType)
-  return device.availabilityDescriptor == null && (category === DeviceCategory.SmokeCoDetector || category === DeviceCategory.GasDetector)
+  if (category !== DeviceCategory.SmokeCoDetector && category !== DeviceCategory.GasDetector) return false
+  return device.availabilityDescriptor == null || isUnreachable(device.availability)
 }
 
 interface ToggleReading {
@@ -88,7 +89,7 @@ function hasCriticalAlarmState(entries: CapabilityModelEntry[]): boolean {
 function tallySafety(tally: RoomTally, device: TypedDeviceSummary, toggles: ToggleReading[], critical: boolean, unavailable: boolean) {
   const hazards = valuesOf(toggles, HAZARD_SUFFIXES)
   const tampers = valuesOf(toggles, [TAMPER_SUFFIX])
-  if (hazards.length === 0 && tampers.length === 0 && !critical && !isUndescribedDetector(device)) return
+  if (hazards.length === 0 && tampers.length === 0 && !critical && !isUnheardDetector(device)) return
   tally.hasSafety = true
   if (critical || tampers.includes(true) || hazards.includes(true)) tally.alarm = true
   if (detectionOf(hazards.length > 0 ? hazards : tampers, unavailable) === 'unknown') tally.safetyUnavailable += 1

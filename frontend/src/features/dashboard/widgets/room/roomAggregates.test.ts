@@ -237,6 +237,14 @@ describe('computeRoomStatus', () => {
         expect(computeRoomStatus([offline('SmokeCoDetector'), offline('GasDetector')]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 2 })
       })
 
+      it('keeps a detector that declares no hazard reading out of "clear"', () => {
+        const smoke = offline('SmokeCoDetector', [{ key: 'smokecodetector.coPpm', kind: 'Number' }])
+        const gas = offline('GasDetector', [{ key: 'gasdetector.batteryLow', kind: 'Toggle' }])
+
+        expect(computeRoomStatus([leak(), smoke, gas]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 2 })
+        expect(computeRoomStatus([{ ...smoke, retiredAtUtc: '2026-03-31T18:00:00Z' }]).safety.hasCapability).toBe(false)
+      })
+
       it('expects nothing of a detector that was retired', () => {
         const retired = { ...offline('SmokeCoDetector'), retiredAtUtc: '2026-03-31T18:00:00Z' }
         expect(computeRoomStatus([retired]).safety).toEqual({ hasCapability: false, alarm: false, unavailable: 0 })

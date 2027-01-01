@@ -173,4 +173,21 @@ describe('buildRoomQuickActions', () => {
     expect(boost).toBeDefined()
     expect(boost!.commands).toHaveLength(2)
   })
+
+  it.each(['Offline', 'Orphaned'])('leaves a switch shown as a light and a valve that are %s out of the commands', (availability) => {
+    const gang = { number: 1, sourceId: null, label: 'State', controllable: true }
+    const wallSwitch = {
+      ...dev({
+        id: 's1',
+        deviceType: 'Switch',
+        caps: [{ key: 'switch.channels', kind: 'Channel', channels: [gang] } as unknown as Cap],
+        state: {},
+      }),
+      availability,
+      basicTilePreferences: { quickAction: 'auto', stateLine: 'auto', visibility: 'auto', presentsAs: 'light' },
+    } as unknown as TypedDeviceSummary
+    const valve = { ...dev({ id: 'v1', deviceType: 'Valve', caps: [{ key: 'valve.isOpen', kind: 'Toggle' }], state: {} }), availability }
+
+    expect(buildRoomQuickActions([wallSwitch, valve])).toEqual([])
+  })
 })

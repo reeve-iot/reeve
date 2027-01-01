@@ -32,7 +32,7 @@ public static class DeviceReachability
     public static CapabilityAvailabilityDescriptor? ControllableDescriptor(TypedDeviceDetailResponse detail)
     {
         ArgumentNullException.ThrowIfNull(detail);
-        return detail.CanonicalState is null && ReportsOffline(detail.ToSummary()) ? null : detail.AvailabilityDescriptor;
+        return ReportsOffline(detail.ToSummary()) ? null : detail.AvailabilityDescriptor;
     }
 
     public static DateTimeOffset? LastObservedAt(TypedDeviceSummaryResponse device)

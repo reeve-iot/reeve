@@ -171,7 +171,7 @@ There are three scene slots (one tile per manifest-declared component), numbered
 Device sheets mirror the web rules and share projections with the tiles, so the two cannot disagree.
 
 - A capability that has not reported shows a dash, never off or zero.
-- An offline device keeps its descriptor. With no state, its sheet offers no controls.
+- An offline device keeps its descriptor, but its sheet builds no rows from it, controls or readings, also when it goes offline while the sheet is open. The rows return with the device.
 - A number row uses the descriptor's domain. Without one it uses a unit-based fallback for known units only, and otherwise free numeric entry. Widen the range to include the current reading.
 - A state frame carries values only. A null canonical projection in it means "this frame does not say", never "cleared"; when canonical state is present it replaces the old state wholesale.
 - The definition (device type and descriptor, with channel names and critical flags) comes from a read or from `deviceDefinitionChanged`, which is complete: a null descriptor clears the cached one. A read that started before the message does not undo it, on the device sheet or in the device list. A server that does not send the message leaves the definition to the next read.

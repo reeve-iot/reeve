@@ -38,6 +38,7 @@ import type { DeviceCommandTarget } from './commandTarget'
 import { DeviceCommandTargetProvider } from './DeviceCommandTargetProvider'
 import { DeviceCategory, normalizeDeviceCategory } from './deviceCategory'
 import { asControllable } from './asControllable'
+import { isUnreachable } from './basic/basicAvailability'
 import { SwitchDeviceControl } from './controls/SwitchDeviceControl'
 import { LightDeviceControl } from './controls/LightDeviceControl'
 import { PlugDeviceControl } from './controls/PlugDeviceControl'
@@ -115,7 +116,8 @@ export function DeviceControlPanel({
   commandTarget,
 }: DeviceControlPanelProps) {
   const device = commandLayer === 'physical' ? given : asControllable(given)
-  const canControl = device === given && (canControlProp ?? (('effectiveAccess' in device) ? device.effectiveAccess.canControl : false))
+  const reachable = commandLayer === 'physical' || !isUnreachable(given.availability)
+  const canControl = reachable && (canControlProp ?? (('effectiveAccess' in device) ? device.effectiveAccess.canControl : false))
   const isOffline = device.availability.toLowerCase() === 'offline'
   const currentUser = useAuthStore((state) => state.user)
   const canSeeOtherUsers = useCanSeeHouseholdLocations()

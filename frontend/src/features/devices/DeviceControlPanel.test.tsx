@@ -94,6 +94,25 @@ describe('offline chrome', () => {
     expect(screen.getByTestId('offline-badge')).toBeInTheDocument()
   })
 
+  it('shows the last values of an offline device with its controls disabled, until it is back', () => {
+    const client = new QueryClient()
+    const panel = (availability: string) => (
+      <QueryClientProvider client={client}>
+        <AppThemeProvider>
+          <DeviceControlPanel device={{ ...makeOfflineDevice(), availability }} />
+        </AppThemeProvider>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(panel('Offline'))
+
+    expect(screen.getByRole('switch')).toBeChecked()
+    expect(screen.getByRole('switch')).toBeDisabled()
+
+    rerender(panel('Online'))
+
+    expect(screen.getByRole('switch')).toBeEnabled()
+  })
+
   it('renders no chrome for an online device either way', () => {
     renderPanel(
       <DeviceControlPanel

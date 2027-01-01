@@ -172,6 +172,7 @@ export function CircularSlider({
       aria-valuemax={max}
       aria-valuenow={value}
       aria-label={label}
+      aria-disabled={disabled}
       tabIndex={disabled ? -1 : 0}
       onKeyDown={onKeyDown}
     >
