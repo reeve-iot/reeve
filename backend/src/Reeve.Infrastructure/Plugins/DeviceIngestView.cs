@@ -95,7 +95,7 @@ internal sealed class DeviceIngestView : DeviceFacts
                 Sources = sources,
                 ActiveSource = activeSource,
                 OutboundDescriptor = DeviceDescriptors.WithDeviceOverrides(
-                    (activeSource ?? DeviceDescriptors.NewestHeardWithDescriptor(sources, source => source.StoredCapturedAtUtc))?.Descriptor,
+                    (activeSource ?? DeviceDescriptors.BestDeclaring(sources))?.Descriptor,
                     row.ChannelLabels,
                     row.CriticalCapabilityKeysJson),
                 ChannelLabels = row.ChannelLabels,

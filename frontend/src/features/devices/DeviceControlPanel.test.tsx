@@ -87,11 +87,12 @@ describe('offline chrome', () => {
     expect(computed.pointerEvents, 'the opt-out must gate the chrome only, never the inert wrapper').toBe('none')
   })
 
-  it('offers no command for an offline device that has a definition and no values', () => {
+  it('says Unavailable and draws no control for an offline device that has no values', () => {
     renderPanel(<DeviceControlPanel device={{ ...makeOfflineDevice(), canonicalState: null }} />)
 
-    expect(screen.getByRole('switch')).toBeDisabled()
-    expect(screen.getByTestId('offline-badge')).toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.getByText('Unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('Last state shown — device is unreachable')).not.toBeInTheDocument()
   })
 
   it('shows the last values of an offline device with its controls disabled, until it is back', () => {

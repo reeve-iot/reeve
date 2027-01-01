@@ -128,8 +128,7 @@ The value of a watched device is its `id`, `name`, `roomId`, `roomName`, `type`,
 - `canControl` says whether the viewer may control the device. A command from a viewer who may not is refused.
 - `values` holds the canonical values by capability key. A capability without a value is not there.
 - While a device is offline `values` may be empty: a page that was already open keeps the last ones until the next
-  read. `capabilities` still says what the device can do, and is empty only if
-  the device never declared any.
+  read. `capabilities` still says what the device can do, and is empty only if the device never declared any.
 
 For light and dark, Reeve sets `color-scheme` on the widget's `<html>` to `light` or `dark`, before `connect()` resolves
 and when the resident switches the theme. Use `light-dark()` or system colours, and do not set `color-scheme` yourself.

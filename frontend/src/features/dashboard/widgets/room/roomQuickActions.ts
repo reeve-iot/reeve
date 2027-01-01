@@ -32,7 +32,6 @@ const controllable = (devices: TypedDeviceSummary[], category: string) =>
   )
 
 function boostCommand(device: TypedDeviceSummary): RoomCommand | null {
-  if (isUnreachable(device.availability)) return null
   const model = buildCapabilityModel(device)
   if (!model) return null
 
@@ -72,14 +71,14 @@ function lightCommand(device: TypedDeviceSummary, on: boolean): RoomCommand | nu
   if (normalizeDeviceCategory(device.deviceType) === DeviceCategory.Light) {
     return { deviceId: device.id, command: { deviceType: CanonicalDeviceType.Light, values: [canonicalToggle('light.isOn', on)] } }
   }
-  if (isUnreachable(device.availability)) return null
   const gangs = tileCapabilityEntries(device).filter((entry) => entry.controllable && POWER_GANG.test(entry.key))
   if (gangs.length === 0) return null
   const deviceType = normalizeDeviceCategory(device.deviceType) === DeviceCategory.Outlet ? CanonicalDeviceType.Outlet : CanonicalDeviceType.Switch
   return { deviceId: device.id, command: { deviceType, values: gangs.map((gang) => canonicalToggle(gang.key, on)) } }
 }
 
-export function buildRoomQuickActions(devices: TypedDeviceSummary[]): RoomQuickAction[] {
+export function buildRoomQuickActions(roomDevices: TypedDeviceSummary[]): RoomQuickAction[] {
+  const devices = roomDevices.filter((device) => !isUnreachable(device.availability))
   const actions: RoomQuickAction[] = []
 
   const lights = devices.filter((d) => presentedCategory(d) === DeviceCategory.Light && d.effectiveAccess?.canControl)

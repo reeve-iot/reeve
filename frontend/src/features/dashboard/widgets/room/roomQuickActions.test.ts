@@ -174,20 +174,33 @@ describe('buildRoomQuickActions', () => {
     expect(boost!.commands).toHaveLength(2)
   })
 
-  it.each(['Offline', 'Orphaned'])('leaves a switch shown as a light and a valve that are %s out of the commands', (availability) => {
+  it.each(['Offline', 'Orphaned'])('offers nothing for a room whose lamps, covers and heating are all %s', (availability) => {
     const gang = { number: 1, sourceId: null, label: 'State', controllable: true }
     const wallSwitch = {
-      ...dev({
-        id: 's1',
-        deviceType: 'Switch',
-        caps: [{ key: 'switch.channels', kind: 'Channel', channels: [gang] } as unknown as Cap],
-        state: {},
-      }),
-      availability,
+      ...dev({ id: 's1', deviceType: 'Switch', caps: [{ key: 'switch.channels', kind: 'Channel', channels: [gang] } as unknown as Cap], state: {} }),
       basicTilePreferences: { quickAction: 'auto', stateLine: 'auto', visibility: 'auto', presentsAs: 'light' },
     } as unknown as TypedDeviceSummary
-    const valve = { ...dev({ id: 'v1', deviceType: 'Valve', caps: [{ key: 'valve.isOpen', kind: 'Toggle' }], state: {} }), availability }
+    const room = [
+      dev({ id: 'l1', deviceType: 'Light' }),
+      dev({ id: 'c1', deviceType: 'Cover' }),
+      dev({ id: 'v1', deviceType: 'Valve', caps: [{ key: 'valve.isOpen', kind: 'Toggle' }], state: {} }),
+      dev({ id: 'cl1', deviceType: 'Climate', caps: [{ key: 'climate.preset', kind: 'Enum', allowedTokens: ['boost'] }], state: {} }),
+      wallSwitch,
+    ]
 
-    expect(buildRoomQuickActions([wallSwitch, valve])).toEqual([])
+    expect(ids(buildRoomQuickActions(room))).toEqual(['lights-off', 'lights-on', 'covers-open', 'covers-close', 'boost-heat'])
+    expect(buildRoomQuickActions(room.map((device) => ({ ...device, availability }) as TypedDeviceSummary))).toEqual([])
+  })
+
+  it('commands only the lamps and covers that can be reached', () => {
+    const offline = (device: TypedDeviceSummary) => ({ ...device, availability: 'Offline' }) as TypedDeviceSummary
+    const actions = buildRoomQuickActions([
+      dev({ id: 'l1', deviceType: 'Light' }),
+      offline(dev({ id: 'l2', deviceType: 'Light' })),
+      dev({ id: 'c1', deviceType: 'Cover' }),
+      offline(dev({ id: 'c2', deviceType: 'Cover' })),
+    ])
+
+    expect(actions.map((action) => action.commands.map((command) => command.deviceId))).toEqual([['l1'], ['l1'], ['c1'], ['c1']])
   })
 })

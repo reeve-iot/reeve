@@ -1000,10 +1000,15 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             ? switches.AnnounceAsync([target.Id])
             : definitions.AnnounceAsync([target.Id]);
 
-    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId) =>
-        ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId)
-            ? switches.AnnounceAsync([device.Id])
-            : Task.CompletedTask;
+    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId)
+    {
+        if (ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId))
+        {
+            return switches.AnnounceAsync([device.Id]);
+        }
+
+        return device.ActiveSourceId is null ? definitions.AnnounceAsync([device.Id]) : Task.CompletedTask;
+    }
 
     private async Task EnsureCanViewAsync(Guid logicalDeviceId, CancellationToken ct)
     {

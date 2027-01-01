@@ -61,3 +61,76 @@ describe('an offline device that still has its last values', () => {
     expect(enabledControls('Online', deviceType, capabilities, state)).not.toEqual([])
   })
 })
+
+function panel(device: object, props: { showOfflineBadge?: boolean } = {}, client = new QueryClient()) {
+  return (
+    <QueryClientProvider client={client}>
+      <AppThemeProvider>
+        <DeviceControlPanel device={device as TypedDeviceSummary} {...props} />
+      </AppThemeProvider>
+    </QueryClientProvider>
+  )
+}
+
+function offline(deviceType: string, capabilities: object[], canonicalState: object | null = null) {
+  return {
+    id: '11111111-2222-3333-4444-555555555555',
+    deviceType,
+    friendlyName: deviceType,
+    availability: 'Offline',
+    freshness: 'offline',
+    effectiveAccess: { canView: true, canControl: true },
+    availabilityDescriptor: { deviceType, capabilities },
+    canonicalState,
+    unmappedProperties: [],
+  }
+}
+
+describe('an offline device about which nothing is known', () => {
+  it.each(devices.filter(([type]) => ['Light', 'Climate', 'Cover'].includes(type)))(
+    'shows no invented value for a %s, and its controls and values once it is back',
+    (deviceType, capabilities, state) => {
+      const client = new QueryClient()
+      const { container, rerender } = render(panel(offline(deviceType, capabilities), {}, client))
+
+      expect(container.textContent).toBe('Unavailable')
+      expect(controlRoles.flatMap((role) => screen.queryAllByRole(role))).toEqual([])
+
+      rerender(panel({ ...offline(deviceType, capabilities, state), availability: 'Online' }, {}, client))
+
+      expect(controlRoles.flatMap((role) => screen.queryAllByRole(role))).not.toEqual([])
+      expect(container.textContent).not.toContain('Unavailable')
+      expect(container.textContent).toMatch(/50|On/)
+    },
+  )
+
+  it('adds nothing where the surface around it already says so', () => {
+    const { container } = render(panel(offline('Light', [toggle('light.isOn')]), { showOfflineBadge: false }))
+
+    expect(container.textContent).toBe('')
+  })
+
+  it('still shows the picture of a camera, with no control for a setting nothing is known about', () => {
+    render(panel(offline('Camera', [toggle('camera.recording')])))
+
+    expect(screen.getByTestId('camera-device-control')).toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('still shows the last press of a remote', () => {
+    const remote = {
+      ...offline('SceneController', []),
+      lastEvent: { buttonIndex: null, occurredAtUtc: new Date().toISOString() },
+    }
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppThemeProvider>
+          <DeviceControlPanel device={remote as unknown as TypedDeviceSummary} compact />
+        </AppThemeProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(container.textContent).not.toContain('No recent events')
+    expect(container.textContent).not.toContain('Unavailable')
+  })
+})

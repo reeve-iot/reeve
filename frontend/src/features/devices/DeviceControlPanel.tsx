@@ -37,8 +37,7 @@ import { CommandErrorCopyContext } from './controls/commandErrorCopy'
 import type { DeviceCommandTarget } from './commandTarget'
 import { DeviceCommandTargetProvider } from './DeviceCommandTargetProvider'
 import { DeviceCategory, normalizeDeviceCategory } from './deviceCategory'
-import { asControllable } from './asControllable'
-import { isUnreachable } from './basic/basicAvailability'
+import { isUnreachable, UNAVAILABLE_LABEL } from './basic/basicAvailability'
 import { SwitchDeviceControl } from './controls/SwitchDeviceControl'
 import { LightDeviceControl } from './controls/LightDeviceControl'
 import { PlugDeviceControl } from './controls/PlugDeviceControl'
@@ -87,6 +86,12 @@ interface DeviceControlPanelProps {
 
 const NO_CAPABILITIES: readonly CapabilityAvailability[] = []
 
+const DRAWN_WITHOUT_STATE: ReadonlySet<string> = new Set([
+  DeviceCategory.Camera,
+  DeviceCategory.SceneController,
+  DeviceCategory.Presence,
+])
+
 function toneToChipColor(tone: ReturnType<typeof getHealthTone>): 'success' | 'warning' | 'error' | 'info' | 'default' {
   switch (tone) {
     case 'success': return 'success'
@@ -115,20 +120,24 @@ export function DeviceControlPanel({
   criticalCapabilities,
   commandTarget,
 }: DeviceControlPanelProps) {
-  const device = commandLayer === 'physical' ? given : asControllable(given)
   const reachable = commandLayer === 'physical' || !isUnreachable(given.availability)
+  const nothingKnown = !reachable && given.canonicalState == null
+  const category = normalizeDeviceCategory(given.deviceType)
+  const device = nothingKnown && category === DeviceCategory.Camera ? { ...given, availabilityDescriptor: null } : given
+  const drawsNothing = nothingKnown && !(category !== null && DRAWN_WITHOUT_STATE.has(category))
   const canControl = reachable && (canControlProp ?? (('effectiveAccess' in device) ? device.effectiveAccess.canControl : false))
   const isOffline = device.availability.toLowerCase() === 'offline'
   const currentUser = useAuthStore((state) => state.user)
   const canSeeOtherUsers = useCanSeeHouseholdLocations()
-  const isCamera = normalizeDeviceCategory(device.deviceType) === DeviceCategory.Camera
+  const isCamera = category === DeviceCategory.Camera
   const capabilities = criticalCapabilities ?? device.availabilityDescriptor?.capabilities ?? NO_CAPABILITIES
   const critical = useMemo<CriticalScope>(
     () => ({ deviceName: device.friendlyName, capabilities }),
     [device.friendlyName, capabilities],
   )
   const content = (() => {
-    switch (normalizeDeviceCategory(device.deviceType)) {
+    if (drawsNothing) return null
+    switch (category) {
       case DeviceCategory.Switch:
         return (
           <SwitchDeviceControl
@@ -351,7 +360,12 @@ export function DeviceControlPanel({
     >
       <CommandErrorCopyContext.Provider value={commandErrorCopy}>
         <Box>
-          {isOffline && showAvailabilityChrome && (
+          {drawsNothing && showAvailabilityChrome && showOfflineBadge && (
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {UNAVAILABLE_LABEL}
+            </Typography>
+          )}
+          {isOffline && !drawsNothing && showAvailabilityChrome && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
               {showOfflineBadge && (
                 <Chip

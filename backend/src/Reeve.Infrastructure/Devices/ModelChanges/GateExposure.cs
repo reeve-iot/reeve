@@ -17,8 +17,8 @@ internal static class GateExposure
         var device = await db.LogicalDevices.AsNoTracking().Include(item => item.Sources).ThenInclude(source => source.CurrentState)
             .SingleOrDefaultAsync(item => item.Id == deviceId, cancellationToken).ConfigureAwait(false);
         if (device is null) return false;
-        var active = device.ActiveSourceId
-            ?? DeviceDescriptors.NewestHeardWithDescriptor(DeviceFacts.Of(device).Sources, source => source.StoredCapturedAtUtc)?.Id;
+        var active = device.ActiveSourceId ?? device.Sources.Where(source => source.CurrentState?.CapabilityDescriptorJson is not null)
+            .OrderByDescending(source => source.CurrentState!.LastSeenAtUtc).FirstOrDefault()?.Id;
         return active == sourceId;
     }
 }

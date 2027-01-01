@@ -70,7 +70,7 @@ public sealed class DeviceDefinitionSwitchTests
     }
 
     [Fact]
-    public async Task With_every_source_offline_REST_and_the_definition_describe_the_device_by_the_source_heard_last()
+    public async Task With_every_source_offline_REST_and_the_definition_describe_the_device_by_the_best_priority_source()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 9, 17, 8, 0, 0, TimeSpan.Zero));
@@ -98,7 +98,7 @@ public sealed class DeviceDefinitionSwitchTests
         await DeviceDefinitions.Announcer(db, notifier).AnnounceAsync([deviceId]);
 
         var definition = sent.Should().ContainSingle().Subject;
-        definition.AvailabilityDescriptor!.Capabilities.Select(capability => capability.Key).Should().Equal(IsOn);
+        definition.AvailabilityDescriptor!.Capabilities.Select(capability => capability.Key).Should().Equal(Brightness);
         await definition.ShouldEqualRestAsync(db, clock);
     }
 
