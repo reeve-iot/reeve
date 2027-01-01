@@ -162,6 +162,25 @@ public sealed class ChangeChannelTests
     }
 
     [Fact]
+    public async Task A_second_message_is_followed_while_the_reload_of_the_first_is_held()
+    {
+        var first = new ChangeSet().With(new Change(ChangeKind.Device, Device));
+        first.Add(ConfigGroup.Devices, typeof(Room));
+        var other = Guid.NewGuid();
+        var second = new ChangeSet().With(new Change(ChangeKind.Device, other));
+        second.Add(ConfigGroup.Devices, typeof(Room));
+
+        await channel.ReceiveAsync(ChangeMessage.Of(first), CancellationToken.None).Guarded();
+        var held = await devices.NextAsync();
+        await channel.ReceiveAsync(ChangeMessage.Of(second), CancellationToken.None).Guarded();
+
+        replica.Applied.Should().Equal(new Change(ChangeKind.Device, Device), new Change(ChangeKind.Device, other));
+        devices.Started.Should().Be(1);
+        held.SetResult([1]);
+        (await devices.NextAsync()).SetResult([2]);
+    }
+
+    [Fact]
     public void A_message_keeps_what_it_can_name_and_skips_what_another_release_added()
     {
         var read = new ChangeMessage(

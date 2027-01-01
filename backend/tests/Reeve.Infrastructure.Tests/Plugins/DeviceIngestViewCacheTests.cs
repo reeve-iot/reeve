@@ -100,6 +100,22 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task Invalidating_a_source_names_the_device_that_holds_it()
+    {
+        var sourceId = Guid.NewGuid();
+        var holder = Stored(sourceId);
+        var other = Stored();
+        await _cache.GetAsync(holder, default);
+        await _cache.GetAsync(other, default);
+        var told = new List<DeviceIngestViewInvalidation>();
+        _cache.Invalidated += told.Add;
+
+        _cache.Evict([], [sourceId]);
+
+        told.Should().ContainSingle().Which.LogicalDeviceIds.Should().Equal(holder);
+    }
+
+    [Fact]
     public void Unknown_sources_are_cached_bounded_by_a_ttl_and_cleared_on_adoption()
     {
         var instanceId = Guid.NewGuid();

@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -124,6 +125,28 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
         }
 
         changes.Taken().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_transaction_dropped_without_a_commit_announces_nothing_with_the_next_one()
+    {
+        await using var db = Open();
+        await db.Database.OpenConnectionAsync();
+        changes.Announced();
+        DbTransaction dropped;
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            dropped = transaction.GetDbTransaction();
+            await RenameAsync(db, "Never");
+        }
+
+        await using var next = await db.Database.BeginTransactionAsync();
+        next.GetDbTransaction().Should().BeSameAs(dropped);
+        await db.Scenes.ExecuteUpdateAsync(row => row.SetProperty(scene => scene.Name, "Night"));
+        await next.CommitAsync();
+
+        changes.Announced().Should().Equal(new Change(ChangeKind.Scene));
+        changes.Taken().Select(change => change.Group).Should().NotContain(ConfigGroup.Devices);
     }
 
     [Fact]

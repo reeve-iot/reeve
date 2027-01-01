@@ -1160,7 +1160,8 @@ message per commit carries the configuration groups and the changes by kind and 
 A workflow write that joins a transaction of the primary context is announced by that transaction's commit. A write
 service marks nothing.
 
-Writes that change nothing anybody follows announce nothing, for example the health of a source.
+Writes that change nothing anybody follows announce nothing, for example a device state a plugin reported without a
+change of its capability descriptor.
 
 ## Requests between replicas
 

@@ -1,8 +1,16 @@
 using System.Collections.Frozen;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -174,11 +182,10 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await WaitUntilAsync(() => recorder.Snapshots >= 2);
     }
 
-    public enum Dropped { ViewOfAnExposedDevice, ViewOfASource, EveryView, ViewOfAnotherDevice }
+    public enum Dropped { ViewOfAnExposedDevice, EveryView, ViewOfAnotherDevice }
 
     [Theory]
     [InlineData(Dropped.ViewOfAnExposedDevice, true)]
-    [InlineData(Dropped.ViewOfASource, true)]
     [InlineData(Dropped.EveryView, true)]
     [InlineData(Dropped.ViewOfAnotherDevice, false)]
     public async Task A_dropped_device_view_asks_for_a_new_picture_when_it_can_be_of_an_exposed_device(Dropped dropped, bool asks)
@@ -192,13 +199,39 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         reader.Outdated += Raise.Event<Action<DeviceIngestViewInvalidation>>(dropped switch
         {
-            Dropped.ViewOfAnExposedDevice => new DeviceIngestViewInvalidation([light.Id], []),
-            Dropped.ViewOfASource => new DeviceIngestViewInvalidation([], [Guid.NewGuid()]),
-            Dropped.EveryView => new DeviceIngestViewInvalidation([], [], All: true),
-            _ => new DeviceIngestViewInvalidation([Guid.NewGuid()], []),
+            Dropped.ViewOfAnExposedDevice => new DeviceIngestViewInvalidation([light.Id]),
+            Dropped.EveryView => new DeviceIngestViewInvalidation([], All: true),
+            _ => new DeviceIngestViewInvalidation([Guid.NewGuid()]),
         });
 
         link.RebuildRequestedForTest.Should().Be(asks);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_source_health_change_asks_for_a_new_picture_only_for_an_exposed_device(bool exposed)
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var views = ExposedLight(light);
+        var changed = exposed ? light.Id : Guid.NewGuid();
+        var source = Guid.NewGuid();
+        var clock = new TestClock(DateTimeOffset.UnixEpoch);
+        using var cache = new DeviceIngestViewCache(
+            (id, _) => Task.FromResult<DeviceIngestView?>(DeviceIngestViewCacheTests.ViewOf(id, source)),
+            clock, new FakeDeviceView());
+        await cache.GetAsync(changed, CancellationToken.None);
+        var reader = new MatterBridgeDeviceReader(
+            Substitute.For<IServiceScopeFactory>(), cache, Substitute.For<ILiveDeviceStates>(), clock,
+            Options.Create(new AutomationFreshnessOptions()));
+        var link = LinkOver(new GatedLightRead(light).Access, views);
+        await using var host = BuildHostFor(link, views, reader: reader);
+        await BoundedAsync(host.StartAsync(CancellationToken.None));
+
+        await new DeviceIngestViewFollower(() => cache).ApplyAsync(
+            [new Change(ChangeKind.Device, changed), new Change(ChangeKind.DeviceSource, source)], CancellationToken.None);
+
+        link.RebuildRequestedForTest.Should().Be(exposed);
     }
 
     public enum Input { Matter, Devices, Access, Grants }

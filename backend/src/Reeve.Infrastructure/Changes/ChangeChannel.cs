@@ -60,11 +60,14 @@ public sealed partial class ChangeChannel(
     {
         var changes = message.Read();
         await ApplyToReplicaAsync(changes, ct).ConfigureAwait(false);
+        _ = ReloadReceivedAsync(changes);
+    }
+
+    private async Task ReloadReceivedAsync(ChangeSet changes) =>
         await Task.WhenAll(changes.Groups.SelectMany(group => snapshots
                 .Where(snapshot => snapshot.Group == group)
-                .Select(snapshot => snapshot.ReloadAsync(changes.EntitiesOf(group), ct))))
+                .Select(snapshot => snapshot.ReloadAsync(changes.EntitiesOf(group), CancellationToken.None))))
             .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-    }
 
     internal async Task ReconcileAsync(CancellationToken ct)
     {

@@ -73,9 +73,11 @@ public sealed class ConfigHostTests : IAsyncLifetime
     {
         await StartAsync();
 
-        var delivery = bus.DeliverAsync(ClusterChannels.Changes, Naming("Helpers"));
+        var loaded = ChangeOf(helperSnapshot);
+
+        await bus.DeliverAsync(ClusterChannels.Changes, Naming("Helpers")).Guarded();
         (await helpers.NextAsync()).SetResult([3]);
-        await delivery.Guarded();
+        await loaded.Guarded();
         await bus.DeliverAsync(ClusterChannels.Changes, Naming("AGroupOfAnotherRelease")).Guarded();
 
         helperSnapshot.Current.Values.Should().Equal(3);

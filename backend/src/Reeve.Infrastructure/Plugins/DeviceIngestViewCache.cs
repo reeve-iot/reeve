@@ -9,7 +9,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed record DeviceIngestViewInvalidation(Guid[] LogicalDeviceIds, Guid[] SourceIds, bool All = false);
+public sealed record DeviceIngestViewInvalidation(Guid[] LogicalDeviceIds, bool All = false);
 
 public sealed class DeviceIngestViewCache : IDisposable
 {
@@ -233,16 +233,13 @@ public sealed class DeviceIngestViewCache : IDisposable
             _entries.TryRemove(id, out _);
         }
 
-        if (sourceIds.Count > 0)
-        {
-            ForgetHoldersOf(sourceIds);
-        }
-
-        Invalidated?.Invoke(new DeviceIngestViewInvalidation([.. logicalDeviceIds], [.. sourceIds]));
+        IReadOnlyCollection<Guid> holders = sourceIds.Count > 0 ? ForgetHoldersOf(sourceIds) : [];
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([.. logicalDeviceIds.Union(holders)]));
     }
 
-    private void ForgetHoldersOf(IReadOnlyCollection<Guid> sourceIds)
+    private List<Guid> ForgetHoldersOf(IReadOnlyCollection<Guid> sourceIds)
     {
+        var holders = new List<Guid>();
         foreach (var pair in _entries)
         {
             foreach (var source in pair.Value.View.Sources)
@@ -250,10 +247,13 @@ public sealed class DeviceIngestViewCache : IDisposable
                 if (sourceIds.Contains(source.Id))
                 {
                     _entries.TryRemove(pair);
+                    holders.Add(pair.Key);
                     break;
                 }
             }
         }
+
+        return holders;
     }
 
     internal void EvictAll()
@@ -261,7 +261,7 @@ public sealed class DeviceIngestViewCache : IDisposable
         Interlocked.Increment(ref _epoch);
         _entries.Clear();
         ForgetUnknownSources();
-        Invalidated?.Invoke(new DeviceIngestViewInvalidation([], [], All: true));
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([], All: true));
     }
 
     private void ForgetChangedDevices()

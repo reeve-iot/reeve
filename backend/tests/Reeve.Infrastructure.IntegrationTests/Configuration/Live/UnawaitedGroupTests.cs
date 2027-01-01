@@ -445,14 +445,14 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         public override ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            written.Enqueue(ChangeInterceptor.WrittenBy(command, eventData).Groups.ToHashSet());
+            written.Enqueue(ChangeInterceptor.WrittenBy(command, eventData)?.Groups.ToHashSet() ?? []);
             return ValueTask.FromResult(result);
         }
 
         public override ValueTask<int> NonQueryExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
         {
-            written.Enqueue(ChangeInterceptor.WrittenBy(command, eventData, result).Groups.ToHashSet());
+            written.Enqueue(ChangeInterceptor.WrittenBy(command, eventData, result)?.Groups.ToHashSet() ?? []);
             return ValueTask.FromResult(result);
         }
     }

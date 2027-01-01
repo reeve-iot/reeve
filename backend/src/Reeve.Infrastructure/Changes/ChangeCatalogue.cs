@@ -36,7 +36,7 @@ internal sealed partial class ChangeCatalogue
             case EntityState.Added:
                 Added(tracked.Metadata, property => Current(tracked, property), changes);
                 break;
-            case EntityState.Modified:
+            case EntityState.Modified when entries.ContainsKey(tracked.Metadata.ClrType):
                 Modified(
                     tracked.Metadata,
                     tracked.Properties.Where(property => property.IsModified).Select(property => property.Metadata.Name).ToHashSet(),

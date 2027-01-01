@@ -106,6 +106,17 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
         return result;
     }
 
+    public DbTransaction TransactionStarted(DbConnection connection, TransactionEndEventData eventData, DbTransaction result)
+    {
+        uncommitted.Remove(result);
+        return result;
+    }
+
+    public ValueTask<DbTransaction> TransactionStartedAsync(
+        DbConnection connection, TransactionEndEventData eventData, DbTransaction result,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(TransactionStarted(connection, eventData, result));
+
     public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) =>
         PublishInBackground(Take(transaction));
 
@@ -129,15 +140,18 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
         return Task.CompletedTask;
     }
 
-    internal static ChangeSet WrittenBy(DbCommand command, CommandEventData eventData, int? affected = null) =>
+    internal static ChangeSet? WrittenBy(DbCommand command, CommandEventData eventData, int? affected = null) =>
         eventData.CommandSource switch
         {
-            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete when affected == 0 => new ChangeSet(),
+            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete when affected == 0 => null,
             CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete =>
-                (BulkWriteTagger.ChangesOf(command.CommandText) ?? new ChangeSet()).OverriddenBy(Declared(eventData)),
-            CommandSource.ExecuteSqlRaw or CommandSource.FromSqlQuery => new ChangeSet().OverriddenBy(Declared(eventData)),
-            _ => new ChangeSet(),
+                Combined(BulkWriteTagger.ChangesOf(command.CommandText), Declared(eventData)),
+            CommandSource.ExecuteSqlRaw or CommandSource.FromSqlQuery => Combined(null, Declared(eventData)),
+            _ => null,
         };
+
+    private static ChangeSet? Combined(ChangeSet? tagged, ChangeSet? declared) =>
+        tagged is null && declared is null ? null : (tagged ?? new ChangeSet()).OverriddenBy(declared);
 
     private static ChangeSet? Declared(CommandEventData eventData) =>
         eventData.Context is { } context ? ChangeDeclarations.DeclaredOn(context) : null;
@@ -158,45 +172,45 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
         saving.AddOrUpdate(context, changes);
     }
 
-    private ChangeSet Saved(DbContext? context) =>
+    private ChangeSet? Saved(DbContext? context) =>
         context is not null && saving.Remove(context, out var changes)
             ? AfterCommit(context.Database.CurrentTransaction?.GetDbTransaction(), changes)
-            : new ChangeSet();
+            : null;
 
     private void CollectReader(DbCommand command, CommandExecutedEventData eventData, DbDataReader reader)
     {
         var changes = AfterCommit(command.Transaction, WrittenBy(command, eventData));
-        if (!changes.IsEmpty)
+        if (changes is { IsEmpty: false })
         {
             reading.AddOrUpdate(reader, changes);
         }
     }
 
-    private ChangeSet AfterCommit(DbTransaction? transaction, ChangeSet changes)
+    private ChangeSet? AfterCommit(DbTransaction? transaction, ChangeSet? changes)
     {
-        if (transaction is null || changes.IsEmpty)
+        if (transaction is null || changes is null || changes.IsEmpty)
         {
             return changes;
         }
 
         uncommitted.GetValue(transaction, static _ => new ChangeSet()).UnionWith(changes);
-        return new ChangeSet();
+        return null;
     }
 
-    private ChangeSet Take(DbTransaction transaction) =>
-        uncommitted.Remove(transaction, out var changes) ? changes : new ChangeSet();
+    private ChangeSet? Take(DbTransaction transaction) =>
+        uncommitted.Remove(transaction, out var changes) ? changes : null;
 
-    private void PublishInBackground(ChangeSet changes)
+    private void PublishInBackground(ChangeSet? changes)
     {
-        if (!changes.IsEmpty)
+        if (changes is { IsEmpty: false })
         {
             _ = UnflowedStart.Run(() => PublishAsync(changes));
         }
     }
 
-    private async Task PublishAsync(ChangeSet changes)
+    private async Task PublishAsync(ChangeSet? changes)
     {
-        if (changes.IsEmpty)
+        if (changes is null || changes.IsEmpty)
         {
             return;
         }
