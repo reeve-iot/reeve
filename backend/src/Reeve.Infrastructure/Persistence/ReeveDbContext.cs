@@ -319,7 +319,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.RaisedAtUtc).HasColumnName("raised_at_utc");
             b.Property(x => x.Attempts).HasColumnName("attempts");
             b.Property(x => x.NextAttemptAtUtc).HasColumnName("next_attempt_at_utc");
-            b.Property(x => x.FailingDomains).HasColumnName("failing_domains").IsRequired();
+            b.PrimitiveCollection(x => x.FailingDomains).HasColumnName("failing_domains").IsRequired();
         });
         modelBuilder.Entity<BusinessEventReceiptRow>(b =>
         {

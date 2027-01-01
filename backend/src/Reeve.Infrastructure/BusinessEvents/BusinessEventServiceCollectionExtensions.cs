@@ -18,6 +18,7 @@ internal static class BusinessEventServiceCollectionExtensions
         services.AddSingleton<BusinessEventInbox>();
         services.AddBackendSiloService<BusinessEventInbox>();
         services.AddSingleton<DirectBusinessEventSender>();
+        services.AddScoped<StuckEventAlerts>();
         services.AddSingleton<IBusinessEvents, BusinessEventRaiser>();
         services.AddSingleton<IWriterChangeFollower, BusinessEventWaker>();
         services.AddHomeSingleton<IBusinessEventDispatcher>();

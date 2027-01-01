@@ -1,8 +1,15 @@
+using System.Text.Json.Nodes;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using Orleans;
+using Orleans.Hosting;
+using Orleans.Runtime;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Alerts;
+using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
@@ -18,21 +25,40 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
 
     public EventRecorder Recorder { get; } = new();
 
+    public EventFaults Faults { get; } = new();
+
+    public HeldDelivery Held { get; } = new();
+
+    public FakeTimeProvider Clock { get; private init; } = new(
+        DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+
     public BackendTestCluster Cluster { get; private set; } = null!;
 
     public ClusterSilo Silo => Cluster.Silos[0];
 
-    public static async Task<BusinessEventsWorld> StartAsync()
+    public static Task<BusinessEventsWorld> StartAsync() => StartAsync(1, fakeClock: false);
+
+    public static Task<BusinessEventsWorld> StartOnFakeTimeAsync(int silos = 1) => StartAsync(silos, fakeClock: true);
+
+    private static async Task<BusinessEventsWorld> StartAsync(int silos, bool fakeClock)
     {
         var world = new BusinessEventsWorld();
         world.Cluster = await BackendTestCluster.StartAsync(0, new SiloSetup
         {
             Services = world.ConfigureMain,
-            Silo = BusinessEventChannel.Add,
+            Silo = silo =>
+            {
+                BusinessEventChannel.Add(silo);
+                silo.AddIncomingGrainCallFilter(new RefusedWakes(world.Faults));
+            },
+            Clock = fakeClock ? world.Clock : null,
         });
         try
         {
-            await world.Cluster.AddSiloAsync();
+            for (var index = 0; index < silos; index++)
+            {
+                await world.Cluster.AddSiloAsync();
+            }
         }
         catch
         {
@@ -80,16 +106,113 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
 
     public Task AllFinishedAsync() => Spin.UntilAsync(async () => await WaitingAsync() == 0, Generous);
 
+    public async Task<BusinessEventRow?> RowOfAsync<TEvent>(TEvent happened) => Find(await RowsAsync(), happened);
+
+    public async Task<IReadOnlyList<string>> OpenAlertsAsync()
+    {
+        var open = await Silo.Main.GetRequiredService<IOpenAlertReader>().ListOpenAsync([StuckEventAlerts.KindCode]);
+        return [.. open.Select(alert => alert.Message!).Order(StringComparer.Ordinal)];
+    }
+
+    public Task AttemptedAsync<TEvent>(TEvent happened, int attempts) =>
+        AdvanceUntilAsync(rows => Find(rows, happened)?.Attempts >= attempts);
+
+    public Task GoneAsync<TEvent>(TEvent happened) => AdvanceUntilAsync(rows => Find(rows, happened) is null);
+
+    public Task WaitUntilAsync(Func<Task<bool>> condition) => Spin.UntilAsync(condition, Generous);
+
+    public Task SecondsPassUntilAsync(Func<bool> condition) =>
+        Spin.UntilAsync(
+            () =>
+            {
+                if (condition())
+                {
+                    return true;
+                }
+
+                Clock.Advance(TimeSpan.FromSeconds(1));
+                return false;
+            },
+            Generous);
+
+    public async Task DeliveredMeanwhileAsync(int number)
+    {
+        await RaiseAsync(new Noted(number));
+        await WaitUntilAsync(async () => await RowOfAsync(new Noted(number)) is null);
+    }
+
+    public async Task<SiloAddress?> DispatcherAddressAsync()
+    {
+        var address = await Silo.Grains.GetGrain<IManagementGrain>(0)
+            .GetActivationAddress(Silo.Grains.GetGrain<IBusinessEventDispatcher>(0));
+        return Cluster.Silos.Any(silo => silo.Address.Equals(address)) ? address : null;
+    }
+
     public Task PublishAsync<TItem>(TItem item)
         where TItem : notnull =>
         BusinessEventChannel.Writer<TItem>(Silo.Services).Publish(item);
 
     public ValueTask DisposeAsync() => Cluster.DisposeAsync();
 
+    private static bool SameDocument(string stored, string written) =>
+        JsonNode.DeepEquals(JsonNode.Parse(stored), JsonNode.Parse(written));
+
+    private Task AdvanceUntilAsync(Func<IReadOnlyList<BusinessEventRow>, bool> reached) =>
+        Spin.UntilAsync(
+            async () =>
+            {
+                var rows = await RowsAsync();
+                if (reached(rows))
+                {
+                    return true;
+                }
+
+                if (await DispatcherAddressAsync() is null)
+                {
+                    Clock.Advance(TimeSpan.FromMinutes(1));
+                }
+                else
+                {
+                    AdvanceToTheEarliestAttempt(rows);
+                }
+
+                return false;
+            },
+            Generous);
+
+    private async Task<IReadOnlyList<BusinessEventRow>> RowsAsync()
+    {
+        await using var db = PlainContext(Cluster.ConnectionString);
+        return await db.Set<BusinessEventRow>().AsNoTracking().ToListAsync();
+    }
+
+    private BusinessEventRow? Find<TEvent>(IReadOnlyList<BusinessEventRow> rows, TEvent happened)
+    {
+        var payload = BusinessEventRegistry.Write(happened);
+        var type = Silo.Main.GetRequiredService<BusinessEventRegistry>().Of(typeof(TEvent)).Name;
+        return rows.SingleOrDefault(row => row.Type == type && SameDocument(row.Payload, payload));
+    }
+
+    private void AdvanceToTheEarliestAttempt(IReadOnlyList<BusinessEventRow> rows)
+    {
+        var now = Clock.GetUtcNow();
+        if (rows.Count > 0 && rows.All(row => row.NextAttemptAtUtc > now))
+        {
+            Clock.Advance(rows.Min(row => row.NextAttemptAtUtc)!.Value - now);
+        }
+    }
+
     private void ConfigureMain(IServiceCollection services)
     {
         services.AddLogging();
         services.AddSingleton(Recorder);
+        services.AddSingleton(Faults);
+        services.AddSingleton(Held);
+        services.AddSingleton<IInterceptor>(Faults.Commands);
+        services.AddAlertStore();
+        services.AddSingleton<IAlertRegistry>(provider =>
+            new FaultyAlertRegistry(provider.GetRequiredService<CoalescingAlertRegistry>(), Faults));
+        services.AddSingleton<IOpenAlertReader, EfOpenAlertReader>();
         services.AddSingleton<IClusterBus>(new FakeClusterBus());
         services.AddSingleton<IChangeChannel, ChangeChannel>();
         services.AddChangeWatch();
@@ -103,6 +226,12 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
         services.AddBusinessEvent<Unheard>("tests.unheard");
         services.AddBusinessEvent<Committed>("tests.committed");
         services.AddBusinessEvent<Seized>("tests.seized");
+        services.AddBusinessEvent<Fragile>("tests.fragile");
+        services.AddBusinessEvent<Split>("tests.split");
+        services.AddFollower<FirstDomainGrain, Fragile, FirstBreaks>();
+        services.AddFollower<SecondDomainGrain, Fragile, SecondBreaks>();
+        services.AddFollower<FirstDomainGrain, Split, FirstRecords<Split>>();
+        services.AddFollower<SecondDomainGrain, Split, HeldOnce>();
         services.AddDirectBusinessEvent<Glanced>("tests.glanced");
         services.AddFollower<FirstDomainGrain, Noted, FirstRecords<Noted>>();
         services.AddFollower<FirstDomainGrain, Noted, EchoesNoted>();

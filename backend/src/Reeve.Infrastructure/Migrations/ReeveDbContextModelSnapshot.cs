@@ -5587,7 +5587,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("attempts");
 
-                b.Property<string[]>("FailingDomains")
+                b.PrimitiveCollection<string[]>("FailingDomains")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("failing_domains");

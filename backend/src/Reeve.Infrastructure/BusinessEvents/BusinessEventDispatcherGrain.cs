@@ -121,6 +121,7 @@ internal sealed partial class BusinessEventDispatcherGrain(
     {
         await using var scope = scopes.Open();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var stuck = scope.ServiceProvider.GetRequiredService<StuckEventAlerts>();
         var waiting = await db.Set<BusinessEventRow>()
             .AsNoTracking()
             .OrderBy(row => row.RaisedAtUtc)
@@ -131,7 +132,7 @@ internal sealed partial class BusinessEventDispatcherGrain(
         {
             var next = row.NextAttemptAtUtc > applicationClock.Time.GetUtcNow()
                 ? row.NextAttemptAtUtc
-                : await AttemptAsync(db, row, stopping);
+                : await AttemptAsync(db, stuck, row, stopping);
             if (next is not null && (earliest is null || next < earliest))
             {
                 earliest = next;
@@ -141,28 +142,51 @@ internal sealed partial class BusinessEventDispatcherGrain(
         return earliest;
     }
 
-    private async Task<DateTimeOffset?> AttemptAsync(ReeveDbContext db, BusinessEventRow row, CancellationToken stopping)
+    private async Task<DateTimeOffset?> AttemptAsync(
+        ReeveDbContext db, StuckEventAlerts stuck, BusinessEventRow row, CancellationToken stopping)
     {
         var domains = registry.DomainsFollowing(row.Type);
-        if (domains.Length > 0)
+        var failures = domains.Length > 0 ? await PublishAsync(row, stopping) : DeliveryFailures.None;
+        if (row.Attempts < StuckEventAlerts.AfterAttempts && await FinishAsync(db, row.Id, domains, stopping))
         {
-            await PublishAsync(row, stopping);
+            return null;
         }
 
-        return await FinishAsync(db, row.Id, domains, stopping) ? null : await PostponeAsync(db, row, domains, stopping);
+        var missing = await MissingAsync(db, row.Id, domains, stopping);
+        var uncleared = await stuck.ClearRecoveredAsync(row, missing, stopping);
+        if (missing.Length == 0 && uncleared.Length == 0 && await FinishAsync(db, row.Id, domains, stopping))
+        {
+            return null;
+        }
+
+        var next = await PostponeAsync(db, row, [.. missing, .. uncleared], stopping);
+        await stuck.RaiseAsync(row, missing, failures, stopping);
+        return next;
     }
 
-    private async Task PublishAsync(BusinessEventRow row, CancellationToken stopping)
+    private async Task<DeliveryFailures> PublishAsync(BusinessEventRow row, CancellationToken stopping)
     {
         try
         {
             await BusinessEventChannel.Writer<BusinessEventEnvelope>(ServiceProvider)
                 .Publish(new BusinessEventEnvelope(row.Id, row.Type, row.Payload, BusinessEventDelivery.Stored), stopping);
+            return DeliveryFailures.None;
         }
         catch (Exception exception) when (!stopping.IsCancellationRequested)
         {
             LogNotDelivered(logger, exception, row.Type, row.Id);
+            return DeliveryFailures.Of(exception);
         }
+    }
+
+    private static async Task<string[]> MissingAsync(
+        ReeveDbContext db, Guid id, string[] domains, CancellationToken stopping)
+    {
+        var received = await db.Set<BusinessEventReceiptRow>()
+            .Where(receipt => receipt.EventId == id)
+            .Select(receipt => receipt.Domain)
+            .ToListAsync(stopping);
+        return [.. domains.Except(received)];
     }
 
     private static async Task<bool> FinishAsync(ReeveDbContext db, Guid id, string[] domains, CancellationToken stopping)
@@ -175,7 +199,7 @@ internal sealed partial class BusinessEventDispatcherGrain(
     }
 
     private async Task<DateTimeOffset?> PostponeAsync(
-        ReeveDbContext db, BusinessEventRow row, string[] domains, CancellationToken stopping)
+        ReeveDbContext db, BusinessEventRow row, string[] failing, CancellationToken stopping)
     {
         var next = applicationClock.Time.GetUtcNow() + RetryPauses.After(row.Attempts);
         await db.Database.ExecuteSqlAsync(
@@ -183,10 +207,7 @@ internal sealed partial class BusinessEventDispatcherGrain(
             UPDATE core.business_events
             SET attempts = attempts + 1,
                 next_attempt_at_utc = {next},
-                failing_domains = ARRAY(
-                    SELECT domain
-                    FROM unnest({domains}) AS domain
-                    WHERE domain NOT IN (SELECT receipt.domain FROM core.business_event_receipts AS receipt WHERE receipt.event_id = {row.Id}))
+                failing_domains = {failing}
             WHERE id = {row.Id}
             """,
             stopping);

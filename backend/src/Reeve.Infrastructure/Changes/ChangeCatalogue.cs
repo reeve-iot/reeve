@@ -100,20 +100,31 @@ internal sealed partial class ChangeCatalogue
 
     public void Deleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
     {
-        if (entries.TryGetValue(entity.ClrType, out var entry))
-        {
-            foreach (var rule in entry.Groups)
-            {
-                changes.Add(rule.Group, entry.Entity);
-            }
+        RowDeleted(entity, original, changes);
+        DependentsDeleted(entity, original, changes);
+    }
 
-            foreach (var rule in entry.Kinds.Where(rule => rule.Columns is not ColumnFilter.Insert))
-            {
-                Name(changes, rule, original(ColumnOf(entity, rule)), removed: rule.Id is IdSource.OwnKey or IdSource.Unnamed);
-            }
+    private void RowDeleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
+    {
+        if (!entries.TryGetValue(entity.ClrType, out var entry))
+        {
+            return;
         }
 
-        var reach = reaches.GetValue(entity, Reached);
+        foreach (var rule in entry.Groups)
+        {
+            changes.Add(rule.Group, entry.Entity);
+        }
+
+        foreach (var rule in entry.Kinds.Where(rule => rule.Columns is not ColumnFilter.Insert))
+        {
+            Name(changes, rule, original(ColumnOf(entity, rule)), removed: rule.Id is IdSource.OwnKey or IdSource.Unnamed);
+        }
+    }
+
+    private void DependentsDeleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
+    {
+        var reach = reaches.GetValue(entity, ReachOf);
         foreach (var (group, dependent) in reach.Groups)
         {
             changes.Add(group, dependent);
@@ -168,11 +179,22 @@ internal sealed partial class ChangeCatalogue
     private static IReadOnlyList<Guid?> Original(EntityEntry tracked, string? property) =>
         property is null ? Unknown : Ids(tracked.Property(property).Metadata, tracked.Property(property).OriginalValue);
 
-    private Reach Reached(IEntityType deleted)
+    private Reach ReachOf(IEntityType deleted)
     {
-        var groups = new HashSet<(ConfigGroup, Type)>();
-        var byDeletedId = new HashSet<ChangeKind>();
-        var others = new HashSet<Change>();
+        var reach = new Reach();
+        foreach (var dependency in DependenciesReachedBy(deleted))
+        {
+            if (entries.TryGetValue(dependency.Key.DeclaringEntityType.ClrType, out var entry))
+            {
+                reach.Take(dependency, entry);
+            }
+        }
+
+        return reach;
+    }
+
+    private static IEnumerable<Dependency> DependenciesReachedBy(IEntityType deleted)
+    {
         var visited = new HashSet<IEntityType> { deleted };
         var parents = new Queue<IEntityType>([deleted]);
         while (parents.TryDequeue(out var parent))
@@ -184,46 +206,54 @@ internal sealed partial class ChangeCatalogue
                     continue;
                 }
 
-                var dependent = key.DeclaringEntityType;
                 var cascades = key.DeleteBehavior == DeleteBehavior.Cascade;
-                if (cascades && visited.Add(dependent))
+                if (cascades && visited.Add(key.DeclaringEntityType))
                 {
-                    parents.Enqueue(dependent);
+                    parents.Enqueue(key.DeclaringEntityType);
                 }
 
-                if (!entries.TryGetValue(dependent.ClrType, out var entry))
-                {
-                    continue;
-                }
-
-                var columns = key.Properties.Select(property => property.Name).ToHashSet();
-                foreach (var rule in entry.Groups.Where(rule => cascades || rule.Properties.Any(columns.Contains)))
-                {
-                    groups.Add((rule.Group, entry.Entity));
-                }
-
-                foreach (var rule in entry.Kinds.Where(rule => cascades || columns.Any(rule.Columns.Counts)))
-                {
-                    if (parent == deleted && ColumnOf(dependent, rule) is { } column && columns.Contains(column))
-                    {
-                        byDeletedId.Add(rule.Kind);
-                    }
-                    else if (cascades || rule.Id is not IdSource.Left)
-                    {
-                        others.Add(new Change(rule.Kind, Removed: cascades && rule.Id is IdSource.OwnKey or IdSource.Unnamed));
-                    }
-                }
+                yield return new Dependency(key, cascades, HoldsTheDeletedId: parent == deleted);
             }
         }
-
-        return new Reach(groups, byDeletedId, others);
     }
 
     private static bool ReferencesItsOwnRow(IForeignKey key) =>
         key.DeclaringEntityType == key.PrincipalEntityType && key.Properties.SequenceEqual(key.PrincipalKey.Properties);
 
-    private sealed record Reach(
-        IReadOnlyCollection<(ConfigGroup Group, Type Entity)> Groups,
-        IReadOnlyCollection<ChangeKind> ByDeletedId,
-        IReadOnlyCollection<Change> Others);
+    private sealed record Dependency(IForeignKey Key, bool Cascades, bool HoldsTheDeletedId);
+
+    private sealed class Reach
+    {
+        private readonly HashSet<(ConfigGroup Group, Type Entity)> groups = [];
+        private readonly HashSet<ChangeKind> byDeletedId = [];
+        private readonly HashSet<Change> others = [];
+
+        public IReadOnlyCollection<(ConfigGroup Group, Type Entity)> Groups => groups;
+
+        public IReadOnlyCollection<ChangeKind> ByDeletedId => byDeletedId;
+
+        public IReadOnlyCollection<Change> Others => others;
+
+        public void Take(Dependency dependency, CatalogueEntry entry)
+        {
+            var (key, cascades, holdsTheDeletedId) = dependency;
+            var columns = key.Properties.Select(property => property.Name).ToHashSet();
+            foreach (var rule in entry.Groups.Where(rule => cascades || rule.Properties.Any(columns.Contains)))
+            {
+                groups.Add((rule.Group, entry.Entity));
+            }
+
+            foreach (var rule in entry.Kinds.Where(rule => cascades || columns.Any(rule.Columns.Counts)))
+            {
+                if (holdsTheDeletedId && ColumnOf(key.DeclaringEntityType, rule) is { } column && columns.Contains(column))
+                {
+                    byDeletedId.Add(rule.Kind);
+                }
+                else if (cascades || rule.Id is not IdSource.Left)
+                {
+                    others.Add(new Change(rule.Kind, Removed: cascades && rule.Id is IdSource.OwnKey or IdSource.Unnamed));
+                }
+            }
+        }
+    }
 }
