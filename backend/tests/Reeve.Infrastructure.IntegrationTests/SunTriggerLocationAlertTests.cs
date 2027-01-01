@@ -2,8 +2,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
-using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
@@ -28,7 +26,7 @@ public sealed class SunTriggerLocationAlertTests
         var services = new ServiceCollection();
         services.AddSingleton(db);
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new SunTriggerLocationAlert(db, home, new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()),
+        return new SunTriggerLocationAlert(db, home, new EfAlertRegistry(db),
             new EfOpenAlertReader(scopes), new TestClock(Now), NullLogger<SunTriggerLocationAlert>.Instance);
     }
 

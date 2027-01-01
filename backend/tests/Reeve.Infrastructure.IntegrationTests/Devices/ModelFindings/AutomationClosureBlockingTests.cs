@@ -277,7 +277,7 @@ public sealed class AutomationClosureBlockingTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [], clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
+        return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [], clock, NullLogger<DeviceModelRevalidator>.Instance, alerts);
     }
 
     private static Task PublishTextAsync(ReeveDbContext db, Guid workflowId, string definition) =>

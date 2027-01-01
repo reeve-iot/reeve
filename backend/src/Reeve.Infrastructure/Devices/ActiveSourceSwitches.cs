@@ -8,7 +8,6 @@ using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.Grains;
@@ -92,9 +91,6 @@ public sealed partial class ActiveSourceSwitches(
         try
         {
             await definitions.AnnounceAsync([.. devices.Select(device => device.Id)]);
-            var switches = services.GetRequiredService<ILogicalDeviceRealtimeNotifier>();
-            await Task.WhenAll(devices.Select(device => AttemptAsync(device.Id, () => switches.NotifyActiveSourceChangedAsync(
-                new LogicalDeviceActiveSourceChangedEvent(device.Id, device.ActiveSourceId), CancellationToken.None))));
             if (shown.Count == 0)
             {
                 return;

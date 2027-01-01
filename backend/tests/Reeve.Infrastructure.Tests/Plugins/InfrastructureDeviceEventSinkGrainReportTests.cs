@@ -529,7 +529,6 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 systemClock, new FakeDeviceView());
             services.AddSingleton(views);
             TypedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
-            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton<IActiveSourceSwitches>(scoped => new ActiveSourceSwitches(
                 scoped.GetRequiredService<IServiceScopeFactory>(), LiveStates, TypedFeed, new RecordingDefinitionAnnouncer(),
                 new HelperGraphTestState().Graphs,

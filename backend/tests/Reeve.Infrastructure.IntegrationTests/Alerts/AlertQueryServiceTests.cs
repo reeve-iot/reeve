@@ -53,7 +53,7 @@ public sealed class AlertQueryServiceTests
     {
         var definition = AlertKindCatalog.All[kind];
         var fingerprint = AlertFingerprint.Create(definition, parameters);
-        await new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()).RaiseAsync(
+        await new EfAlertRegistry(db).RaiseAsync(
             new AlertRaiseRequest(fingerprint, severity ?? definition.Severity ?? IssueSeverity.Error, new AlertPayload("message", null, null, null, null), at ?? T0));
         return (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Fingerprint == fingerprint.Hash)).ToRecordForTest();
     }
@@ -178,7 +178,6 @@ public sealed class AlertQueryServiceTests
             .Should().Equal(alert.Id);
         (await service.ListAsync(Viewer(other, PermissionCodes.AutomationsManage), new AlertListQuery())).Items.Should().BeEmpty();
         (await service.GetAsync(Viewer(other, PermissionCodes.AutomationsManage), alert.Id)).Should().BeNull();
-        (await service.UsersWhoMaySeeAsync(alert.Id)).Should().Contain(owner).And.NotContain(other);
         (await service.ListAsync(Viewer(owner, PermissionCodes.AutomationsManage),
             new AlertListQuery(SubjectType: AlertSubjectType.Workflow, SubjectId: owned.Id))).Items.Should().ContainSingle();
         (await service.ListAsync(Viewer(owner, PermissionCodes.AutomationsManage),
@@ -269,7 +268,6 @@ public sealed class AlertQueryServiceTests
         var page = await service.ListAsync(Viewer(holder, PermissionCodes.AutomationsManage), new AlertListQuery());
 
         page.Items.Select(item => item.Alert.Id).Should().BeEquivalentTo([disabledAlert.Id, deletedAlert.Id]);
-        (await service.UsersWhoMaySeeAsync(deletedAlert.Id)).Should().Contain(holder);
         (await service.ListAsync(Viewer(holder, PermissionCodes.DevicesManage), new AlertListQuery())).Total.Should().Be(0);
     }
 
@@ -345,23 +343,6 @@ public sealed class AlertQueryServiceTests
     }
 
     [Fact]
-    public async Task A_disabled_user_is_not_in_the_audience_of_a_device_alert()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var active = await SeedAdminAsync(db);
-        var disabled = new User(Guid.NewGuid(), $"u{Guid.NewGuid():N}", "Off", null, UserStatus.Disabled, false);
-        db.Users.Add(disabled);
-        db.UserRoles.Add(new UserRole(disabled.Id, SeedIds.AdministratorRoleId, T0));
-        await db.SaveChangesAsync();
-        var alert = await RaiseAsync(db, "device.dependencies_broken", Device(SeedDevice(db, "Lamp")));
-
-        var audience = await Service(db).UsersWhoMaySeeAsync(alert.Id);
-
-        audience.Should().Contain(active);
-        audience.Should().NotContain(disabled.Id);
-    }
-
-    [Fact]
     public async Task A_viewer_never_gets_a_kind_whose_view_permission_they_do_not_hold_even_with_access_to_its_subject()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
@@ -415,7 +396,7 @@ public sealed class AlertQueryServiceTests
 
         var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All["egress.denied"],
             new Dictionary<string, string?> { ["subsystem"] = "s", ["host"] = "h", ["port"] = "1" });
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         await registry.AcknowledgeAsync(fingerprint.Hash, user, T0.AddMinutes(1));
         await registry.ClearAsync(fingerprint.Hash, T0.AddMinutes(2));
         await registry.RaiseAsync(new AlertRaiseRequest(
@@ -427,28 +408,11 @@ public sealed class AlertQueryServiceTests
     }
 
     [Fact]
-    public async Task The_audience_of_a_device_alert_is_the_users_who_may_see_the_device_and_hold_the_view_permission()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var seeing = await SeedAdminAsync(db);
-        var blind = await SeedAdminAsync(db);
-        var device = SeedDevice(db, "Secret");
-        db.DeviceAccessOverrides.Add(new DeviceAccessOverride(blind, device, DeviceAccessOverrideMode.Hidden, T0));
-        await db.SaveChangesAsync();
-        var alert = await RaiseAsync(db, "device.dependencies_broken", Device(device));
-
-        var audience = await Service(db).UsersWhoMaySeeAsync(alert.Id);
-
-        audience.Should().Contain(seeing);
-        audience.Should().NotContain(blind);
-    }
-
-    [Fact]
     public async Task The_attention_filter_and_count_agree_with_the_domain_rule_for_every_state_an_alert_can_be_in()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var user = await SeedAdminAsync(db);
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         var open = await RaiseAsync(db, "tls.certificate_rejected", new() { ["subsystem"] = "a", ["host"] = "open", ["issuer"] = "i" });
         var acknowledged = await RaiseAsync(db, "tls.certificate_rejected", new() { ["subsystem"] = "a", ["host"] = "acked", ["issuer"] = "i" });
         var snoozed = await RaiseAsync(db, "tls.certificate_rejected", new() { ["subsystem"] = "a", ["host"] = "snoozed", ["issuer"] = "i" });
@@ -479,7 +443,7 @@ public sealed class AlertQueryServiceTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var user = await SeedAdminAsync(db);
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         var plugin = Guid.NewGuid();
         db.PluginInstances.Add(new PluginInstance(plugin, "plugin.test", "Instance", true, T0));
         await db.SaveChangesAsync();
@@ -510,7 +474,7 @@ public sealed class AlertQueryServiceTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var user = await SeedAdminAsync(db);
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         var plugin = Guid.NewGuid();
         db.PluginInstances.Add(new PluginInstance(plugin, "plugin.test", "Instance", true, T0));
         await db.SaveChangesAsync();
@@ -551,7 +515,7 @@ public sealed class AlertQueryServiceTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var user = await SeedAdminAsync(db);
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         Task<AlertRecord> Volume(string id, DateTimeOffset at) =>
             RaiseAsync(db, "workload.volumes_awaiting_decision", new() { ["volumeId"] = id }, IssueSeverity.Warning, at);
         var stoodLong = await Volume("stood-long", T0.AddDays(-60));
@@ -571,7 +535,7 @@ public sealed class AlertQueryServiceTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var user = await SeedAdminAsync(db);
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         var plugin = Guid.NewGuid();
         db.PluginInstances.Add(new PluginInstance(plugin, "plugin.test", "Instance", true, T0));
         await db.SaveChangesAsync();

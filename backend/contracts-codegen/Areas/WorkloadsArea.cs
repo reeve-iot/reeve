@@ -50,7 +50,6 @@ internal sealed class WorkloadsArea : ContractArea
 
         area.Response<WorkloadInstanceListResponse>()
             .Response<WorkloadInstanceDetailResponse>()
-            .Response<WorkloadStatusChangedEvent>()
             .Response<WorkloadLogsResponse>()
             .Response<WorkloadVolumeStatusResponse>()
             .Response<WorkloadVolumeStatus>()

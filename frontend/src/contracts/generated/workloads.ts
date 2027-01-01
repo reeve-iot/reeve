@@ -657,17 +657,6 @@ export const workloadSettingsResponseSchema = z.object({
 })
 export type WorkloadSettingsResponse = z.infer<typeof workloadSettingsResponseSchema>
 
-export const workloadStatusChangedEventSchema = z.object({
-  id: guidSchema,
-  pluginInstanceId: guidSchema,
-  pluginTypeId: z.string(),
-  workloadId: z.string(),
-  state: z.string(),
-  stateReason: z.string(),
-  stateMessage: z.string().nullable(),
-})
-export type WorkloadStatusChangedEvent = z.infer<typeof workloadStatusChangedEventSchema>
-
 export const workloadTokenInfoSchema = z.object({
   id: guidSchema,
   instanceId: guidSchema,

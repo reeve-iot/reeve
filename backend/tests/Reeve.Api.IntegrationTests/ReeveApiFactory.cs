@@ -18,7 +18,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
-using NSubstitute;
 using Orleans;
 using Orleans.Core.Internal;
 using Reeve.Api;
@@ -91,7 +90,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public FakeMediaPlane MediaPlane => mediaPlane
         ?? throw new InvalidOperationException("The fake media plane has not been started.");
 
-    public ILogicalDeviceRealtimeNotifier Notifier { get; } = Substitute.For<ILogicalDeviceRealtimeNotifier>();
     public RecordingBabyMonitorMessageSender BabyMonitorMessages { get; } = new();
     public TestClock Clock { get; } = new(new DateTimeOffset(2026, 4, 28, 10, 0, 0, TimeSpan.Zero));
     public BlueprintInstallFaultInjector InstallFaultInjector { get; } = new();
@@ -201,7 +199,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IDeviceRealtimeNotifier>();
-            services.RemoveAll<ILogicalDeviceRealtimeNotifier>();
             services.RemoveAll<Application.Abstractions.ISystemClock>();
 
             foreach (var mdnsProvider in services
@@ -230,7 +227,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<Reeve.Workloads.Abstractions.IWorkloadLeaderElection, NeverWinningLeaderElection>();
 
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-            services.AddSingleton(Notifier);
             services.AddSingleton<Reeve.Application.Abstractions.ISystemClock>(Clock);
 
             services.RemoveAll<Reeve.Infrastructure.Helpers.IHelperEvaluator>();

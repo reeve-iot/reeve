@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Contracts.Devices;
 using Reeve.Application.Abstractions;
@@ -12,7 +11,6 @@ using Reeve.Application.Devices;
 using Reeve.Application.Authorization;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Household;
@@ -98,14 +96,13 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             world.Clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             NullLogger<LogicalDeviceService>.Instance,
             accessor,
             authorization,
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database));
 
         var page = await service.ListAsync(new LogicalDeviceListFilter());
 
@@ -120,116 +117,12 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
         world.Offer(device, TestLamps.Light(brightness: 70), 100);
         await using var database = world.Database();
 
-        var read = await LogicalDevices(database, new NoOpLogicalDeviceRealtimeNotifier()).GetByIdAsync(device.DeviceId);
+        var read = await LogicalDevices(database).GetByIdAsync(device.DeviceId);
 
         read.Sources.Should().ContainSingle().Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
     }
 
-    [Fact]
-    public async Task A_source_rename_pushes_when_a_row_only_the_writer_has_was_seen()
-    {
-        var device = await SeedAsync();
-        world.Offer(device, TestLamps.Light(brightness: 70), 100);
-        var (notifier, pushed) = CapturingNotifier();
-        await using var database = world.Database();
-
-        await LogicalDevices(database, notifier).RenameSourceAsync(device.SourceId, "Left lamp");
-
-        pushed.Should().ContainSingle().Which.Snapshot.Sources.Should().ContainSingle()
-            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
-    }
-
-    [Fact]
-    public async Task A_detach_pushes_when_the_source_that_stays_was_last_heard_although_its_row_is_stored_meanwhile()
-    {
-        var device = await SeedAsync();
-        var second = await DeviceRows.AddSourceAsync(
-            world.ConnectionString, device.DeviceId,
-            new StoredState(LiveDeviceWorld.Json(TestLamps.Light(brightness: 20))));
-        world.Offer(device, TestLamps.Light(brightness: 70), 100);
-        var (notifier, pushed) = CapturingNotifier();
-        var flush = new FlushBeforeSave(world.Writer);
-        await using var database = world.Database(flush);
-
-        await LogicalDevices(database, notifier).DetachSourceAsync(device.DeviceId, second);
-
-        flush.Flushed.Should().BeTrue();
-        pushed.Should().ContainSingle(change => change.LogicalDeviceId == device.DeviceId)
-            .Which.Snapshot.Sources.Should().ContainSingle()
-            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
-    }
-
-    [Fact]
-    public async Task A_health_change_pushes_when_the_source_was_last_heard_although_its_row_is_stored_meanwhile()
-    {
-        var device = await SeedAsync();
-        world.Offer(device, TestLamps.Light(brightness: 70), 100);
-        var (notifier, pushed) = CapturingNotifier();
-        var flush = new FlushBeforeSave(world.Writer);
-        await using var services = world.InvalidatingServices();
-        await using var database = world.Database(flush);
-        var runtime = new PluginDeviceRuntimeService(
-            database, world.Clock, notifier, Substitute.For<IDeviceRealtimeNotifier>(),
-            NullLogger<PluginDeviceRuntimeService>.Instance, world.IngestViews(services), world.States);
-
-        await runtime.RecordSourceHealthAsync(
-            device.DeviceId, device.SourceId, Reeve.Contracts.Devices.SourceHealth.Offline);
-
-        flush.Flushed.Should().BeTrue();
-        pushed.Should().ContainSingle().Which.Snapshot.Sources.Should().ContainSingle()
-            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
-    }
-
-    [Fact]
-    public async Task A_rehome_pushes_when_a_row_only_the_writer_has_was_seen()
-    {
-        var left = await SeedAsync();
-        var joined = await SeedAsync();
-        world.Offer(left, TestLamps.Light(brightness: 70), 100);
-        world.Offer(joined, TestLamps.Light(brightness: 70), 100);
-        var (notifier, pushed) = CapturingNotifier();
-        await using var services = world.InvalidatingServices();
-        await using var database = world.Database();
-        var runtime = new PluginDeviceRuntimeService(
-            database, world.Clock, notifier, Substitute.For<IDeviceRealtimeNotifier>(),
-            NullLogger<PluginDeviceRuntimeService>.Instance, world.IngestViews(services), world.States);
-
-        await runtime.NotifyRehomedAsync(left.DeviceId, joined.DeviceId, null, null);
-
-        pushed.Select(change => change.LogicalDeviceId).Should().BeEquivalentTo([left.DeviceId, joined.DeviceId]);
-        pushed.SelectMany(change => change.Snapshot.Sources).Should().HaveCount(2)
-            .And.OnlyContain(source => source.LastSeenAtUtc == LiveDeviceWorld.ReportedAt);
-    }
-
-    [Fact]
-    public async Task An_instance_outage_pushes_when_a_row_only_the_writer_has_was_seen()
-    {
-        var device = await SeedAsync();
-        world.Offer(device, TestLamps.Light(brightness: 70), 100);
-        var (notifier, pushed) = CapturingNotifier();
-        await using var services = world.InvalidatingServices();
-        await using var database = world.Database();
-        var outage = new PluginInstanceOutage(
-            database, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), world.Clock, notifier,
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            Options.Create(new AutomationFreshnessOptions()), world.States, new RecordingSourceSwitches(), NullLogger<PluginInstanceOutage>.Instance);
-
-        await outage.RecordAsync(device.PluginInstanceId, CancellationToken.None);
-
-        pushed.Should().ContainSingle().Which.Snapshot.Sources.Should().ContainSingle()
-            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
-    }
-
-    private static (ILogicalDeviceRealtimeNotifier Notifier, List<LogicalDeviceChangedEvent> Pushed) CapturingNotifier()
-    {
-        var pushed = new List<LogicalDeviceChangedEvent>();
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        notifier.NotifyLogicalDeviceChangedAsync(Arg.Do<LogicalDeviceChangedEvent>(pushed.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        return (notifier, pushed);
-    }
-
-    private LogicalDeviceService LogicalDevices(ReeveDbContext database, ILogicalDeviceRealtimeNotifier notifier)
+    private LogicalDeviceService LogicalDevices(ReeveDbContext database)
     {
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.UserId.Returns(Guid.NewGuid());
@@ -244,14 +137,13 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             world.Clock,
-            notifier,
             NullLogger<LogicalDeviceService>.Instance,
             accessor,
             authorization,
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database));
     }
 
     private sealed class FlushBeforeSave(DeviceStateWriter writer) : SaveChangesInterceptor

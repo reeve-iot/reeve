@@ -36,11 +36,9 @@ public sealed class DeviceIngestViewInvalidationTests
         var runtime = new PluginDeviceRuntimeService(
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
             rig.Clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
-            rig.Cache,
-            new FakeLiveDeviceStates());
+            rig.Cache);
         await runtime.RecordSourceHealthAsync(
             rig.DeviceId, rig.SourceId, ContractSourceHealth.Offline, Start.AddSeconds(1));
 
@@ -321,11 +319,10 @@ public sealed class DeviceIngestViewInvalidationTests
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             rig.Clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(context), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(context));
     }
 
     private static async Task<Rig> ArrangeAsync()

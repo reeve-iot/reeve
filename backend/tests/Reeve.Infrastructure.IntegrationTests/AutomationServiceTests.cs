@@ -59,8 +59,7 @@ public sealed class AutomationServiceTests
         await db.SaveChangesAsync();
         var clock = Substitute.For<Reeve.Application.Abstractions.ISystemClock>();
         clock.UtcNow.Returns(_clock.UtcNow);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock,
-            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock, NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
         await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
         var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,

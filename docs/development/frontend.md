@@ -265,7 +265,7 @@ One teardown function declines every waiting critical confirmation and clears th
 
 ## Real-time updates
 
-The application has one connection for data, to the device hub, built by `features/realtime/useDataHub.ts`. Device values, helper values, notifications and [what changed](../reference/signalr.md#what-changed) are handlers on it. Alert lists also listen to `AlertsChanged` on the admin hub (`lib/adminHub.ts`), which carries the count of a repeated alert. See [signalr.md](../reference/signalr.md).
+The application has one connection for data, to the device hub, built by `features/realtime/useDataHub.ts`. Device values, helper values, notifications and [what changed](../reference/signalr.md#what-changed) are handlers on it. See [signalr.md](../reference/signalr.md).
 
 - Every hub that has to stay up reconnects with `IMMEDIATE_RECONNECT` and, when that attempt fails, through `createRestartLoop` (every 5 to 6 s, at once on `online`, without end). Do not write a second loop.
 - Every query of helpers spreads `helperQueryOptions`. Without it an older read can bring an old value back over a pushed one.
@@ -275,7 +275,7 @@ The application has one connection for data, to the device hub, built by `featur
 
 ### What changed
 
-- `features/realtime/followChanges.ts` collects `changed` messages for 100 ms and invalidates the queries whose marks match: those on screen are read, the others become stale. A mark with an id matches its own id, or a message without ids. A query in its first load is invalidated again when that load ends.
+- `features/realtime/followChanges.ts` collects `changed` messages for 100 ms and invalidates the queries whose marks match: those on screen are read, the others become stale. A mark with an id matches its own id, or a message without ids. A query that is being read is not cancelled: the read ends, and the query is read once more.
 - The declaration is optional. A key without one is not refreshed by changes, only by the rule below. Declare from what the endpoint reads, including the names and counts of other objects in the answer.
 - A key extended by spreading loses its declaration, so the builder in `queryKeys.ts` takes every part of the key.
 - A change of `Access` that concerns the signed-in user (their id, or no ids) reads `me` again and invalidates everything. A change of `User` with their id reads `me` again.

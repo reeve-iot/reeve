@@ -3,8 +3,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
-using Reeve.Application.Alerts;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
@@ -33,7 +31,7 @@ public sealed class CalledRunPolicyAlertTests
         var services = new ServiceCollection();
         services.AddSingleton(db);
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new CalledRunPolicyAlert(db.WorkflowStore(), new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()),
+        return new CalledRunPolicyAlert(db.WorkflowStore(), new EfAlertRegistry(db),
             new EfOpenAlertReader(scopes), new TestClock(Now), NullLogger<CalledRunPolicyAlert>.Instance);
     }
 

@@ -124,7 +124,6 @@ public sealed class DeviceCollapseThroughSinkTests
                 .Announcing(changes ?? Substitute.For<IChangeChannel>()).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

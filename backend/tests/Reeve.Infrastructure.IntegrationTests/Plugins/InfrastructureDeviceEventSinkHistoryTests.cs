@@ -398,7 +398,6 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
         services.AddDbContext<ReeveDbContext>((sp, options) => options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

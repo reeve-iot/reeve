@@ -8,7 +8,6 @@ using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
-using Reeve.Domain.Permissions;
 
 namespace Reeve.Api.Tests.Realtime;
 
@@ -20,7 +19,6 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
     private readonly FakeTimeProvider time = new();
     private readonly IHubClients clients = Substitute.For<IHubClients>();
     private readonly IClientProxy proxy = Substitute.For<IClientProxy>();
-    private readonly IHubClients deviceClients = Substitute.For<IHubClients>();
     private readonly IDeviceViewerSnapshotProvider viewers = Substitute.For<IDeviceViewerSnapshotProvider>();
     private readonly Channel<HelperValueChangedEvent> sent = Channel.CreateUnbounded<HelperValueChangedEvent>();
     private readonly SignalRHelperRealtimeNotifier notifier;
@@ -35,13 +33,10 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
             sent.Writer.TryWrite((HelperValueChangedEvent)call.Arg<object?[]>()[0]!);
             return Task.CompletedTask;
         });
-        var hubContext = Substitute.For<IHubContext<AdminUpdatesHub>>();
+        var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
         hubContext.Clients.Returns(clients);
-        var deviceHub = Substitute.For<IHubContext<DeviceUpdatesHub>>();
-        deviceHub.Clients.Returns(deviceClients);
-        deviceClients.Groups(Arg.Any<IReadOnlyList<string>>()).Returns(Substitute.For<IClientProxy>());
         notifier = new SignalRHelperRealtimeNotifier(
-            hubContext, deviceHub, viewers, time, NullLogger<SignalRHelperRealtimeNotifier>.Instance);
+            hubContext, viewers, time, NullLogger<SignalRHelperRealtimeNotifier>.Instance);
     }
 
     public void Dispose() => notifier.Dispose();
@@ -145,8 +140,7 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
         notifier.ValueChanged(null, Change(1));
         await NextAsync();
 
-        clients.Received(1).Groups(Arg.Is<IReadOnlyList<string>>(groups => groups.SequenceEqual(new[] { AdminHubGroups.HelperReaders })));
-        deviceClients.Received(1).Groups(Arg.Is<IReadOnlyList<string>>(groups => groups.SequenceEqual(new[] { HelperHubGroups.Readers })));
+        clients.Received(1).Groups(Arg.Is<IReadOnlyList<string>>(groups => groups.SequenceEqual(new[] { HelperHubGroups.Readers })));
     }
 
     [Fact]
@@ -161,10 +155,9 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
 
         clients.Received(1).Groups(Arg.Is<IReadOnlyList<string>>(groups => groups.SequenceEqual(new[]
         {
-            AdminHubGroups.Permission(PermissionCodes.HelpersManage), AdminHubGroups.HelperReader(allowed),
+            HelperHubGroups.Managers, HelperHubGroups.Reader(allowed),
         })));
         clients.DidNotReceive().Group(Arg.Any<string>());
-        deviceClients.Received(1).Groups(Arg.Any<IReadOnlyList<string>>());
     }
 
     private HelperValueChangedEvent Change(long version) =>

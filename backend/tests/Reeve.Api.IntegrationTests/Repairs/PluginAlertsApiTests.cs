@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Api.Hubs;
 using Reeve.Application.Alerts;
 using Reeve.Contracts;
@@ -67,24 +68,6 @@ public sealed class PluginAlertsApiTests : IDisposable
         using var scope = factory.Services.CreateScope();
         var lookup = scope.ServiceProvider.GetRequiredService<IAlertLookup>();
         return (await lookup.FindAsync(PluginIssueAlerts.FingerprintOf(instanceId, code).Hash))!.Id;
-    }
-
-    private const string AdminGroupJoinProbe = "AdminGroupJoinProbe";
-
-    private async Task WaitUntilJoinedToTheAdminGroupAsync(HubConnection connection)
-    {
-        var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var subscription = connection.On(AdminGroupJoinProbe, () => joined.TrySetResult());
-        var hub = factory.Services.GetRequiredService<IHubContext<AdminUpdatesHub>>();
-
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(15);
-        while (!joined.Task.IsCompleted && DateTimeOffset.UtcNow < deadline)
-        {
-            await hub.Clients.Group(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage)).SendAsync(AdminGroupJoinProbe);
-            await Task.WhenAny(joined.Task, Task.Delay(25));
-        }
-
-        joined.Task.IsCompleted.Should().BeTrue("a connection that never joined the group would decide the test on the join race");
     }
 
     [Fact]
@@ -201,28 +184,40 @@ public sealed class PluginAlertsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Raising_a_plugin_issue_pushes_AlertsChanged_to_the_admin_group()
+    public async Task Raising_a_plugin_issue_tells_a_connection_that_may_read_alerts_that_they_changed()
     {
         await SignInAsAdminAsync("plugin-alerts-push");
-        var (instanceId, registry) = await SeedStubInstanceAndRegistryAsync();
-
-        var connection = new HubConnectionBuilder()
-            .WithUrl("http://localhost/hubs/admin", o => { o.UseTestServer(factory.Server); })
+        var (_, registry) = await SeedStubInstanceAndRegistryAsync();
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl("http://localhost" + DeviceUpdatesHub.Route, options => options.UseTestServer(factory.Server))
             .Build();
-        var received = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
-        connection.On<AlertsChangedEvent>(AdminUpdatesHub.AlertsChangedMethod, payload => received.TrySetResult(payload.AlertId));
+        connection.On<ChangedMessage>(DeviceUpdatesHub.ChangedMethod, message =>
+        {
+            if (message.Kind == ChangeKind.Alert) received.TrySetResult();
+        });
         await connection.StartAsync();
-        try
+        await WaitUntilJoinedToTheAlertGroupAsync(connection);
+
+        await registry.RaiseIssueAsync("push-test", PluginSeverity.Critical, "boom");
+
+        await received.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    }
+
+    private async Task WaitUntilJoinedToTheAlertGroupAsync(HubConnection connection)
+    {
+        const string probe = "AlertGroupJoinProbe";
+        var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var subscription = connection.On(probe, () => joined.TrySetResult());
+        var hub = factory.Services.GetRequiredService<IHubContext<DeviceUpdatesHub>>();
+
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(15);
+        while (!joined.Task.IsCompleted && DateTimeOffset.UtcNow < deadline)
         {
-            await WaitUntilJoinedToTheAdminGroupAsync(connection);
-            await registry.RaiseIssueAsync("push-test", PluginSeverity.Critical, "boom");
-            var completed = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(5)));
-            completed.Should().Be(received.Task);
-            (await received.Task).Should().Be(await AlertIdAsync(instanceId, "push-test"));
+            await hub.Clients.Group(ChangeGroups.Kind(ChangeKind.Alert)).SendAsync(probe);
+            await Task.WhenAny(joined.Task, Task.Delay(25));
         }
-        finally
-        {
-            await connection.DisposeAsync();
-        }
+
+        joined.Task.IsCompleted.Should().BeTrue("a connection that never joined the group would decide the test on the join race");
     }
 }

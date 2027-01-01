@@ -23,7 +23,7 @@ public interface IDeviceModelFindingStore
     Task<IReadOnlyList<Guid>> ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken cancellationToken);
 }
 
-public sealed record DeviceModelReconcileResult(IReadOnlyList<(string ObjectType, Guid ObjectId)> Affected, IReadOnlyList<HoldChange> Changes);
+public sealed record DeviceModelReconcileResult(IReadOnlyList<HoldChange> Changes);
 
 public sealed record DeviceAlertFinding(string ObjectType, Guid ObjectId, string Code);
 

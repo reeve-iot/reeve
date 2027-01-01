@@ -13,7 +13,6 @@ public sealed class HubTransportTests(ReeveApiFactory factory)
     [Theory]
     [InlineData(DeviceUpdatesHub.Route)]
     [InlineData(WorkflowExecutionHub.Route)]
-    [InlineData(AdminUpdatesHub.Route)]
     [InlineData(WorkflowDebugHub.Route)]
     [InlineData(WorkloadLogStreamHub.Route)]
     public async Task Negotiating_with_a_hub_offers_WebSockets_only(string route)

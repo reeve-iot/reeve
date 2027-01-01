@@ -302,7 +302,6 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(clock.UtcNow));
         services.AddSingleton(notifier);
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

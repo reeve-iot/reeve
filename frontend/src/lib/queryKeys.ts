@@ -14,7 +14,7 @@ const access = (id: string): ChangeMark => ({ kind: 'Access', id })
 
 export const queryKeys = {
   alertsAll: ['alerts'] as const,
-  alerts: (filter: object = {}) => ['alerts', filter] as const,
+  alerts: (filter: object = {}) => changedBy(['alerts', filter] as const, 'Alert'),
   alertDelivery: changedBy(['alert-delivery'] as const, 'Setting', 'PluginInstance'),
   alertsBubble: changedBy(['alerts', 'bubble'] as const, 'Alert'),
   systemStatus: changedBy(['system', 'status'] as const, 'Alert'),

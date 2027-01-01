@@ -91,6 +91,27 @@ describe('what changed', () => {
     expect(hub.client.getQueryData(['rooms'])).toBe('new')
   })
 
+  it('lets a slow read end while changes keep coming and reads once more after the last one', async () => {
+    const hub = setUp()
+    const started: number[] = []
+    hub.watch(changedBy(['rooms'], 'Room'), () => {
+      const read = started.push(Date.now())
+      return new Promise<number>((resolve) => setTimeout(resolve, 3_000, read))
+    })
+    const changed: number[] = []
+
+    for (let second = 0; second < 10; second += 1) {
+      changed.push(Date.now())
+      hub.send('changed', { kind: 'Room' })
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    expect(hub.client.getQueryData(['rooms'])).toBeGreaterThanOrEqual(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(started.at(-1)).toBeGreaterThan(changed.at(-1)!)
+    expect(hub.client.getQueryData(['rooms'])).toBe(started.length)
+  })
+
   it('reads everything once, within five seconds, after messages were missed', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
     const hub = setUp()

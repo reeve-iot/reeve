@@ -129,7 +129,7 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
     private static (DeviceModelAlerts Alerts, EfAlertRegistry Registry, AlertFingerprint Fingerprint) AlertsOver(ReeveDbContext db,
         Guid automationId, DateTimeOffset now)
     {
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All["automation.disabled"],
             new Dictionary<string, string?> { ["automationId"] = automationId.ToString("D") });
         var clock = Substitute.For<ISystemClock>();

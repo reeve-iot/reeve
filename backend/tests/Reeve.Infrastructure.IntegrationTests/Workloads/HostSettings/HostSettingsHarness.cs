@@ -122,7 +122,7 @@ internal sealed class HostSettingsHarness
         services.AddSingleton(volumes);
         services.AddSingleton(Consent);
         services.AddSingleton(provider.GetRequiredService<ICompiledProviderCatalog>());
-        services.AddSingleton<IAlertRegistry>(new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()));
+        services.AddSingleton<IAlertRegistry>(new EfAlertRegistry(db));
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         var secrets = Substitute.For<ISecretResolver>();
         secrets.ResolveUncachedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())

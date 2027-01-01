@@ -49,15 +49,3 @@ public interface IAlertSignInStateStore
 {
     Task RecordSignInAsync(Guid userId, DateTimeOffset signedInAtUtc, CancellationToken cancellationToken = default);
 }
-
-public interface IAlertAudience
-{
-    Task<IReadOnlyList<Guid>> UsersWhoMaySeeAsync(Guid alertId, CancellationToken cancellationToken = default);
-}
-
-public sealed record AlertChange(Guid AlertId, string Kind);
-
-public interface IAlertChangeNotifier
-{
-    Task NotifyAsync(AlertChange change, CancellationToken cancellationToken = default);
-}

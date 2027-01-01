@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Auditing;
@@ -166,11 +167,10 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
         return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
-            Substitute.For<ILogicalDeviceRealtimeNotifier>(), NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
+            NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             Substitute.For<IDeviceModelAlerts>(), scope.GetRequiredService<IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(), new NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(),
-            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db),
-            Substitute.For<IDeviceViewerSnapshotProvider>());
+            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
 
     public PluginManagementService Plugins(IServiceProvider scope)
@@ -226,7 +226,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
     {
         GateTestKit.AddGate(services);
         services.AddLogging();
-        services.AddSingleton<IAlertChangeNotifier>(Changes);
+        services.AddSingleton<IClientChangeListener>(Changes);
         services.AddAlertStore();
         services.AddSingleton<IOpenAlertReader, EfOpenAlertReader>();
         services.AddSingleton<IClusterBus>(new FakeClusterBus());
@@ -241,7 +241,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
             .AddInterceptors(provider.GetServices<IInterceptor>()));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-        services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
@@ -278,22 +277,26 @@ internal sealed class HearsRemovals(ChannelWriter<IReadOnlyList<Guid>> heard) : 
     }
 }
 
-internal sealed class AlertChanges : IAlertChangeNotifier
+internal sealed class AlertChanges : IClientChangeListener
 {
     private static readonly TimeSpan HangBound = TimeSpan.FromSeconds(60);
 
-    private readonly Channel<AlertChange> changes = Channel.CreateUnbounded<AlertChange>();
+    private readonly Channel<Change> alerts = Channel.CreateUnbounded<Change>();
 
-    public Task NotifyAsync(AlertChange change, CancellationToken cancellationToken)
+    public void Changed(IReadOnlyCollection<Change> changes)
     {
-        changes.Writer.TryWrite(change);
-        return Task.CompletedTask;
+        foreach (var change in changes.Where(change => change.Kind == ChangeKind.Alert))
+        {
+            alerts.Writer.TryWrite(change);
+        }
     }
 
-    public async Task<AlertChange> NextAsync()
+    public Task MissedAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public async Task<Change> NextAsync()
     {
         using var hang = new CancellationTokenSource(HangBound);
-        return await changes.Reader.ReadAsync(hang.Token);
+        return await alerts.Reader.ReadAsync(hang.Token);
     }
 }
 

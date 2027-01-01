@@ -157,7 +157,7 @@ const widgetImportRestrictions = [
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: String.raw`^@microsoft/signalr($|/)|(^|/)lib/(hubConnection|adminHub)(\.ts)?$`,
+    regex: String.raw`^@microsoft/signalr($|/)|(^|/)lib/hubConnection(\.ts)?$`,
     message: WIDGET_READ_MESSAGE,
   },
   {

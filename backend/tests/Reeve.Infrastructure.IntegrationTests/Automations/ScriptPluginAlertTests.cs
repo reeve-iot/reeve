@@ -3,8 +3,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
-using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
@@ -38,7 +36,7 @@ public sealed class ScriptPluginAlertTests
         services.AddSingleton(db);
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         return new ScriptPluginAlert(db, db.WorkflowStore(), capabilities ?? DeploymentCapabilities.All,
-            new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()), new EfOpenAlertReader(scopes), new TestClock(Now),
+            new EfAlertRegistry(db), new EfOpenAlertReader(scopes), new TestClock(Now),
             NullLogger<ScriptPluginAlert>.Instance);
     }
 

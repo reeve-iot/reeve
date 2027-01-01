@@ -204,7 +204,6 @@ public sealed class InfrastructureDeviceEventSinkBatchingTests
             services.AddSingleton(metrics);
             services.AddSingleton(Options.Create(new DeviceIngestOptions { BatchWindow = batchWindow }));
             services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
-            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton<TelemetryLastValues>();

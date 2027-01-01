@@ -251,7 +251,6 @@ With a synchronous PostgreSQL standby a commit waits for the standby before the 
 | MQTT ingest | Zigbee2MQTT and Home Assistant MQTT discovery each have one copy, the instance in its pool. It alone connects to the broker, and every replica sends its commands and a Resync there. |
 | A device's push | Who may receive it is read at broadcast time from the `access` state the replica holds. A revoked or disabled user is out of the audience of a replica once it has loaded the change. A replica that has not loaded the state skips the push. |
 | Replica status reports | See [replica identity and status](#replica-identity-and-status). |
-| The admin hub | Each replica rechecks its own admin connections against its access state in memory when it has loaded an access change and with the 60 s credential check. A database outage closes no socket and takes no connection out of a group. |
 | Adapter frames | A sidecar's session terminates on one replica. That replica sends each frame to the plugin's one copy, the instance in its pool ([adapter frames of a plugin with one copy](#adapter-frames-of-a-plugin-with-one-copy)). |
 
 ### A plugin update reaches every replica from the database

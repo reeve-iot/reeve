@@ -39,21 +39,21 @@ public sealed class LogicalDeviceServiceTests
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { "devices.view", "devices.control", "devices.manage" }));
     }
 
-    private LogicalDeviceService CreateService(ReeveDbContext dbContext, ILogicalDeviceRealtimeNotifier? notifier = null,
+    private LogicalDeviceService CreateService(ReeveDbContext dbContext,
         Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts? deviceAlerts = null,
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
-        RecordingDefinitionAnnouncer? definitions = null)
+        RecordingDefinitionAnnouncer? definitions = null,
+        RecordingSourceSwitches? switches = null)
     {
         return new LogicalDeviceService(
             dbContext,
             modelGate ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
-            notifier ?? new NoOpLogicalDeviceRealtimeNotifier(),
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), switches ?? new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
     }
 
     private async Task SweepHoldsAsync(string dbName)
@@ -794,7 +794,6 @@ public sealed class LogicalDeviceServiceTests
         var id = Guid.NewGuid();
         dbContext.LogicalDevices.Add(new LogicalDevice(id, "Light", "Old", null, CreateSource(), _now));
         await dbContext.SaveChangesAsync();
-
         _clock.UtcNow = _now.AddHours(1);
 
         await service.RenameAsync(id, "New");
@@ -812,7 +811,6 @@ public sealed class LogicalDeviceServiceTests
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>(opt => opt.UseNpgsql("Host=127.0.0.1;Database=reeve;Username=reeve;Password=reeve"));
         services.AddSingleton<ISystemClock>(_clock);
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton<ICurrentUserAccessor>(_currentUserAccessor);
         services.AddSingleton<IAuthorizationService>(_authorizationService);
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
@@ -999,22 +997,26 @@ public sealed class LogicalDeviceServiceTests
     }
 
     [Fact]
-    public async Task RemoveAsync_sends_LogicalDeviceRemoved_notification()
+    public async Task A_promotion_announces_a_switch_only_when_another_source_becomes_active()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(RemoveAsync_sends_LogicalDeviceRemoved_notification));
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var service = CreateService(dbContext, notifier);
-
+        using var dbContext = TestDbContextFactory.Create(nameof(A_promotion_announces_a_switch_only_when_another_source_becomes_active));
+        var switches = new RecordingSourceSwitches();
+        var service = CreateService(dbContext, switches: switches);
         var id = Guid.NewGuid();
-        dbContext.LogicalDevices.Add(new LogicalDevice(id, "Light", "Device", null, CreateSource(), _now));
+        var first = CreateSource("s1");
+        var second = CreateSource("s2");
+        var device = new LogicalDevice(id, "Light", "Device", null, first, _now);
+        device.AttachSource(second, _now);
+        device.RecordSourceHealth(first.Id, Reeve.Domain.Entities.SourceHealth.Online, _now);
+        device.RecordSourceHealth(second.Id, Reeve.Domain.Entities.SourceHealth.Online, _now);
+        dbContext.LogicalDevices.Add(device);
         await dbContext.SaveChangesAsync();
 
-        await service.RemoveAsync(id);
+        await service.PromotePrimaryAsync(id, first.Id);
+        switches.Announced.Should().BeEmpty();
 
-        await notifier.Received(1).NotifyLogicalDeviceRemovedAsync(
-            Arg.Is<LogicalDeviceRemovedEvent>(e => e.LogicalDeviceId == id),
-            Arg.Any<DeviceViewers?>(),
-            Arg.Any<CancellationToken>());
+        await service.PromotePrimaryAsync(id, second.Id);
+        switches.Announced.Should().Equal(id);
     }
 
     [Fact]

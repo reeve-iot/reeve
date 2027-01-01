@@ -86,7 +86,7 @@ public sealed class CredentialTrackingHubFilterTests
         services.AddSingleton<IHubCredentialStateSource>(source);
         services.Configure<HubCredentialRevalidationOptions>(options => options.Interval = TimeSpan.FromSeconds(30));
         services.AddScoped<HubCredentialRevalidationService>();
-        services.AddSingleton<AdminConnectionRegistry>();
+        services.AddSingleton<DeviceConnectionRegistry>();
         services.AddSingleton(Substitute.For<IConfigView<AccessState>>());
         services.AddSingleton<SocketAccessRecheckService>();
         services.AddSingleton<HubCredentialRevalidationHostedService>();

@@ -1,18 +1,14 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
-using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Changes;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Devices.Grains;
 
 using DomainFailoverPolicy = Reeve.Domain.Entities.FailoverPolicy;
 using DomainSourceHealth = Reeve.Domain.Entities.SourceHealth;
@@ -39,10 +35,7 @@ public sealed partial class PluginInstanceOutage(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
     ISystemClock clock,
-    ILogicalDeviceRealtimeNotifier notifier,
     IDeviceRealtimeNotifier availabilityNotifier,
-    IOptions<AutomationFreshnessOptions> freshnessOptions,
-    ILiveDeviceStates liveStates,
     IActiveSourceSwitches switches,
     ILogger<PluginInstanceOutage> logger) : IPluginInstanceOutage
 {
@@ -146,7 +139,7 @@ public sealed partial class PluginInstanceOutage(
                 break;
         }
         await switches.AnnounceAsync(switchedDeviceIds);
-        await NotifyAsync(deviceIds, now, cancellationToken);
+        await NotifyAsync(deviceIds, cancellationToken);
         return changedSourceIds;
     }
 
@@ -200,21 +193,16 @@ public sealed partial class PluginInstanceOutage(
             ActiveSourceSelection.Select(Sources, FailoverPolicy, lastActiveSourceId);
     }
 
-    private async Task NotifyAsync(List<Guid> deviceIds, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task NotifyAsync(List<Guid> deviceIds, CancellationToken cancellationToken)
     {
-        var unwritten = liveStates.Unwritten();
         var devices = await dbContext.LogicalDevices.AsNoTracking()
             .Include(d => d.Sources)
-                .ThenInclude(s => s.CurrentState)
-            .AsSplitQuery()
             .Where(d => deviceIds.Contains(d.Id))
             .ToListAsync(cancellationToken);
         foreach (var device in devices)
         {
             try
             {
-                await notifier.NotifyLogicalDeviceChangedAsync(
-                    new LogicalDeviceChangedEvent(device.Id, device.ToDto(now, freshnessOptions.Value, unwritten)), cancellationToken);
                 await availabilityNotifier.NotifyDeviceAvailabilityChangedAsync(
                     new DeviceAvailabilityChangedEvent(device.Id, device.Availability.ToString(), device.UpdatedAtUtc), cancellationToken);
             }

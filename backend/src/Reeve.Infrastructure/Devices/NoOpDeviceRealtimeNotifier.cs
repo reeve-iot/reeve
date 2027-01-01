@@ -1,12 +1,10 @@
 using Reeve.Application.Devices;
 using Reeve.Contracts;
-using Reeve.Application.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.Devices;
 
 public sealed class NoOpDeviceRealtimeNotifier : IDeviceRealtimeNotifier
 {
-    public Task NotifyDeviceModelFindingsChangedAsync(DeviceModelFindingsChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task NotifyDeviceStateChangedAsync(DeviceStateChangedEvent payload, CancellationToken cancellationToken = default)
     {
         return Task.CompletedTask;

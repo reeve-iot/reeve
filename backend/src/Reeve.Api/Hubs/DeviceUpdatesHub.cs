@@ -13,13 +13,9 @@ public sealed class DeviceUpdatesHub : Hub
     public const string DeviceSourceStateChangedMethod = "deviceSourceStateChanged";
     public const string DeviceDefinitionChangedMethod = "deviceDefinitionChanged";
     public const string DeviceAvailabilityChangedMethod = "deviceAvailabilityChanged";
-    public const string DeviceModelFindingsChangedMethod = "deviceModelFindingsChanged";
     public const string DeviceCommandStatusChangedMethod = "deviceCommandStatusChanged";
-    public const string LogicalDeviceChangedMethod = "logicalDeviceChanged";
-    public const string LogicalDeviceRemovedMethod = "logicalDeviceRemoved";
-    public const string LogicalDeviceActiveSourceChangedMethod = "logicalDeviceActiveSourceChanged";
     public const string DeviceEventOccurredMethod = "deviceEventOccurred";
-    public const string PhysicalDeviceRemovedMethod = "physicalDeviceRemoved";
+    public const string HelperValueChangedMethod = "HelperValueChanged";
     public const string ChangedMethod = "changed";
     public const string ChangesMissedMethod = "changesMissed";
 

@@ -629,14 +629,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             _health.ForgetOffline(removed.ExternalId.Trim());
             await reportRejections.ClearAsync(removed.ExternalId, cancellationToken).ConfigureAwait(false);
         }
-        foreach (var oldDeviceId in collapsed.OldDeviceIds)
-        {
-            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, deferPush: DeferLogicalDevicePush, cancellationToken: cancellationToken).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Plugin instance {InstanceId}: viewers of device {DeviceId} were not told about the collapse; they catch up on their next refresh.", instanceId, oldDeviceId);
-            }
-        }
     }
 
     public Task DeviceStateChangedAsync(string deviceSourceId, string stateJson, CancellationToken cancellationToken) =>

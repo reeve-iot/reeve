@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
 using Reeve.Application.Devices;
@@ -122,29 +123,38 @@ public sealed class AccessAcrossReplicasTests : IDisposable
     }
 
     [Fact]
-    public async Task A_role_change_written_outside_a_request_reaches_the_replicas_admin_recheck()
+    public async Task A_role_change_written_outside_a_request_reaches_the_replicas_group_recheck()
     {
         await factory.ResetDatabaseAsync();
-        var homeManage = await PermissionIdAsync(PermissionCodes.HomeManage);
-        var role = await SeedRoleAsync("Home managers", homeManage);
+        var devicesView = SeedIds.PermissionDevicesViewId;
+        var role = await SeedRoleAsync("Home viewers", devicesView);
         var user = await factory.CreateUserAsync($"recheck-{Guid.NewGuid():N}", role);
         await using var replica = await ReplicaHost.StartServingAsync(factory);
-        var registry = replica.Services.GetRequiredService<AdminConnectionRegistry>();
+        var registry = replica.Services.GetRequiredService<DeviceConnectionRegistry>();
+        var hub = replica.Services.GetRequiredService<IHubContext<DeviceUpdatesHub>>();
+        const string probe = "RecheckProbe";
+        var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         TestAuthHandler.UserId = user;
         await using var connection = new HubConnectionBuilder()
-            .WithUrl("http://localhost" + AdminUpdatesHub.Route, options => options.UseTestServer(replica.Server))
+            .WithUrl("http://localhost" + DeviceUpdatesHub.Route, options => options.UseTestServer(replica.Server))
             .Build();
+        connection.On(probe, () => joined.TrySetResult());
         await connection.StartAsync();
         await EventuallyAsync(() => registry.Count == 1);
+        var homeManage = await PermissionIdAsync(PermissionCodes.HomeManage);
 
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            db.RolePermissions.Remove(await db.RolePermissions.SingleAsync(row => row.RoleId == role));
+            db.RolePermissions.Add(new RolePermission(role, homeManage));
             await db.SaveChangesAsync();
         }
 
-        await EventuallyAsync(() => registry.Count == 0);
+        await EventuallyAsync(() =>
+        {
+            _ = hub.Clients.Group(ChangeGroups.Kind(ChangeKind.ObjectStorage)).SendAsync(probe);
+            return joined.Task.IsCompleted;
+        });
     }
 
     internal sealed record World(Guid Admin, Guid Role, Guid Member, Guid Other, Guid Device);

@@ -48,7 +48,6 @@ public sealed class PluginNameFromMemoryTests(LiveDeviceWorld world) : IClassFix
                 Substitute.For<IDeviceModelGate>(),
                 Substitute.For<IDeviceModelJobSignal>(),
                 world.Clock,
-                new NoOpLogicalDeviceRealtimeNotifier(),
                 NullLogger<LogicalDeviceService>.Instance,
                 accessor,
                 authorization,
@@ -58,7 +57,7 @@ public sealed class PluginNameFromMemoryTests(LiveDeviceWorld world) : IClassFix
                 world.States,
                 new RecordingSourceSwitches(),
                 new RecordingDefinitionAnnouncer(),
-                plugins, global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>())
+                plugins)
             .GetByIdAsync(device.DeviceId);
 
         (typed.PluginTypeId, typed.PluginDisplayName).Should().Be(("held.plugin", Held));

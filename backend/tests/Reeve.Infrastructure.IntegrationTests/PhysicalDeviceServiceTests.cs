@@ -33,7 +33,6 @@ public sealed class PhysicalDeviceServiceTests
     private readonly IPluginInstanceManager _plugins = Substitute.For<IPluginInstanceManager>();
     private readonly ISourceRemovalNotifier _sourceRemovals = Substitute.For<ISourceRemovalNotifier>();
 
-    private readonly ILogicalDeviceRealtimeNotifier _notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
 
     public PhysicalDeviceServiceTests()
     {
@@ -613,8 +612,8 @@ public sealed class PhysicalDeviceServiceTests
         await logicalDevices.RenameSourceAsync(source.Id, "Kitchen lamp");
 
         var runtime = new PluginDeviceRuntimeService(
-            dbContext, _clock, _notifier, new NoOpDeviceRealtimeNotifier(),
-            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock), new FakeLiveDeviceStates());
+            dbContext, _clock, new NoOpDeviceRealtimeNotifier(),
+            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock));
         await runtime.SyncDiscoveredDeviceAsync(
             new PluginDeviceRuntimeDiscoveryRequest(
                 pluginInstanceId, "0x00124b0022aa0001", "0x00124b0022aa0001", "Light", "Vendor Renamed", "v1"),
@@ -795,11 +794,10 @@ public sealed class PhysicalDeviceServiceTests
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
-            Substitute.For<ILogicalDeviceRealtimeNotifier>(),
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
     }
 
     private LogicalDeviceService CreateWriteService(
@@ -810,13 +808,12 @@ public sealed class PhysicalDeviceServiceTests
             modelGate ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
-            _notifier,
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), _sourceRemovals,
             new NoWorkflowDraftRewrites(),
-            new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
 
     private sealed class RecordedSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

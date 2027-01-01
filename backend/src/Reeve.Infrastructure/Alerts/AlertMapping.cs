@@ -28,7 +28,12 @@ internal static class AlertMapping
     {
         row.Fingerprint = record.Fingerprint;
         row.Kind = record.Kind;
-        row.ParametersJson = JsonSerializer.Serialize(record.Parameters);
+        var parameters = JsonSerializer.Serialize(record.Parameters);
+        if (!AlertRules.SameDocument(row.ParametersJson, parameters))
+        {
+            row.ParametersJson = parameters;
+        }
+
         row.PluginInstanceId = record.PluginInstanceId;
         row.Severity = record.Severity;
         row.Lifecycle = record.Lifecycle;

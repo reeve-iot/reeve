@@ -46,6 +46,10 @@ Added:
 
 Changed:
 
+- **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,
+  `physicalDeviceRemoved`, `logicalDeviceActiveSourceChanged`, `deviceModelFindingsChanged`, `AlertsChanged` and
+  `WorkloadStatusChanged` no longer exist; [`changed`](docs/reference/signalr.md#what-changed) on the device hub replaces
+  them.
 - **Dashboards cost the server less.** A dashboard reads its devices together instead of one by one, and the server
   answers that, and the page of a device, from memory instead of the database.
 - **Custom widgets run on the same foundation as the built-in ones.** Installed widgets work as before. A browser tab

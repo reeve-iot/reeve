@@ -53,10 +53,6 @@ public sealed record AlertSnoozeRequest(
 /// <summary>Request body for <c>POST /api/alerts/{id}/silence</c>.</summary>
 public sealed record AlertSilenceRequest([StringLength(1000)] [NoControlCharacters] string? Note = null);
 
-/// <summary>Payload of the <c>AlertsChanged</c> push. It names the alert and nothing else: a client refetches its
-/// own filtered view.</summary>
-public sealed record AlertsChangedEvent(Guid AlertId);
-
 public sealed record AlertDeliverySettingsDto(string MinSeverity, IReadOnlyList<Guid> SinkInstanceIds);
 
 /// <summary>A selectable or selected notification sink. A selected id whose plugin instance no longer exists comes back

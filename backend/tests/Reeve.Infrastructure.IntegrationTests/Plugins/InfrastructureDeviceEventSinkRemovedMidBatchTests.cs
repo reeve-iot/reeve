@@ -196,7 +196,6 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
             new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).AddInterceptors(Hook).WithIngestViewCaching(sp).WithApplicationServices().Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton(notifier);
-            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

@@ -38,19 +38,23 @@ export function followChanges(connection: HubConnection, queryClient: QueryClien
   let collecting: ReturnType<typeof setTimeout> | null = null
   let spreading: ReturnType<typeof setTimeout> | null = null
   let waiting: Array<() => void> = []
-  const readOnceMore = new WeakSet<Query>()
+  const readOnceMore = new WeakMap<Query, Promise<void>>()
+
+  const readAfter = (query: Query): Promise<void> => {
+    const held = readOnceMore.get(query)
+    if (held) return held
+    const again = () => {
+      readOnceMore.delete(query)
+      return disposed ? undefined : invalidate((candidate) => candidate === query)
+    }
+    const next = Promise.resolve(query.promise).then(again, again)
+    readOnceMore.set(query, next)
+    return next
+  }
 
   const invalidate = (predicate: (query: Query) => boolean): Promise<void> => {
-    for (const query of queryClient.getQueryCache().findAll({ predicate })) {
-      if (query.state.fetchStatus !== 'fetching' || query.state.data !== undefined || readOnceMore.has(query)) continue
-      readOnceMore.add(query)
-      const again = () => {
-        readOnceMore.delete(query)
-        if (!disposed) void invalidate((candidate) => candidate === query)
-      }
-      void query.promise?.then(again, again)
-    }
-    return queryClient.invalidateQueries({ predicate })
+    const running = queryClient.getQueryCache().findAll({ predicate, fetchStatus: 'fetching' }).map(readAfter)
+    return Promise.all([queryClient.invalidateQueries({ predicate }, { cancelRefetch: false }), ...running]).then(() => undefined)
   }
 
   const readMe = async () => {

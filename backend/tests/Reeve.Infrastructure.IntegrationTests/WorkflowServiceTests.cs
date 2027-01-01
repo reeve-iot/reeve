@@ -23,7 +23,6 @@ using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.EntityFrameworkCore;
 using Reeve.Tests.Shared;
 using System.Text.Json;
-using Reeve.Application.Alerts;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -740,10 +739,8 @@ public sealed class WorkflowServiceTests
         var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", null);
         (await db.Automations.SingleAsync(row => row.Id == automationId)).SetEnabled(switchedOn, _now);
         await db.SaveChangesAsync();
-        var alerts = new DeviceModelAlerts(new EfDeviceModelFindingStore(db), new EfAlertRegistry(TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}", ensureFresh: false),
-            Substitute.For<IAlertChangeNotifier>()), Substitute.For<IAuditWriter>(), _clock, NullLogger<DeviceModelAlerts>.Instance);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
-            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
+        var alerts = new DeviceModelAlerts(new EfDeviceModelFindingStore(db), new EfAlertRegistry(TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}", ensureFresh: false)), Substitute.For<IAuditWriter>(), _clock, NullLogger<DeviceModelAlerts>.Instance);
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock, NullLogger<DeviceModelRevalidator>.Instance, alerts);
         await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, [], CancellationToken.None);
         (await RunsAsync(db, automationId)).Should().BeFalse();
         (await db.AlertRows.AsNoTracking().CountAsync(row => row.Kind == "automation.disabled" && row.Active))
@@ -804,8 +801,7 @@ public sealed class WorkflowServiceTests
         await db.SeedWorkflowAsync(workflow);
         var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", inputs);
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
-            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock, NullLogger<DeviceModelRevalidator>.Instance, alerts);
         var workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, alerts,
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
@@ -913,8 +909,7 @@ public sealed class WorkflowServiceTests
                 await caller.CancelAsync();
                 return published;
             });
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
-            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock, NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
         var service = new WorkflowService(db, db.WorkflowStore(), editor,
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator,
             Substitute.For<IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null),

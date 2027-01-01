@@ -117,7 +117,7 @@ public sealed class DeviceModelFindingStoreTests
         db.AutomationHolds.Add(new AutomationHold(stillDisabled.Id, AutomationDisabledReasons.WorkflowInputsChanged, null, Now));
         await db.SaveChangesAsync();
         var deleted = Guid.NewGuid();
-        var registry = new Reeve.Infrastructure.Alerts.EfAlertRegistry(db, Substitute.For<Reeve.Application.Alerts.IAlertChangeNotifier>());
+        var registry = new Reeve.Infrastructure.Alerts.EfAlertRegistry(db);
         var kind = Reeve.Domain.Alerts.AlertKindCatalog.All["automation.disabled"];
         foreach (var id in new[] { deleted, reasonless.Id, stillDisabled.Id, clearedAlertAutomation.Id })
         {

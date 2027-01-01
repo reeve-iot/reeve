@@ -3,7 +3,6 @@ using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Locations;
 using Reeve.Application.Utility;
-using Reeve.Contracts.Devices;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
@@ -13,11 +12,9 @@ namespace Reeve.Infrastructure.Locations;
 public sealed class UserPresenceDeviceRemoval(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
-    ILogicalDeviceRealtimeNotifier notifier,
-    IBusinessEvents events,
-    IDeviceViewerSnapshotProvider viewerSnapshots) : IUserPresenceDeviceRemoval
+    IBusinessEvents events) : IUserPresenceDeviceRemoval
 {
-    public async Task<IReadOnlyList<RemovedPresenceDevice>> RemoveInTransactionAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task RemoveInTransactionAsync(Guid userId, CancellationToken cancellationToken)
     {
         var owned = dbContext.UserPresenceDevices
             .Where(reporter => reporter.UserId == userId)
@@ -25,7 +22,7 @@ public sealed class UserPresenceDeviceRemoval(
         var ids = await owned.ToListAsync(cancellationToken);
         if (ids.Count == 0)
         {
-            return [];
+            return;
         }
 
         await modelGate.LockForModelChangeAsync([], ids, cancellationToken);
@@ -40,17 +37,6 @@ public sealed class UserPresenceDeviceRemoval(
             .Include(device => device.Sources)
             .Where(device => ids.Contains(device.Id))
             .ToListAsync(cancellationToken);
-        var removed = devices.Select(device => new RemovedPresenceDevice(device.Id, viewerSnapshots.TryGetViewers(device.Id))).ToList();
         await LogicalDeviceRemoval.RemoveAsync(dbContext, events, devices, cancellationToken);
-        return removed;
-    }
-
-    public async Task AnnounceRemovedAsync(IReadOnlyList<RemovedPresenceDevice> devices, CancellationToken cancellationToken)
-    {
-        foreach (var device in devices)
-        {
-            await notifier.NotifyLogicalDeviceRemovedAsync(
-                new LogicalDeviceRemovedEvent(device.LogicalDeviceId), device.Viewers, cancellationToken);
-        }
     }
 }

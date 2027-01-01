@@ -169,7 +169,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         await db.SaveChangesAsync(cancellationToken);
         var changes = await SettleAffectedAsync(affected, settling, now, closures, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new DeviceModelReconcileResult(affected, changes);
+        return new DeviceModelReconcileResult(changes);
     }
 
     private async Task<DeviceModelReconcileResult> ClearFindingsOfRemovedDeviceAsync(List<DeviceModelFinding> active, DateTimeOffset now,
@@ -182,7 +182,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         var affected = active.Select(finding => (finding.ObjectType, finding.ObjectId)).Distinct().ToArray();
         var changes = await SettleAffectedAsync(affected, settling, now, await WorkflowClosureLookup.LoadAsync(db, cancellationToken), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new DeviceModelReconcileResult(affected, changes);
+        return new DeviceModelReconcileResult(changes);
     }
 
     private async Task<DeviceModelScanInput> BuildScanInputAsync(LogicalDevice device, List<DeviceModelFinding> active,

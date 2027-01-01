@@ -169,7 +169,6 @@ internal sealed class DevicesArea : ContractArea
         area.Response<PhysicalDeviceSummaryResponse>()
             .Response<PhysicalDeviceDetailResponse>()
             .Response<RemovePhysicalDeviceResponse>()
-            .Response<PhysicalDeviceRemovedEvent>()
             .Request<RenamePhysicalDeviceRequest>()
             .Request<RenamePhysicalChannelsRequest>();
 
@@ -196,9 +195,6 @@ internal sealed class DevicesArea : ContractArea
             .Response<DetachedLogicalDeviceDto>()
             .Response<SourceRemovalNoticeDto>()
             .Response<DeviceModelFindingDto>()
-            .Response<LogicalDeviceChangedEvent>()
-            .Response<LogicalDeviceRemovedEvent>()
-            .Response<LogicalDeviceActiveSourceChangedEvent>()
             .Request<LogicalDeviceListFilter>()
             .Request<RenameLogicalDeviceRequest>()
             .Request<AssignRoomRequest>()

@@ -418,7 +418,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await write(new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()));
+        return await write(new EfAlertRegistry(db));
     }
 
     private async Task<TState> LoadedAsync<TState>(ConfigGroup group) where TState : class

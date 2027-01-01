@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
@@ -245,7 +244,7 @@ public sealed class AlertDeliveryOutboxStoreTests
         var request = new AlertRaiseRequest(
             AlertFingerprint.Create(AlertKindCatalog.All["configuration.invalid"], new Dictionary<string, string?> { ["feature"] = "egress", ["replica"] = "outbox-test" }),
             IssueSeverity.Error, new AlertPayload("outbox test", null, null, null, null), T0);
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         await registry.RaiseAsync(request);
         var alertId = await db.AlertRows.Where(x => x.Fingerprint == request.Fingerprint.Hash).Select(x => x.Id).SingleAsync();
         var rows = instanceIds.Select((instanceId, index) => new AlertDeliveryOutboxRow

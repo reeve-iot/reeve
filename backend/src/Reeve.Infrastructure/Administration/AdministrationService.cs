@@ -369,7 +369,7 @@ public sealed class AdministrationService(
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await EnsureUserOwnsNoSharedResourcesAsync(userId, cancellationToken);
         var deletedFolderCount = await DeleteAutomationFoldersOfAsync(userId, cancellationToken);
-        var removedPresenceDevices = await presenceDevices.RemoveInTransactionAsync(userId, cancellationToken);
+        await presenceDevices.RemoveInTransactionAsync(userId, cancellationToken);
 
         var deviceAccessOverrides = await dbContext.DeviceAccessOverrides
             .Where(entity => entity.UserId == userId)
@@ -410,8 +410,6 @@ public sealed class AdministrationService(
         await hubCredentialRevocations.RevokeUserAsync(userId, cancellationToken);
 
         await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
-
-        await presenceDevices.AnnounceRemovedAsync(removedPresenceDevices, cancellationToken);
     }
 
     public async Task<AdminUserResponse> LinkExternalIdentityAsync(Guid actorUserId, Guid userId, LinkExternalIdentityRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)

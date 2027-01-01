@@ -49,6 +49,7 @@ public sealed class ChangeCatalogueTests
         { typeof(AutomationHold), ["Detail"], [] },
         { typeof(AlertRow), ["Message"], [ConfigGroup.Alerts] },
         { typeof(AlertRow), ["LastSeenAtUtc"], [] },
+        { typeof(AlertRow), ["OccurrenceCount"], [] },
         { typeof(DeviceCurrentState), ["TypedStateJson"], [] },
         { typeof(DeviceCurrentState), ["CapabilityDescriptorJson"], [ConfigGroup.Matter] },
         { typeof(RuntimeSettingsEntity), ["Value"], [ConfigGroup.Workloads] },
@@ -79,6 +80,8 @@ public sealed class ChangeCatalogueTests
         { typeof(Helper), "ValueJson", [] },
         { typeof(Room), "SortOrder", [ChangeKind.Room] },
         { typeof(UserSession), "LastSeenAtUtc", [] },
+        { typeof(AlertRow), "OccurrenceCount", [ChangeKind.Alert] },
+        { typeof(AlertRow), "LastSeenAtUtc", [] },
     };
 
     [Theory]

@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
@@ -206,8 +205,8 @@ public sealed class RetiredDevicePurgerTests
                 }
                 await real.LockForModelChangeAsync((IReadOnlyCollection<Guid>)call[0], (IReadOnlyCollection<Guid>)call[1], (CancellationToken)call[2]);
             });
-        var purger = new RetiredDevicePurger(db, gate, [], Substitute.For<ILogicalDeviceRealtimeNotifier>(),
-            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<IDeviceViewerSnapshotProvider>(), NullLogger<RetiredDevicePurger>.Instance);
+        var purger = new RetiredDevicePurger(db, gate, [],
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), NullLogger<RetiredDevicePurger>.Instance);
 
         (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None)).Should().Be(0);
         await using var verify = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
@@ -289,9 +288,7 @@ public sealed class RetiredDevicePurgerTests
         var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         return new RetiredDevicePurger(db, gate, sources,
-            Substitute.For<ILogicalDeviceRealtimeNotifier>(),
-            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
-            Substitute.For<IDeviceViewerSnapshotProvider>(), logger ?? NullLogger<RetiredDevicePurger>.Instance);
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), logger ?? NullLogger<RetiredDevicePurger>.Instance);
     }
 
     private static Task<int> RetiredCountAsync(ReeveDbContext db) => db.LogicalDevices.CountAsync(device => device.RetiredAtUtc != null);

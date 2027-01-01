@@ -1,27 +1,15 @@
 # Realtime hubs
 
-The backend exposes five SignalR hubs:
+The backend exposes four SignalR hubs:
 
 | Hub | Path | Carries |
 | --- | --- | --- |
-| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, logical-device lifecycle, helper values, automation notifications, [what changed](#what-changed) |
+| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, device definitions, device events, helper values, automation notifications, [what changed](#what-changed) |
 | `WorkflowExecutionHub` | `/hubs/workflows` | Per-workflow node start and finish events for the editor's live replay |
 | `WorkflowDebugHub` | `/hubs/workflow-debug` | Step-through debugger state and snapshots |
-| `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.view` or `integrations.manage`), recovery updates (`home.manage`), `AlertsChanged` (the view permission of the alert's kind) and `HelperValueChanged` (`dashboards.view` or `helpers.manage`) |
 | `WorkloadLogStreamHub` | `/hubs/workload-logs` | Live log lines of a workload instance (`integrations.manage`); `StreamLogs` follows the log, `StreamReplicaLogs` that of one named replica; the hub polls the provider every 2 seconds and sends only lines that extend what was already sent |
 
-The admin hub has no single admin group. A connection joins one `perm:{code}` group for each realtime permission
-it holds (`integrations.manage`, `home.manage`, `dashboards.view`, `helpers.manage` and the view permission of every alert kind), and one group shared by the
-holders of `integrations.view` or `integrations.manage`, which receives only `WorkloadStatusChanged` (without its state message), so a message reaches
-exactly the holders of the permission that guards the same data over REST. `AlertsChanged` for an alert whose kind is
-filtered by a device, automation or workflow goes to per-user `alerts_user:{id}` groups instead, which a connection joins while it holds the view
-permission of a device, automation or workflow alert kind, because who may see that alert depends on the subject and not on a permission code alone.
-A scene alert goes the same way to `alerts_user_scenes:{id}`, joined while the connection holds `scenes.manage`, so a token without
-that permission keeps its device and automation pushes.
-
 ### Helper values
-
-The admin hub and the device hub both send it.
 
 `HelperValueChanged` carries `id`, `valueJson`, `lastEvaluationStatus`, `lastEvaluationDetail`, `updatedAtUtc`,
 `lastEvaluationStatusChangedAtUtc` and `version`. `version` is the one `HelperDto` carries: it never goes back, and a
@@ -43,7 +31,7 @@ it gets no device values, no device ids and no notifications. No token joins the
 
 A connection opened with a personal access token is bounded by the permissions its claims carried at connect: the recheck gives it the intersection of the owner's current permissions and that ceiling, so it can lose a group but never gain one, and the connection of a revoked or expired token is closed.
 
-Admin and device hub group membership is rechecked against the replica's access state in memory when it has loaded an access change and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
+Device hub group membership is rechecked against the replica's access state in memory when it has loaded an access change and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
 
 All require the same authorization policy as the REST surface. The app authenticates with an HttpOnly session
 cookie, never a bearer token: the browser sends it with the WebSocket upgrade, so the client has no access-token
@@ -76,7 +64,7 @@ Every hub accepts WebSockets only, so a client cannot fall back to server-sent e
 A replica that stops closes its open sockets.
 
 When a connection closes, the web application's restart loop (`createRestartLoop`) reconnects, normally to another
-replica. The device, admin, workflow and workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
+replica. The device, workflow and workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
 when the browser comes back online, and never gives up.
 
 ## What changed
@@ -186,14 +174,14 @@ that cannot be sent is logged and not repeated; the client gets the definition w
   reconnect together after a backend restart. The first connection reads only the cached device details and the
   helpers read before it.
 - **After [`changed`](#what-changed), read what shows that kind.** The web application collects messages for 100 ms,
-  reads the matching queries on screen and marks the others stale. A query in its first load is read again when
-  that load ends, otherwise the change is lost. A change of `Access` that concerns the signed-in user reads
+  reads the matching queries on screen and marks the others stale. A query that is being read is not cancelled: the
+  read ends, and the query is read once more. A change of `Access` that concerns the signed-in user reads
   everything, `me` included.
 - **A push is written to the cache again once a fetch of the same entry that was in flight when it landed
   settles.** A command's follow-up read can reach the database just before the device's state frame is ingested
   and still be answered after the push, which would put the older state over the newer one. The push is the newer
-  truth, so no further GET is made; this covers detail entries, lists and the availability, command-status and
-  logical-device patches. A caller that folds a fetched device into the list itself (the Home tile) skips the fold
+  truth, so no further GET is made; this covers detail entries, lists and the availability and command-status
+  patches. A caller that folds a fetched device into the list itself (the Home tile) skips the fold
   when a push was counted during its fetch, and never moves `capturedAtUtc` backwards.
 - **An availability verdict older than the last one applied for that device is dropped.** Its `updatedAtUtc` is
   the device row's change stamp, which never moves backwards (a write whose clock reads earlier keeps the stored

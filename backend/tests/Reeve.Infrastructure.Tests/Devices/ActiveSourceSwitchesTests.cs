@@ -9,7 +9,6 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
-using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
@@ -38,14 +37,10 @@ public sealed class ActiveSourceSwitchesTests
         var values = Substitute.For<IDeviceRealtimeNotifier>();
         values.NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("the hub is gone"));
-        var switched = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        switched.NotifyActiveSourceChangedAsync(Arg.Any<LogicalDeviceActiveSourceChangedEvent>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("the hub is gone"));
 
         var services = new ServiceCollection();
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton(values);
-        services.AddSingleton(switched);
         if (sessionLossReadable)
         {
             services.AddScoped(_ => TestSessionLoss.None());
@@ -86,7 +81,6 @@ public sealed class ActiveSourceSwitchesTests
         var services = new ServiceCollection();
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton(values);
-        services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
         services.AddScoped(_ => TestSessionLoss.None());
         await using var provider = services.BuildServiceProvider();
         var reporting = await SwitchedToBackupAsync(provider);
@@ -115,18 +109,16 @@ public sealed class ActiveSourceSwitchesTests
     }
 
     [Fact]
-    public async Task A_switch_announced_without_state_tells_the_clients_the_definition_and_the_source_but_no_values()
+    public async Task A_switch_announced_without_state_tells_the_clients_the_definition_but_no_values()
     {
         var database = Guid.NewGuid().ToString();
         var values = Substitute.For<IDeviceRealtimeNotifier>();
-        var switched = Substitute.For<ILogicalDeviceRealtimeNotifier>();
         var services = new ServiceCollection();
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton(values);
-        services.AddSingleton(switched);
         services.AddScoped(_ => TestSessionLoss.None());
         await using var provider = services.BuildServiceProvider();
-        var (deviceId, backupSourceId) = await SwitchedToBackupAsync(provider);
+        var (deviceId, _) = await SwitchedToBackupAsync(provider);
         var definitions = new RecordingDefinitionAnnouncer();
         var switches = new ActiveSourceSwitches(
             provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(),
@@ -138,8 +130,6 @@ public sealed class ActiveSourceSwitchesTests
         await switches.AnnounceWithoutStateAsync(deviceId);
 
         definitions.Announced.Should().Equal(deviceId);
-        await switched.Received(1).NotifyActiveSourceChangedAsync(
-            new LogicalDeviceActiveSourceChangedEvent(deviceId, backupSourceId), Arg.Any<CancellationToken>());
         await values.DidNotReceive().NotifyDeviceStateChangedAsync(
             Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
     }
@@ -156,7 +146,6 @@ public sealed class ActiveSourceSwitchesTests
         var services = new ServiceCollection();
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton(values);
-        services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
         services.AddScoped(_ => TestSessionLoss.None());
         await using var provider = services.BuildServiceProvider();
         var (deviceId, _) = await SwitchedToBackupAsync(provider, "SmokeCoDetector", windowSeconds);

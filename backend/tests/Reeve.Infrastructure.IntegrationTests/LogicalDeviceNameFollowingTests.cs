@@ -138,8 +138,8 @@ public sealed class LogicalDeviceNameFollowingTests
     private Task<PluginDeviceRuntimeResolution> DiscoverAsync(
         ReeveDbContext dbContext, string externalId, string reportedName, string? sourceKey = null, bool isFallback = false) =>
         new PluginDeviceRuntimeService(
-                dbContext, _clock, new NoOpLogicalDeviceRealtimeNotifier(), new NoOpDeviceRealtimeNotifier(),
-                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock), new FakeLiveDeviceStates())
+                dbContext, _clock, new NoOpDeviceRealtimeNotifier(),
+                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock))
             .SyncDiscoveredDeviceAsync(
                 new PluginDeviceRuntimeDiscoveryRequest(_pluginInstanceId, externalId, sourceKey ?? externalId, "Light", reportedName, null)
                 {
@@ -154,9 +154,8 @@ public sealed class LogicalDeviceNameFollowingTests
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
 }

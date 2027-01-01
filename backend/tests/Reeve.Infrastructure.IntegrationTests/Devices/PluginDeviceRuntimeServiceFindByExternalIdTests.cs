@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
@@ -49,9 +48,8 @@ public sealed class PluginDeviceRuntimeServiceFindByExternalIdTests
     private static PluginDeviceRuntimeService CreateRuntime(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var clock = new TestClock(Now);
-        return new PluginDeviceRuntimeService(db, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(), new NoOpDeviceRealtimeNotifier(),
+        return new PluginDeviceRuntimeService(db, clock, new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
-            IngestViewCaching.Standalone(clock),
-            new FakeLiveDeviceStates());
+            IngestViewCaching.Standalone(clock));
     }
 }

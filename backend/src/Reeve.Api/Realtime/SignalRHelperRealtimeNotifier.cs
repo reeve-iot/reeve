@@ -7,7 +7,6 @@ using Reeve.Contracts;
 namespace Reeve.Api.Realtime;
 
 public sealed partial class SignalRHelperRealtimeNotifier(
-    IHubContext<AdminUpdatesHub> adminHub,
     IHubContext<DeviceUpdatesHub> deviceHub,
     IDeviceViewerSnapshotProvider viewers,
     TimeProvider time,
@@ -113,9 +112,7 @@ public sealed partial class SignalRHelperRealtimeNotifier(
         try
         {
             var groups = Audience(message.AttachedDeviceId);
-            await Task.WhenAll(
-                    adminHub.Clients.Groups(groups).SendAsync(AdminUpdatesHub.HelperValueChangedMethod, message.Change),
-                    deviceHub.Clients.Groups(groups).SendAsync(AdminUpdatesHub.HelperValueChangedMethod, message.Change))
+            await deviceHub.Clients.Groups(groups).SendAsync(DeviceUpdatesHub.HelperValueChangedMethod, message.Change)
                 .ConfigureAwait(false);
         }
         catch (Exception exception)

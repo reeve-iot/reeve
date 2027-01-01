@@ -108,7 +108,6 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
             .WithIngestViewCaching(provider));
         services.AddSingleton<ISystemClock>(home.Clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
@@ -163,7 +162,6 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
             scope.ServiceProvider.GetRequiredService<IDeviceModelGate>(),
             Substitute.For<IDeviceModelJobSignal>(),
             home.Clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             NullLogger<LogicalDeviceService>.Instance,
             user,
             authorization,
@@ -171,7 +169,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
             Substitute.For<ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
             new FakeLiveDeviceStates(),
-            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>()), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>()));
+            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>())));
     }
 
     public async Task RecordOutageAsync(Guid instanceId)

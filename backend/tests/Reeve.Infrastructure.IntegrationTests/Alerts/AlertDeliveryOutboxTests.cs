@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
@@ -498,7 +497,7 @@ public sealed class AlertDeliveryOutboxTests
         await new AlertDeliverySettings(severity, sinkIds).WriteAsync(store);
     }
 
-    private static EfAlertRegistry Registry(ReeveDbContext db) => new(db, Substitute.For<IAlertChangeNotifier>());
+    private static EfAlertRegistry Registry(ReeveDbContext db) => new(db);
 
     private static AlertRaiseRequest Issue(Guid instance, string code, IssueSeverity severity, DateTimeOffset at) =>
         new(PluginIssueAlerts.FingerprintOf(instance, code), severity,

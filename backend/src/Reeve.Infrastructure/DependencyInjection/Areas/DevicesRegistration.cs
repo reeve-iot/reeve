@@ -133,7 +133,6 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
         services.AddSingleton<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobRunner>();
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RetiredDevicePurger>();
-        services.TryAddScoped<IDeviceModelFindingDeltaNotifier, NoOpDeviceModelFindingDeltaNotifier>();
         services.AddScoped<IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
     }
@@ -177,7 +176,6 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterRealtimeFallbacks(IServiceCollection services)
     {
         services.TryAddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-        services.TryAddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
     }
 
     public static IServiceCollection AddDeviceModelGate(this IServiceCollection services)

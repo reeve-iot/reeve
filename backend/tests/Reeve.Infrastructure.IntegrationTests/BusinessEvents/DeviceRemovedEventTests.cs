@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Application.Auditing;
-using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
@@ -112,9 +111,7 @@ public sealed class DeviceRemovedEventTests : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             var signal = Substitute.For<IDeviceModelJobSignal>();
             var purger = new RetiredDevicePurger(db,
-                GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), [],
-                Substitute.For<ILogicalDeviceRealtimeNotifier>(), scope.ServiceProvider.GetRequiredService<IBusinessEvents>(),
-                Substitute.For<IDeviceViewerSnapshotProvider>(), NullLogger<RetiredDevicePurger>.Instance);
+                GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), [], scope.ServiceProvider.GetRequiredService<IBusinessEvents>(), NullLogger<RetiredDevicePurger>.Instance);
             (await purger.PurgeAsync(TimeSpan.FromDays(30), DeviceRemovedWorld.Now, CancellationToken.None)).Should().Be(1);
         }
 
@@ -282,9 +279,7 @@ public sealed class DeviceRemovedEventTests : IAsyncLifetime
     {
         await using var scope = world.Main.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var removal = new UserPresenceDeviceRemoval(db, Substitute.For<IDeviceModelGate>(),
-            Substitute.For<ILogicalDeviceRealtimeNotifier>(), scope.ServiceProvider.GetRequiredService<IBusinessEvents>(),
-            Substitute.For<IDeviceViewerSnapshotProvider>());
+        var removal = new UserPresenceDeviceRemoval(db, Substitute.For<IDeviceModelGate>(), scope.ServiceProvider.GetRequiredService<IBusinessEvents>());
         await using var transaction = await db.Database.BeginTransactionAsync();
         await removal.RemoveInTransactionAsync(userId, CancellationToken.None);
         await db.SaveChangesAsync();

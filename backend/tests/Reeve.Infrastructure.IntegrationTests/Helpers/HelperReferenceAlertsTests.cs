@@ -32,7 +32,7 @@ public sealed class HelperReferenceAlertsTests
         var services = new ServiceCollection();
         services.AddSingleton(db);
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new HelperReferenceAlerts(db, new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()),
+        return new HelperReferenceAlerts(db, new EfAlertRegistry(db),
             new EfOpenAlertReader(scopes), new TestClock(Now));
     }
 
@@ -222,9 +222,8 @@ public sealed class HelperReferenceAlertsTests
             .Returns(call => Task.FromResult(new Reeve.Contracts.EffectiveDeviceAccessResponse((Guid)call[1], true, true, "RolePermissions", null)));
         authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
-        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
-            new NoOpLogicalDeviceRealtimeNotifier(), NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
+        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now), NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), new FakeLiveDeviceStates(),
-            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
 }

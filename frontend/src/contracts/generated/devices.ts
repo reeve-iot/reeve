@@ -505,18 +505,6 @@ export const logicalDeviceSchema = z.object({
 })
 export type LogicalDevice = z.infer<typeof logicalDeviceSchema>
 
-export const logicalDeviceActiveSourceChangedEventSchema = z.object({
-  logicalDeviceId: guidSchema,
-  activeSourceId: guidSchema.nullable(),
-})
-export type LogicalDeviceActiveSourceChangedEvent = z.infer<typeof logicalDeviceActiveSourceChangedEventSchema>
-
-export const logicalDeviceChangedEventSchema = z.object({
-  logicalDeviceId: guidSchema,
-  snapshot: logicalDeviceSchema,
-})
-export type LogicalDeviceChangedEvent = z.infer<typeof logicalDeviceChangedEventSchema>
-
 export const logicalDeviceListFilterSchema = z.object({
   roomId: guidSchema.nullable().optional(),
   deviceType: z.string().nullable().optional(),
@@ -534,11 +522,6 @@ export const logicalDevicePagedResultSchema = z.object({
   totalPages: z.number().int(),
 })
 export type LogicalDevicePagedResult = z.infer<typeof logicalDevicePagedResultSchema>
-
-export const logicalDeviceRemovedEventSchema = z.object({
-  logicalDeviceId: guidSchema,
-})
-export type LogicalDeviceRemovedEvent = z.infer<typeof logicalDeviceRemovedEventSchema>
 
 export const mergeMatchKindSchema = z.enum(['Ieee', 'Mac', 'Ip', 'Name'])
 export type MergeMatchKind = z.infer<typeof mergeMatchKindSchema>
@@ -598,13 +581,6 @@ export const physicalDeviceDetailResponseSchema = z.object({
   supportsRedescribe: z.boolean().optional(),
 })
 export type PhysicalDeviceDetailResponse = z.infer<typeof physicalDeviceDetailResponseSchema>
-
-export const physicalDeviceRemovedEventSchema = z.object({
-  deviceSourceId: guidSchema,
-  logicalDeviceId: guidSchema,
-  logicalDeviceRemoved: z.boolean(),
-})
-export type PhysicalDeviceRemovedEvent = z.infer<typeof physicalDeviceRemovedEventSchema>
 
 export const physicalDeviceSummaryResponseSchema = z.object({
   deviceSourceId: guidSchema,

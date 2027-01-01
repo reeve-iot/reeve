@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
@@ -11,7 +10,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Reconciling;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -58,7 +56,7 @@ public sealed class SafetySensorAlertsIntegrationTests
             clock, devices);
         var alerts = new SafetySensorAlerts(devices, openAlerts, plugins, views, clock);
         await using var alertDb = Counted(name);
-        var registry = new EfAlertRegistry(alertDb, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(alertDb);
 
         async Task PassAsync()
         {
@@ -122,9 +120,7 @@ public sealed class SafetySensorAlertsIntegrationTests
         ]);
         var signal = Substitute.For<IDeviceModelJobSignal>();
         var outage = new PluginInstanceOutage(
-            db, GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), clock,
-            Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceRealtimeNotifier>(),
-            Options.Create(new AutomationFreshnessOptions()), new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
+            db, GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), clock, Substitute.For<IDeviceRealtimeNotifier>(), new RecordingSourceSwitches(),
             NullLogger<PluginInstanceOutage>.Instance);
         clock.UtcNow = T0.AddMinutes(1);
         (await outage.RecordSessionAbsentAsync(instanceId, clock.UtcNow, CancellationToken.None)).Should().ContainSingle();

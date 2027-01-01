@@ -70,7 +70,6 @@ counts. Where the presence of a text is itself the state, such as a failed sync,
 | Workload orchestrator and gateway status | Provider entries and selection (`workloads.approve` holders get them), handshake failure details |
 | Repository and publisher index | The last sync error is withheld |
 | Matter bridge status | Pairing code and QR payload, the health message, pre-flight details, the labels of paired controllers |
-| `WorkloadStatusChanged` | The state message, for every receiver |
 
 Names that people chose, such as instance, pool, device and scene names, and what a manifest declares are shown.
 The Matter bridge's device and scene lists hold only what the caller may access.
@@ -341,12 +340,12 @@ without it.
 
 ## Realtime hubs
 
-`AdminUpdatesHub` admits any signed-in user but adds the connection only to the groups of permissions it
-holds; alert pushes carry an id, and the client refetches its own filtered view. Membership is decided at
-connect and rechecked against the replica's access state in memory when it has loaded an access change and every
-60 s, so a user who loses a permission leaves its group once the replica has loaded the change. A
-PAT connection is bounded by the permission codes its claims carried at connect and is closed once the token
-stops being live.
+`DeviceUpdatesHub` admits every access token but adds a connection only to the groups its permissions allow
+([audiences](../../reference/signalr.md#what-changed)). A `changed` message carries at most ids, and the client reads its
+own filtered view again. Membership is decided at connect and rechecked against the replica's access state in memory when
+it has loaded an access change and every 60 s, so a user who loses a permission leaves its group once the replica has
+loaded the change. A PAT connection is bounded by the permission codes its claims carried at connect and is closed once
+the token stops being live.
 
 On `DeviceUpdatesHub` a connection receives pushes for every device it may access and cannot narrow them
 ([delivery](../../reference/signalr.md#delivery)). Debugger hub commands

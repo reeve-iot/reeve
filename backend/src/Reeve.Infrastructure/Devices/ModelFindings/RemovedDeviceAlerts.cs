@@ -6,10 +6,7 @@ namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 internal sealed class RemovedDeviceAlerts(EfAlertRegistry alerts, ISystemClock clock) : IFollow<DeviceRemoved>
 {
-    public async Task HandleAsync(DeviceRemoved happened, IEventContext context, CancellationToken ct)
-    {
-        var cleared = await alerts.ClearWithinAsync(
+    public Task HandleAsync(DeviceRemoved happened, IEventContext context, CancellationToken ct) =>
+        alerts.ClearWithinAsync(
             [.. happened.DeviceIds.Select(id => DeviceModelAlerts.FingerprintOfDevice(id).Hash)], clock.UtcNow, ct);
-        context.AfterCommit(_ => alerts.AnnounceAsync(cleared));
-    }
 }

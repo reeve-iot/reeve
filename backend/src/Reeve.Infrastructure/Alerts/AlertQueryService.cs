@@ -17,7 +17,7 @@ namespace Reeve.Infrastructure.Alerts;
 
 public sealed class AlertQueryService(
     ReeveDbContext db, WorkflowDbContext workflowDb, IAuthorizationService authorization, IPatScopeFilter patScope, ISystemClock clock)
-    : IAlertQuery, IAlertAudience
+    : IAlertQuery
 {
     private const int MaxLimit = 500;
 
@@ -103,25 +103,6 @@ public sealed class AlertQueryService(
         ArgumentNullException.ThrowIfNull(viewer);
         var row = await (await VisibleAsync(viewer, cancellationToken)).Where(alert => alert.Id == alertId).SingleOrDefaultAsync(cancellationToken);
         return row is null ? null : (await ToItemsAsync([row], clock.UtcNow, cancellationToken))[0];
-    }
-
-    public async Task<IReadOnlyList<Guid>> UsersWhoMaySeeAsync(Guid alertId, CancellationToken cancellationToken = default)
-    {
-        var kind = await db.AlertRows.AsNoTracking().Where(alert => alert.Id == alertId).Select(alert => alert.Kind).SingleOrDefaultAsync(cancellationToken);
-        if (kind is null || !AlertKindCatalog.All.TryGetValue(kind, out var definition)) return [];
-        var permission = definition.ViewPermission;
-        var candidates = await db.Users.AsNoTracking()
-            .Where(user => user.Status == UserStatus.Active && user.UserRoles.Any(userRole =>
-                userRole.Role.RolePermissions.Any(rolePermission => rolePermission.Permission.Code == permission)))
-            .Select(user => user.Id).ToListAsync(cancellationToken);
-        var held = new HashSet<string>([permission], StringComparer.Ordinal);
-        var audience = new List<Guid>();
-        foreach (var userId in candidates)
-        {
-            if (await GetAsync(new AlertViewer(userId, held), alertId, cancellationToken) is not null) audience.Add(userId);
-        }
-
-        return audience;
     }
 
     private async Task<IQueryable<AlertRow>> VisibleAsync(AlertViewer viewer, CancellationToken cancellationToken)

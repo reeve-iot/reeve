@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -191,7 +191,7 @@ describe('AlertList fix links', () => {
 })
 
 describe('alerts hook', () => {
-  it('lists every visible alert without a subject and refetches on AlertsChanged', async () => {
+  it('lists every visible alert without a subject and refetches when alerts changed', async () => {
     signIn()
     let requests = 0
     let url = ''
@@ -209,12 +209,11 @@ describe('alerts hook', () => {
     expect(new URL(url).searchParams.get('needsAttention')).toBe('true')
     expect(new URL(url).searchParams.get('limit')).toBe('10')
     const before = requests
-    const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: { mock: { calls: Array<[string, () => void]> } } }
-    act(() => connection.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]())
+    changesFrom()('Alert')
     await waitFor(() => expect(requests).toBeGreaterThan(before))
   })
 
-  it('starts one refetch per push however many components read the list', async () => {
+  it('starts one refetch per change however many components read the list', async () => {
     signIn()
     server.use(http.get('/api/alerts', () => HttpResponse.json({ items: [wireAlert()], total: 1, attentionCount: 1, criticalCount: 0 })))
     const list = vi.spyOn(apiClient.alerts, 'list')
@@ -226,8 +225,8 @@ describe('alerts hook', () => {
     expect(await screen.findAllByText('Dependencies are broken')).toHaveLength(3)
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     const before = list.mock.calls.length
-    const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: { mock: { calls: Array<[string, () => void]> } } }
-    act(() => connection.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]())
+    changesFrom()('Alert')
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(before))
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(list.mock.calls.length - before).toBe(1)
     list.mockRestore()

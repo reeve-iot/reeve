@@ -258,7 +258,7 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.Alerts, e => e.State, e => e.Active, e => e.MetadataJson, e => e.Message)
             .Group(ConfigGroup.Deliveries)
             .Own(
-                ChangeKind.Alert, e => e.LastSeenAtUtc, e => e.OccurrenceCount, e => e.DeliveredOccurrence, e => e.DeliveredSeverity),
+                ChangeKind.Alert, e => e.LastSeenAtUtc, e => e.DeliveredOccurrence, e => e.DeliveredSeverity),
         For<AlertSuppressionRow>()
             .Group(ConfigGroup.Alerts, e => e.Mode, e => e.UntilUtc)
             .Unnamed(ChangeKind.Alert),

@@ -152,7 +152,6 @@ public sealed class DeviceModelGateRenumberDraftTests
             new AutomationInputReferenceSource(provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<ReeveDbContext>().WorkflowStore()));
         services.AddSingleton(clock);
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(Substitute.For<IDeviceModelFindingDeltaNotifier>());
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
