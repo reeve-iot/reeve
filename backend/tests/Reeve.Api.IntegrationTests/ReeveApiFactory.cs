@@ -1376,7 +1376,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             "-c", "full_page_writes=off",
             "-c", "synchronous_commit=off",
             "-c", "max_connections=500",
-            "-c", "shared_preload_libraries=timescaledb,pg_stat_statements");
+            "-c", "shared_preload_libraries=timescaledb");
 
         await WaitForAsync(
             async () =>
