@@ -25,6 +25,9 @@ internal sealed class WidgetGalleryService(
     IFeatureConfig<IndexesConfig> indexes,
     IHostRuntimeVersion host) : IWidgetGalleryService
 {
+    private const string Compatible = "compatible";
+    private const string NeedsUpdate = "needs-update";
+
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private IObjectStorage WidgetStorage => objectStorageProvider.ForCore("widgets");
@@ -360,7 +363,7 @@ internal sealed class WidgetGalleryService(
 
         var compat = sdk is null
             ? ComputeCompatibilityStatus(extendedManifest)
-            : sdk.Compatible ? "compatible" : "needs-update";
+            : sdk.Compatible ? Compatible : NeedsUpdate;
         return string.Equals(compat, filter.CompatibilityStatus, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -378,10 +381,10 @@ internal sealed class WidgetGalleryService(
 
     private string ComputeCompatibilityStatus(WidgetExtendedManifest? manifest)
     {
-        if (manifest == null) return "compatible";
+        if (manifest == null) return Compatible;
         var range = CompatibilityRange.Parse(manifest.MinBackendVersion, manifest.MaxBackendVersion);
-        if (!range.IsConstrained) return "compatible";
-        return range.Includes(appVersion.Version) ? "compatible" : "needs-update";
+        if (!range.IsConstrained) return Compatible;
+        return range.Includes(appVersion.Version) ? Compatible : NeedsUpdate;
     }
 
     private sealed class WidgetExtendedManifest

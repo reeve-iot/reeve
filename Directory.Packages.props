@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <ReeveSdkVersion>1.19.0</ReeveSdkVersion>
+    <ReeveSdkVersion>1.20.0</ReeveSdkVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />

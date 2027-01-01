@@ -411,9 +411,9 @@ describe('the views a watch of a version 2 frame receives', () => {
     const values = watched.values.length
 
     change(patch)
-    await vi.waitFor(() => expect(watched.values.length).toBe(values + 1))
+    await vi.waitFor(() => expect(watched.values).toHaveLength(values + 1))
 
-    expect(watched.views.length).toBe(views)
+    expect(watched.views).toHaveLength(views)
   })
 
   it('carry a real change, and stale on and off', async () => {
@@ -422,7 +422,7 @@ describe('the views a watch of a version 2 frame receives', () => {
     const views = watched.views.length
 
     change({ canonicalState: { 'switch.isOn': { kind: 'Toggle', toggle: true } } })
-    await vi.waitFor(() => expect(watched.views.length).toBe(views + 1))
+    await vi.waitFor(() => expect(watched.views).toHaveLength(views + 1))
     expect(watched.last()).toMatchObject({ value: { values: { 'switch.isOn': true } }, stale: false })
 
     noteRealtimeLost()
@@ -430,7 +430,7 @@ describe('the views a watch of a version 2 frame receives', () => {
     noteRealtimeConnected()
     noteRealtimeUpToDate()
     await vi.waitFor(() => expect(watched.last()).toMatchObject({ stale: false }))
-    expect(watched.views.length).toBe(views + 3)
+    expect(watched.views).toHaveLength(views + 3)
   })
 
   it('say that a device is missing and show it again when it is back', async () => {
