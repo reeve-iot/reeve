@@ -38,6 +38,14 @@ Added:
 
 Changed:
 
+- **Wait For Template reacts to a change instead of looking every few seconds.** A run waiting on helpers goes on when one
+  of them changes. One whose expression reads the time is still looked at every 5 seconds. Between the start and the end of
+  a wait the run writes nothing to the database ([wait blocks](docs/reference/automation-and-workflows.md#wait-blocks)).
+  The setting `Workflow:WaitPollIntervalSeconds` and the block field `PollIntervalSecondsOverride` are gone: remove the
+  setting; workflows, exports and blueprints that carry the field still load and run, and the value is ignored.
+  **Unfinished runs of workflows with this block end with `run_image_program_mismatch` at the upgrade**; start them again.
+  The upgrade has a database migration, for which every replica has to be stopped
+  ([upgrading](docs/operations/upgrading.md#wait-for-template-and-runs-without-a-place)).
 - **Your switch of an automation is now kept apart from the holds Reeve places.** Only you switch an automation on or
   off. When a device it uses changes or is removed, or the inputs of its workflow change, Reeve puts a
   [hold](docs/reference/automation-and-workflows.md#switch-and-holds) on it instead, one for each reason. **A switched-on
@@ -134,7 +142,7 @@ Changed:
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1180)).
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.
-- **Reeve SDK 1.18.0.** The host provides SDK 1.18.0, so a plugin whose manifest requires it installs.
+- **Reeve SDK 1.19.0.** The host provides SDK 1.19.0, so a plugin whose manifest requires it installs.
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.

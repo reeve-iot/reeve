@@ -681,6 +681,23 @@ What else changes:
 - **A plugin whose block uses `ISubCanvasExecutor` is refused** at load with `preflight_host_type_missing`, which names
   the type. Update the plugin.
 
+### Wait For Template and runs without a place
+
+The release that changes how `WaitTemplate` waits has a database migration, so stop every replica, take the
+[backup](backup-and-restore.md) and then start the new release.
+
+- **Unfinished runs of workflows that use `WaitTemplate`**, also through a workflow they call, end failed with
+  `run_image_program_mismatch`. Let them finish first if their end matters, or start the workflows again afterwards.
+- **Runs that were stored without a decision on their place** become queued runs. They start when a place is free. In a
+  `Restart` workflow such a run waits instead of cancelling the running one, only the newest is kept, and the queue may
+  briefly exceed its limit.
+- **The stored poll interval of each workflow is removed** from the database.
+- **`Workflow:WaitPollIntervalSeconds` is no longer read.** Remove it from your configuration.
+- **`PollIntervalSecondsOverride` on a block is ignored.** Workflows, exports and blueprints that carry it still load and
+  run.
+
+The way back is a restore of the backup ([going back to an older version](#going-back-to-an-older-version)).
+
 ### The baby monitor during the upgrade
 
 A baby-monitor alarm that is open when you upgrade to 1.6.0 is lost: the new release starts without it and rings only for

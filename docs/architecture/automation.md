@@ -380,10 +380,10 @@ kept in the run store in PostgreSQL and decided under a lock on the workflow's b
 `WaitForTrigger`, `WaitTemplate`, `WaitForProperty` and every `WaitForDuration` park the run in its stored row, so it
 survives a restart. A trigger wait is woken by a fire and a property wait by a device report, through
 [the waker](cluster.md#waking-a-parked-run), and a wait that names helpers by
-[their grains](cluster.md#runs-waiting-on-a-helper) when a value changes. A `WaitTemplate` is evaluated again every
-`Workflow:WaitPollIntervalSeconds`, and a timeout is a reminder or a timer of the run grain. Every delivery carries the
-run's wait sequence, so a repeated or late one does nothing. A wait answers at once if its predicate already holds, and a
-wait may sit inside a container.
+[their grains](cluster.md#runs-waiting-on-a-helper) when a value changes. A `WaitTemplate` names the helpers its
+expression reads, and one that reads the time is also evaluated every 5 seconds. A timeout is a reminder or a timer of
+the run grain. Every delivery carries the run's wait sequence, so a repeated or late one does nothing. A wait answers at
+once if its predicate already holds, and a wait may sit inside a container.
 
 A wait's timeout and a sleep's end are measured on the workflow clock
 ([One clock](constraints.md#one-clock)).
