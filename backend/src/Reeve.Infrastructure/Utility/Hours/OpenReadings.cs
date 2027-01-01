@@ -19,7 +19,7 @@ internal static class OpenReadings
         var bounds = open.ToDictionary(series => series.Key, series => series.Min(ReadFrom));
         var earliest = bounds.Values.Min();
         var rows = db.TelemetrySamples.AsNoTracking()
-            .Where(sample => sample.RecordedAtUtc >= EF.Constant(earliest) && sample.NumericValue != null)
+            .Where(sample => sample.RecordedAtUtc >= earliest && sample.NumericValue != null)
             .Where(SeriesPredicate.AnyOf<TelemetrySample>(bounds.Keys, pair =>
             {
                 var from = bounds[pair];

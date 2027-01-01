@@ -44,7 +44,7 @@ own sub-meters is refused with 400.
 | The recognised unit set is **closed** | Short symbols plus the canonical capability-catalog spellings. Energy normalises to kilowatt-hours, volume to cubic metres. Anything else raises an unsupported-conversion flag. A counter or delta meter then reports the raw values; a power meter whose unit is not a power unit measures nothing, so a main meter in that state counts as silent. |
 | A power reading **holds until the next one**, across every range, bucket and tariff boundary | A reading is stored only when the value changes, so no new row means the same power. Hours without a reading are measured, not estimated, and raise no flag. |
 | The last power reading holds **until now while the device is online**, and until its last report while it is offline | A heater that is still on is counted up to this moment, and nothing is counted for the future. A device is online here while an online source of it still holds a value for the property; once none does, the value ends at the last report of an offline source that holds it, or at the last stored reading. |
-| A silence of up to two days is **counted at the last value** | While a device is silent, the total stops at its last report and the meter's hours from then on are not stored yet. When it returns within two days the whole silence counts at the last value, so a plug that fell silent at 2000 W and came back twelve hours later adds 24 kWh. After two days of silence the hours are closed and the silence counts nothing. |
+| A silence of up to two days is **counted at the last value** | While a device is silent, the total stops at its last report and the meter's hours from then on are not stored yet. When it returns within two days the whole silence counts at the last value, so a plug that fell silent at 2000 W and came back twelve hours later adds 24 kWh. After two days of silence the hours are closed and the silence counts nothing. The limit applies while hours are being closed; if Reeve itself was off, the last value counts for that time. |
 | The whole supply is marked deliberately | A home with a meter for the washing machine only and a home with one meter for everything look the same in the data. Nothing is marked without the user, except once by the upgrade: an electricity meter with no parent, included in calculations, with a meter behind it. |
 | A meter behind a counted meter is not counted again | Usage is summed over the **counted** meters of a scope: the selected meters without one whose parent, or any meter further up its chain, is selected with the same utility type. A water meter under an electricity meter is therefore counted in the water row. The rule applies within each scope: the whole selection for the widget's total (`estimatedTotalCost`), its time series and a preview, and each row on its own in a breakdown, so a room holding only sub-meters shows their use and a breakdown by meter shows every picked meter, while the total counts the home once. The sub-meters still count towards the whole-home coverage as described below. A preview by device or by room counts the meters included in calculations whose utility type is the tariff's; so does a preview of the whole home, except that an electricity plan follows the rule for the whole home above; a preview of one picked meter counts that meter. |
 | A tariff is priced once per scope | The widget evaluates the tariff once for each row and once for the total over the row's or the selection's meters of the tariff's type, as a preview does. A measured-usage variable mapped to a meter resolves among every selected meter of that scope, sub-meters included, so `ev * ev_rate` with `ev` mapped to a charger behind the main meter prices the charger. The time series without a time-of-day value spreads the total variable cost over the buckets by the counted meters' use. |
@@ -66,12 +66,14 @@ amount is one nothing is known about, and a measured zero is stored as zero.
 
 A new meter, and one whose device, property, unit or kind changed, is filled once from what telemetry holds. Until then
 its figures read 0 with `HistoryPending`, the home's use has no figure and the electricity figures are not broken down.
-A re-pointed meter keeps the hours before the first one its new source has readings for.
+A re-pointed meter keeps the hours before the first one its new source has readings for. Changing a meter's source loses
+the old source's use since the last closed hour, normally at most about seventy minutes.
 
 The part older than the raw telemetry is an estimate and is marked `PartialEstimate`. A counter takes the highest value
 of each aggregated hour at the hour's end and a delta meter the hour's sum, while a power meter takes the hour's average
 for the part of the hour its readings cover at their typical spacing and the hour's lowest value for the rest, also
-holding that value over hours without readings.
+holding that value over hours without readings. In history filled from telemetry, at the upgrade or after a meter's source,
+unit or kind changed, a value holds until the next reading, however long the silence.
 
 ## Tariffs
 
@@ -243,6 +245,7 @@ the next bucket or tariff-schedule window instead of running to the end.
 |---|---|
 | A power meter reads zero forever | Its unit is not a power unit. |
 | A meter reports `HistoryPending` for more than a few minutes | Its history could not be filled. **System status**, tab Cluster, box **Background work** shows the error of the `meter-hours` step. |
+| The `meter-hours` step says a meter is closed until a time ahead of the host's clock | The clock ran ahead when the meter's hours were closed, and nothing is counted for the meter until that time. Check the host's clock. To count it again now, save the meter with another unit, wait a minute and set the unit back. The other meters are counted as usual. |
 | A power meter's total jumped when a device came back | The device was silent for at most two days, and the last value before the silence was counted for the whole of it. See [the meter rules](#meters). |
 | A power meter's total fell although the device is online | The device stopped reporting the property the meter reads, for example after a firmware or model change. The last value then ends at its last stored reading instead of counting until now. Point the meter at a property the device still reports. |
 | A monthly standing charge appears multiplied | A fixed term was written into the variable expression, which the editor accepts. Move it to the fixed expression. |

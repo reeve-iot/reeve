@@ -19,9 +19,6 @@ internal sealed class MeterUse
     public static MeterUse Of(MeasurementKind kind, string unit, IReadOnlyList<UseSegment> orderedSegments) =>
         new(MeterScale.Of(kind, unit), orderedSegments, pending: false);
 
-    public static MeterUse FromHours(MeasurementKind kind, string unit, IEnumerable<HourUse> orderedHours) =>
-        Of(kind, unit, [.. orderedHours.Select(hour => new UseSegment(hour.HourUtc, hour.HourUtc + UtcHour.Length, hour.Use, hour.Marks))]);
-
     public static MeterUse Pending(MeasurementKind kind, string unit) => new(MeterScale.Of(kind, unit), [], pending: true);
 
     public UsageResult In(DateTimeOffset fromUtc, DateTimeOffset toUtc)

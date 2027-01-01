@@ -24,10 +24,8 @@ internal sealed class FirstFill(ReeveDbContext db)
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await ClaimAsync(meter, history, ct)) return;
 
-        if (history.FirstHourUtc is { } first)
-        {
-            await db.MeterHours.Where(hour => hour.MeterId == meter.MeterId && hour.HourUtc >= first).ExecuteDeleteAsync(ct);
-        }
+        var replacedFrom = history.FirstHourUtc is { } first && first < history.ClosedUntilUtc ? first : history.ClosedUntilUtc;
+        await db.MeterHours.Where(hour => hour.MeterId == meter.MeterId && hour.HourUtc >= replacedFrom).ExecuteDeleteAsync(ct);
 
         foreach (var batch in history.Hours.Chunk(InsertBatch))
         {

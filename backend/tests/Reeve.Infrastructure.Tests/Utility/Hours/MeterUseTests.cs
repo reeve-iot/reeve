@@ -53,8 +53,8 @@ public sealed class MeterUseTests
     [Fact]
     public void A_unit_nothing_converts_is_reported()
     {
-        var use = MeterUse.FromHours(
-            MeasurementKind.CumulativeCounter, "pulses", [new HourUse(At(0), 3, MeterHourMarks.None)]);
+        var use = MeterUse.Of(
+            MeasurementKind.CumulativeCounter, "pulses", [UseSegment.OfHour(At(0), 3, MeterHourMarks.None)]);
 
         var result = use.In(At(0), At(1));
 
@@ -180,6 +180,6 @@ public sealed class MeterUseTests
     private static DateTimeOffset At(double hour) => Midnight.AddHours(hour);
 
     private static MeterUse Stored(params (int Hour, double Use, MeterHourMarks Marks)[] hours) =>
-        MeterUse.FromHours(
-            MeasurementKind.InstantaneousPower, "W", hours.Select(hour => new HourUse(At(hour.Hour), hour.Use, hour.Marks)));
+        MeterUse.Of(
+            MeasurementKind.InstantaneousPower, "W", [.. hours.Select(hour => UseSegment.OfHour(At(hour.Hour), hour.Use, hour.Marks))]);
 }

@@ -157,6 +157,12 @@ function projectEndOfPeriod(
   return { projectedCost, projectionLine }
 }
 
+const HISTORY_PENDING_REFETCH_MS = 5_000
+
+function refetchWhileHistoryPending(query: { state: { data?: UtilityAggregationResponse } }): number | false {
+  return query.state.data?.historyPending ? HISTORY_PENDING_REFETCH_MS : false
+}
+
 function totalCost(data: UtilityAggregationResponse): number {
   return data.estimatedTotalCost ?? data.rows.reduce((sum, row) => sum + row.estimatedTotalCost, 0)
 }
@@ -221,6 +227,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
       includeFixedCosts: widget.includeFixedCosts,
     }, signal),
     enabled: periodKnown,
+    refetchInterval: refetchWhileHistoryPending,
   })
 
   const restStart = new Date(todayEnd.getTime() + 1)
@@ -245,6 +252,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
       includeFixedCosts: true,
     }, signal),
     enabled: periodKnown && needsRestFixedCost,
+    refetchInterval: refetchWhileHistoryPending,
   })
 
   const { data: prevPeriodData, isLoading: prevLoading } = useQuery({
@@ -267,6 +275,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
       includeFixedCosts: widget.includeFixedCosts,
     }, signal),
     enabled: periodKnown && widget.showComparison,
+    refetchInterval: refetchWhileHistoryPending,
   })
 
   const isLoading = isAnyPeriodLoading(periodKnown, currentLoading, widget.showComparison && prevLoading, needsRestFixedCost && restLoading)

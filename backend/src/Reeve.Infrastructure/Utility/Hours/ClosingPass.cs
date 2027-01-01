@@ -16,6 +16,7 @@ internal sealed record LedgerMove(
 internal sealed record ClosingPlan(
     IReadOnlyList<LedgerMove> Moves,
     IReadOnlyList<MeterSource> Pending,
+    IReadOnlyList<MeterBook.Current> Ahead,
     IReadOnlyDictionary<Guid, Held> Held);
 
 internal sealed class ClosingPass(ReeveDbContext db, HeldUntilReader heldUntil)
@@ -41,6 +42,7 @@ internal sealed class ClosingPass(ReeveDbContext db, HeldUntilReader heldUntil)
         return new ClosingPlan(
             moves,
             [.. books.OfType<MeterBook.Pending>().Select(book => book.Source)],
+            [.. books.OfType<MeterBook.Current>().Where(book => book.ClosedUntilUtc > now + UtcHour.Length)],
             held);
     }
 

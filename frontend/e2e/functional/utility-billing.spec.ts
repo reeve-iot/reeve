@@ -27,7 +27,7 @@ test.describe('Utility Billing @smoke', () => {
     const tariffName = `Tariff ${suffix}`
 
     await createVirtualDevice(virtualApiContext, energyMeterSourceId, energyMeterName, 'Sensor', {
-      energy: 90.0
+      energy: 100.0
     })
 
     const device = await waitForDeviceBySourceId(apiContext, energyMeterSourceId)
@@ -92,15 +92,14 @@ test.describe('Utility Billing @smoke', () => {
         }
     })
 
-    const t1 = new Date('2026-05-14T10:00:00Z')
-    await apiContext.post('/api/test/clock', { data: { nowUtc: t1.toISOString() } })
-    await patchVirtualState(virtualApiContext, energyMeterSourceId, { energy: 100.0 })
     await waitForEnergy(100)
-
-    const t2 = new Date('2026-05-14T11:00:00Z')
-    await apiContext.post('/api/test/clock', { data: { nowUtc: t2.toISOString() } })
     await patchVirtualState(virtualApiContext, energyMeterSourceId, { energy: 110.0 })
     await waitForEnergy(110)
+
+    const hour = 60 * 60 * 1000
+    const now = Date.now()
+    const from = new Date(Math.floor(now / hour) * hour - 2 * hour)
+    const to = new Date(now + hour)
 
     let row: { groupKey: string; usage: number; estimatedTotalCost: number } | undefined
     const aggDeadline = Date.now() + 20_000
@@ -113,8 +112,8 @@ test.describe('Utility Billing @smoke', () => {
             deviceIds: null,
             locationIds: null,
             tariffPlanId: tariff.id,
-            fromUtc: t1.toISOString(),
-            toUtc: t2.toISOString(),
+            fromUtc: from.toISOString(),
+            toUtc: to.toISOString(),
             granularity: 'None',
             groupBy: 'Meter',
             includeFixedCosts: false,

@@ -85,7 +85,10 @@ internal sealed class UtilityAggregationService(
             rows,
             scopeInfo,
             timeSeries,
-            CoerceFiniteCost(whole.Cost?.VariableCost ?? 0) + planFixedCost);
+            CoerceFiniteCost(whole.Cost?.VariableCost ?? 0) + planFixedCost)
+        {
+            HistoryPending = HistoryPending(home is null ? meters : all.Union(home.Supplies), meterUsage),
+        };
     }
 
     public async Task<HomeUseResponse> GetHomeUseAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default)

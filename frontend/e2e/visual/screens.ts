@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { loginAs, USERS, type StackWorld } from './stack/world.ts'
 
 export type World = StackWorld
@@ -104,6 +104,21 @@ async function createHistoryChartDashboard(page: Page, world: World): Promise<vo
 
 const TV_METER = 'TV counter'
 
+async function meterHistoryFilled(request: APIRequestContext, meterId: string): Promise<void> {
+  const now = Date.now()
+  await expect.poll(async () => {
+    const answered = await request.post('/api/utility/aggregation', {
+      data: {
+        utilityTypes: ['Electricity'], meterIds: [meterId], deviceIds: null, locationIds: null, tariffPlanId: null,
+        fromUtc: new Date(now - 86_400_000).toISOString(), toUtc: new Date(now).toISOString(),
+        granularity: 'Day', groupBy: 'Meter', includeFixedCosts: false,
+      },
+    })
+    if (!answered.ok()) throw new Error(`read the meter history: ${answered.status()}`)
+    return ((await answered.json()) as { historyPending: boolean }).historyPending
+  }, { message: 'the meter history is filled', timeout: 60_000 }).toBe(false)
+}
+
 async function createTvUtilityDashboard(page: Page, world: World): Promise<void> {
   const meter = await page.request.post('/api/utility/meters', {
     data: {
@@ -113,6 +128,7 @@ async function createTvUtilityDashboard(page: Page, world: World): Promise<void>
   })
   if (!meter.ok()) throw new Error(`create meter: ${meter.status()}`)
   const { id } = (await meter.json()) as { id: string }
+  await meterHistoryFilled(page.request, id)
   const created = await page.request.post('/api/dashboards/personal', {
     data: {
       name: 'Utility',

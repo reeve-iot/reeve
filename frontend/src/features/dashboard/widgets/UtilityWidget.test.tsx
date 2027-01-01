@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, screen, waitFor, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
 import { render } from '../../../test/render'
 import { http, HttpResponse } from 'msw'
@@ -144,6 +144,31 @@ describe('UtilityWidget', () => {
 
       await waitFor(() => expect(bodies).toHaveLength(1))
       expect(bodies[0]).toMatchObject({ fromUtc, toUtc })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks again while the history is being added up and stops once it is', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let requests = 0
+    testServer.use(
+      http.post('/api/utility/aggregation', () => {
+        requests += 1
+        return HttpResponse.json({ ...singleMeterData, historyPending: requests === 1 })
+      }),
+    )
+
+    try {
+      render(<UtilityWidget widget={{ ...baseWidget, showProjection: false, showComparison: false }} />)
+      expect(await screen.findByText('Current period')).toBeInTheDocument()
+      expect(requests).toBe(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      await waitFor(() => expect(requests).toBe(2))
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(requests).toBe(2)
     } finally {
       vi.useRealTimers()
     }

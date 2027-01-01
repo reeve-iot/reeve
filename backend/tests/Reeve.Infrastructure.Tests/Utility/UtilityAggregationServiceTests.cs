@@ -939,6 +939,23 @@ public sealed class UtilityAggregationServiceTests : IDisposable
             .Should().Contain(UsageQualityFlagDescriptions.Describe(UsageQualityFlag.HistoryPending));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetAggregationAsync_StatesWhetherTheHistoryOfACountedMeterIsPending(bool pending)
+    {
+        var main = MakeMeter(Guid.NewGuid(), "Main", marked: true);
+        var plug = MakeMeter(Guid.NewGuid(), "Plug", parentId: main.Id);
+        var from = DateTimeOffset.UtcNow.AddDays(-7);
+        var to = DateTimeOffset.UtcNow;
+        await StubUsagesAsync(from, (main, Read(10)), (plug, Read(2)));
+        if (pending) _reader.Uses[plug.Id] = MeterUse.Pending(plug.MeasurementKind, plug.Unit);
+
+        var result = await _service.GetAggregationAsync(Guid.NewGuid(), MakeRequest(from, to));
+
+        result.HistoryPending.Should().Be(pending);
+    }
+
     private static UsageResult Read(double kilowattHours) => new(kilowattHours, "kWh", [UsageQualityFlag.Ok]);
 
     private static UsageResult Silent => new(0, "kWh", [UsageQualityFlag.MissingSamples]) { Measured = false };

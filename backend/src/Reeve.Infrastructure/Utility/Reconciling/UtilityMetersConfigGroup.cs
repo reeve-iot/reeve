@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Generations;
-using Reeve.Application.Workflows;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Maintenance;
@@ -19,18 +18,7 @@ public static class UtilityMetersConfigGroup
             .AddConfigReaction<UtilityMeterState>(sp =>
             {
                 var cluster = sp.GetRequiredService<IBackendCluster>();
-                return (_, _) => CloseMeterHoursAsync(cluster);
+                return (_, _) => cluster.AskForStepAsync(
+                    MeterHoursStep.Name, "The meter hours cannot be asked to close before the backend cluster has started.");
             });
-
-    private static async Task CloseMeterHoursAsync(IBackendCluster cluster)
-    {
-        try
-        {
-            await cluster.Grains.GetGrain<IMaintenanceGrain>(0).StartNowAsync(MeterHoursStep.Name).ConfigureAwait(false);
-        }
-        catch (WorkflowHostStartingException)
-        {
-            throw new ConfigWorkUnfinishedException("The meter hours cannot be asked to close before the backend cluster has started.");
-        }
-    }
 }

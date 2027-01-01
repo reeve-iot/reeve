@@ -122,6 +122,7 @@ internal sealed class DashboardsArea : ContractArea
             .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.Basis)).Optional(MayBeAbsent)
             .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.SilentMeters)).Optional(MayBeAbsent)
             .Member<UtilityAggregationRow>(nameof(UtilityAggregationRow.Children)).Optional(WireFixtures)
-            .Member<UtilityAggregationResponse>(nameof(UtilityAggregationResponse.EstimatedTotalCost)).Optional(MayBeAbsent);
+            .Member<UtilityAggregationResponse>(nameof(UtilityAggregationResponse.EstimatedTotalCost)).Optional(MayBeAbsent)
+            .Member<UtilityAggregationResponse>(nameof(UtilityAggregationResponse.HistoryPending)).Optional(MayBeAbsent);
     }
 }

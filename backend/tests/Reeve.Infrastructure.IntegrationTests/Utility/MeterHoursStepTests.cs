@@ -243,6 +243,98 @@ public sealed class MeterHoursStepTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_meters_on_one_series_each_get_its_full_use_in_a_pass()
+    {
+        var first = await CounterAsync((1.5, 10), (2.5, 12));
+        var second = new UtilityMeter(Guid.NewGuid(), "Plug again", UtilityType.Electricity, first.SourceDeviceId,
+            first.SourceProperty, first.Unit, first.MeasurementKind, null, null, true, null, Day);
+        db.UtilityMeters.Add(second);
+        await db.SaveChangesAsync();
+        await RunStepAsync(db);
+        Seed(first.SourceDeviceId, first.SourceProperty, (6.5, 18));
+        await db.SaveChangesAsync();
+        clock.Advance(TimeSpan.FromHours(1));
+
+        await RunStepAsync(db);
+
+        foreach (var meter in new[] { first, second })
+        {
+            (await HoursAsync(meter)).Should().Equal((1, 0.0), (2, 2.0), (3, 0.0), (4, 0.0), (5, 0.0), (6, 6.0));
+        }
+    }
+
+    [Fact]
+    public async Task A_first_fill_of_a_delta_meter_takes_its_older_hours_from_the_aggregate_as_estimates()
+    {
+        var meter = await MeterAsync(
+            MeasurementKind.DeltaUsage, "kWh", DeviceAvailability.Online, lastReport: 1.5,
+            readings: [(-71.5, 3), (-71.4, 4), (-70.5, 5), (1.5, 2)]);
+        await db.Database.ExecuteSqlRawAsync("CALL refresh_continuous_aggregate('telemetry.device_telemetry_hourly', NULL, NULL);");
+        await db.TelemetrySamples.Where(sample => sample.RecordedAtUtc < Day).ExecuteDeleteAsync();
+
+        await RunStepAsync(db);
+
+        (await RowsAsync(meter)).Where(hour => hour.Use != 0).Select(hour => (Hour(hour.HourUtc), hour.Use, hour.Marks))
+            .Should().Equal(
+                (-72, 7.0, MeterHourMarks.Estimated),
+                (-71, 5.0, MeterHourMarks.Estimated),
+                (1, 2.0, MeterHourMarks.None));
+    }
+
+    [Fact]
+    public async Task A_late_reading_counts_only_when_it_is_at_most_two_days_older_than_the_first_open_hour()
+    {
+        var meter = await MeterAsync(
+            MeasurementKind.DeltaUsage, "kWh", DeviceAvailability.Online, lastReport: 5.5, readings: [(-100, 1)]);
+        await RunStepAsync(db);
+        Seed(meter.SourceDeviceId, meter.SourceProperty, (-42.01, 100), (-41.99, 7));
+        await db.SaveChangesAsync();
+        clock.Advance(TimeSpan.FromHours(1));
+
+        await RunStepAsync(db);
+
+        (await HoursAsync(meter)).Single(hour => hour.Hour == 6).Use.Should().Be(7);
+    }
+
+    [Fact]
+    public async Task A_meter_closed_ahead_of_the_clock_fails_the_step_after_the_other_meters_were_counted()
+    {
+        var ahead = await CounterAsync((1.5, 10), (2.5, 12));
+        var other = await CounterAsync((1.5, 10), (2.5, 12));
+        await RunStepAsync(db);
+        await db.MeterLedgers.Where(ledger => ledger.MeterId == ahead.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(ledger => ledger.ClosedUntilUtc, At(30)));
+        var pending = await CounterAsync((1.5, 10), (2.5, 12));
+        Seed(other.SourceDeviceId, other.SourceProperty, (6.5, 18));
+        await db.SaveChangesAsync();
+        clock.Advance(TimeSpan.FromHours(1));
+
+        await FluentActions.Awaiting(() => RunStepAsync(db))
+            .Should().ThrowAsync<AggregateException>()
+            .WithMessage($"*{ahead.Id} is closed until {At(30):u}*another unit*");
+
+        (await HoursAsync(other)).Should().Equal((1, 0.0), (2, 2.0), (3, 0.0), (4, 0.0), (5, 0.0), (6, 6.0));
+        (await HoursAsync(pending)).Should().HaveCount(6);
+        (await LedgerAsync(ahead)).ClosedUntilUtc.Should().Be(At(30));
+    }
+
+    [Fact]
+    public async Task A_refill_without_any_reading_removes_the_hours_from_its_new_end_on()
+    {
+        var meter = await CounterAsync((1.5, 10), (2.5, 12), (3.5, 15));
+        await RunStepAsync(db);
+        var replacement = await DeviceAsync(DeviceAvailability.Online, lastReport: 3.5);
+        meter.ReadFrom(replacement, clock.GetUtcNow());
+        await db.SaveChangesAsync();
+        clock.AdjustTime(At(3.5));
+
+        await RunStepAsync(db);
+
+        (await HoursAsync(meter)).Should().Equal((1, 0.0), (2, 2.0));
+        (await LedgerAsync(meter)).ClosedUntilUtc.Should().Be(At(3));
+    }
+
+    [Fact]
     public async Task The_closing_pass_sends_the_same_number_of_statements_for_one_meter_and_for_thirty()
     {
         var one = await StatementsOfAPassAsync(1);

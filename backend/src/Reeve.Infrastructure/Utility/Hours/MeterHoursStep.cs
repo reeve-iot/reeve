@@ -20,7 +20,7 @@ internal sealed class MeterHoursStep(
         await pass.WriteAsync(plan.Moves, stop).ConfigureAwait(false);
 
         var fill = new FirstFill(db);
-        var failures = new List<Exception>();
+        var failures = plan.Ahead.Select(book => ClosedAhead(book, now)).ToList();
         foreach (var meter in plan.Pending)
         {
             try
@@ -29,15 +29,22 @@ internal sealed class MeterHoursStep(
             }
             catch (Exception failure) when (!stop.IsCancellationRequested)
             {
-                failures.Add(new InvalidOperationException($"Meter {meter.MeterId}: {failure.Message}", failure));
+                failures.Add(new InvalidOperationException(
+                    $"The history of meter {meter.MeterId} could not be filled: {failure.Message}", failure));
             }
         }
 
         if (failures.Count > 0)
         {
-            throw new AggregateException($"The history of {failures.Count} meter(s) could not be filled.", failures);
+            throw new AggregateException($"{failures.Count} meter(s) could not be counted.", failures);
         }
 
         return new StepOutcome.Done(NextIn: ClosingTime.UntilNextRun(time.GetUtcNow()));
     }
+
+    private static Exception ClosedAhead(MeterBook.Current book, DateTimeOffset now) =>
+        new InvalidOperationException(
+            $"Meter {book.Source.MeterId} is closed until {book.ClosedUntilUtc:u}, but this host's clock says {now:u}, "
+            + "so nothing is counted for it until then. Check the host's clock. To count the meter again now, "
+            + "save it with another unit, wait a minute and set the unit back.");
 }

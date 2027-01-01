@@ -32,16 +32,14 @@ internal sealed class MeterUseReader(
 
         var books = await MeterBook.LoadAsync(db, [.. meters.Select(SourceOf).DistinctBy(source => source.MeterId)], ct);
         var current = books.OfType<MeterBook.Current>().ToList();
-        var stored = await StoredAsync(current, fromUtc, toUtc, ct);
-        var live = await LiveAsync([.. current.Where(book => book.ClosedUntilUtc < toUtc)], ct);
+        var segments = current.ToDictionary(book => book.Source.MeterId, _ => new List<UseSegment>());
+        await AddStoredAsync(segments, current, fromUtc, toUtc, ct);
+        await AddLiveAsync(segments, [.. current.Where(book => book.ClosedUntilUtc < toUtc)], ct);
 
         return books.ToDictionary(book => book.Source.MeterId, book => book switch
         {
             MeterBook.Pending => MeterUse.Pending(book.Source.Kind, book.Source.Unit),
-            MeterBook.Current => MeterUse.Of(
-                book.Source.Kind,
-                book.Source.Unit,
-                [.. stored[book.Source.MeterId], .. live.GetValueOrDefault(book.Source.MeterId) ?? []]),
+            MeterBook.Current => MeterUse.Of(book.Source.Kind, book.Source.Unit, segments[book.Source.MeterId]),
             _ => throw new InvalidOperationException($"Unknown meter book {book.GetType().Name}.")
         });
     }
@@ -86,33 +84,41 @@ internal sealed class MeterUseReader(
         IReadOnlyCollection<MeterSource> sources, DateTimeOffset now, CancellationToken ct) =>
         new HeldUntilReader(db, freshness.Value).ReadAsync(sources, now, ct);
 
-    private async Task<ILookup<Guid, UseSegment>> StoredAsync(
-        IReadOnlyCollection<MeterBook.Current> books, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
+    private async Task AddStoredAsync(
+        IReadOnlyDictionary<Guid, List<UseSegment>> segments,
+        IReadOnlyCollection<MeterBook.Current> books,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        CancellationToken ct)
     {
         var closedUntil = books.Where(book => book.ClosedUntilUtc > fromUtc)
             .ToDictionary(book => book.Source.MeterId, book => book.ClosedUntilUtc);
-        if (closedUntil.Count == 0) return Array.Empty<UseSegment>().ToLookup(_ => Guid.Empty);
+        if (closedUntil.Count == 0) return;
 
         var ids = closedUntil.Keys.ToList();
         var firstHour = UtcHour.StartOf(fromUtc);
         var newestClosed = closedUntil.Values.Max();
         var end = toUtc < newestClosed ? toUtc : newestClosed;
-        var hours = await db.MeterHours.AsNoTracking()
+        var hours = db.MeterHours.AsNoTracking()
             .Where(hour => ids.Contains(hour.MeterId) && hour.HourUtc >= firstHour && hour.HourUtc < end)
             .OrderBy(hour => hour.MeterId).ThenBy(hour => hour.HourUtc)
-            .Select(hour => new { hour.MeterId, hour.HourUtc, hour.Use, hour.Marks })
-            .ToListAsync(ct);
+            .Select(hour => new { hour.MeterId, hour.HourUtc, hour.Use, hour.Marks });
 
-        return hours
-            .Where(hour => hour.HourUtc < closedUntil[hour.MeterId])
-            .ToLookup(hour => hour.MeterId, hour => new UseSegment(hour.HourUtc, hour.HourUtc + UtcHour.Length, hour.Use, hour.Marks));
+        await foreach (var hour in hours.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (hour.HourUtc < closedUntil[hour.MeterId])
+            {
+                segments[hour.MeterId].Add(UseSegment.OfHour(hour.HourUtc, hour.Use, hour.Marks));
+            }
+        }
     }
 
-    private async Task<Dictionary<Guid, List<UseSegment>>> LiveAsync(
-        IReadOnlyCollection<MeterBook.Current> books, CancellationToken ct)
+    private async Task AddLiveAsync(
+        IReadOnlyDictionary<Guid, List<UseSegment>> segments,
+        IReadOnlyCollection<MeterBook.Current> books,
+        CancellationToken ct)
     {
-        var live = new Dictionary<Guid, List<UseSegment>>();
-        if (books.Count == 0) return live;
+        if (books.Count == 0) return;
 
         var now = time.GetUtcNow();
         var held = await HeldAsync([.. books.Select(book => book.Source)], now, ct);
@@ -121,20 +127,16 @@ internal sealed class MeterUseReader(
             books,
             (book, readings) =>
             {
-                var segments = new List<UseSegment>();
                 var builder = SegmentBuilder.For(
                     book.Source.Kind,
                     book.Source.Unit,
-                    new SegmentWindow(book.ClosedUntilUtc, now, MeterHourMarks.None, segments.Add),
+                    new SegmentWindow(book.ClosedUntilUtc, now, MeterHourMarks.None, segments[book.Source.MeterId].Add),
                     book.Last);
                 builder.Replay(
                     readings,
                     held[book.Source.MeterId].Until(now, readings.Count > 0 ? readings[^1].AtUtc : book.Last?.AtUtc));
-                live[book.Source.MeterId] = segments;
             },
             ct);
-
-        return live;
     }
 
     private async Task<ILookup<(Guid, string), SourceReading>> CounterReadingsAsync(
