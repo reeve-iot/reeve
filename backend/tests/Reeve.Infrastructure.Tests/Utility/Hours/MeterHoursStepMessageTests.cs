@@ -20,6 +20,7 @@ public sealed class MeterHoursStepMessageTests
         message.Should().Contain(meter.ToString())
             .And.Contain("2030-01-02 03:00:00Z")
             .And.Contain("2026-03-10 12:30:00Z")
-            .And.Contain("save it with another unit");
+            .And.Contain("save it with another unit")
+            .And.Contain("become estimates");
     }
 }

@@ -149,13 +149,14 @@ describe('UtilityWidget', () => {
     }
   })
 
-  it('asks again while the history is being added up and stops once it is', async () => {
+  it('asks again while the history is being added up, slower after two minutes, and stops once it is', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let requests = 0
+    let pending = true
     testServer.use(
       http.post('/api/utility/aggregation', () => {
         requests += 1
-        return HttpResponse.json({ ...singleMeterData, historyPending: requests === 1 })
+        return HttpResponse.json({ ...singleMeterData, historyPending: pending })
       }),
     )
 
@@ -164,11 +165,20 @@ describe('UtilityWidget', () => {
       expect(await screen.findByText('Current period')).toBeInTheDocument()
       expect(requests).toBe(1)
 
-      await act(() => vi.advanceTimersByTimeAsync(5_000))
-      await waitFor(() => expect(requests).toBe(2))
+      for (let expected = 2; expected <= 25; expected += 1) {
+        await act(() => vi.advanceTimersByTimeAsync(5_000))
+        await waitFor(() => expect(requests).toBe(expected))
+      }
 
-      await act(() => vi.advanceTimersByTimeAsync(60_000))
-      expect(requests).toBe(2)
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      expect(requests).toBe(25)
+
+      pending = false
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      await waitFor(() => expect(requests).toBe(26))
+
+      await act(() => vi.advanceTimersByTimeAsync(120_000))
+      expect(requests).toBe(26)
     } finally {
       vi.useRealTimers()
     }

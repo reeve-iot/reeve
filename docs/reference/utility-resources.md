@@ -62,6 +62,8 @@ amount is one nothing is known about, and a measured zero is stored as zero.
   already counted and at most two days older than that open hour.
 - A range, bucket or tariff boundary inside a stored hour divides its amount by time.
 - Stored hours are kept for 1825 days. A closed period therefore keeps its total after its raw readings are deleted.
+  The exception: changing a meter's device, property, unit or kind fills it anew, and the part older than raw telemetry
+  becomes an estimate.
 - Deleting a meter deletes its stored hours.
 
 A new meter, and one whose device, property, unit or kind changed, is filled once from what telemetry holds. Until then
@@ -245,7 +247,7 @@ the next bucket or tariff-schedule window instead of running to the end.
 |---|---|
 | A power meter reads zero forever | Its unit is not a power unit. |
 | A meter reports `HistoryPending` for more than a few minutes | Its history could not be filled. **System status**, tab Cluster, box **Background work** shows the error of the `meter-hours` step. |
-| The `meter-hours` step says a meter is closed until a time ahead of the host's clock | The clock ran ahead when the meter's hours were closed, and nothing is counted for the meter until that time. Check the host's clock. To count it again now, save the meter with another unit, wait a minute and set the unit back. The other meters are counted as usual. |
+| The `meter-hours` step says a meter is closed until a time ahead of the host's clock | The clock ran ahead when the meter's hours were closed, and nothing is counted for the meter until that time. Check the host's clock. To count it again now, save the meter with another unit, wait a minute and set the unit back. This rebuilds the meter's history from telemetry, so hours older than the raw readings become estimates. For a power meter the dialog offers only `W`: type `Wh`, ignore the warning, then set `W` back. The other meters are counted as usual. |
 | A power meter's total jumped when a device came back | The device was silent for at most two days, and the last value before the silence was counted for the whole of it. See [the meter rules](#meters). |
 | A power meter's total fell although the device is online | The device stopped reporting the property the meter reads, for example after a firmware or model change. The last value then ends at its last stored reading instead of counting until now. Point the meter at a property the device still reports. |
 | A monthly standing charge appears multiplied | A fixed term was written into the variable expression, which the editor accepts. Move it to the fixed expression. |

@@ -39,8 +39,8 @@ Added:
 Changed:
 
 - **Consumption is stored hour by hour.** Utility pages add up these amounts instead of working them out from telemetry
-  each time, so a closed period keeps its total after its raw readings are deleted. An hour closes ten minutes after it
-  ends and does not change afterwards, and a silence of a power meter's device counts at its last value only for up to
+  each time, so a closed period keeps its total after its raw readings are deleted, unless the meter's device, property,
+  unit or kind is changed. An hour closes ten minutes after it ends and does not change otherwise, and a silence of a power meter's device counts at its last value only for up to
   two days ([stored hours](docs/reference/utility-resources.md#stored-hours)). That limit applies while hours are being
   closed: in history filled from telemetry (at the upgrade, or after a meter's source, unit or kind changed) a value holds
   until the next reading, however long the silence, and if Reeve itself was off, the last value counts for that time.

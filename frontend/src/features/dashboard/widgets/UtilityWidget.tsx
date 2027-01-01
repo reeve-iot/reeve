@@ -158,9 +158,16 @@ function projectEndOfPeriod(
 }
 
 const HISTORY_PENDING_REFETCH_MS = 5_000
+const HISTORY_PENDING_SLOW_REFETCH_MS = 60_000
+const HISTORY_PENDING_FAST_ANSWERS = 24
 
-function refetchWhileHistoryPending(query: { state: { data?: UtilityAggregationResponse } }): number | false {
-  return query.state.data?.historyPending ? HISTORY_PENDING_REFETCH_MS : false
+function refetchWhileHistoryPending(
+  query: { state: { data?: UtilityAggregationResponse; dataUpdateCount: number } },
+): number | false {
+  if (!query.state.data?.historyPending) return false
+  return query.state.dataUpdateCount <= HISTORY_PENDING_FAST_ANSWERS
+    ? HISTORY_PENDING_REFETCH_MS
+    : HISTORY_PENDING_SLOW_REFETCH_MS
 }
 
 function totalCost(data: UtilityAggregationResponse): number {

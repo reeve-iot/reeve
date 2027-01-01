@@ -46,5 +46,6 @@ internal sealed class MeterHoursStep(
         new InvalidOperationException(
             $"Meter {book.Source.MeterId} is closed until {book.ClosedUntilUtc:u}, but this host's clock says {now:u}, "
             + "so nothing is counted for it until then. Check the host's clock. To count the meter again now, "
-            + "save it with another unit, wait a minute and set the unit back.");
+            + "save it with another unit, wait a minute and set the unit back. "
+            + "This rebuilds its history from telemetry, so hours older than the raw readings become estimates.");
 }
