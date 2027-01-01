@@ -127,7 +127,7 @@ internal sealed partial class HelperGrain(
         }
     }
 
-    public Task<HelperAnswer> ReadAsync() => Task.FromResult(state is null ? Unknown() : Held(state));
+    public Task<HelperAnswer> ReadAsync() => Task.FromResult<HelperAnswer>(state is null ? Unknown() : Held(state));
 
     public async Task<HelperAnswer> SetAsync(string valueJson)
     {
@@ -274,7 +274,7 @@ internal sealed partial class HelperGrain(
     private static bool HasExpression(State held) =>
         held.Type == HelperType.ExpressionDerived && !string.IsNullOrWhiteSpace(held.Definition.ExpressionBody);
 
-    private HelperAnswer Unknown()
+    private HelperAnswer.Unknown Unknown()
     {
         DeactivateOnIdle();
         return new HelperAnswer.Unknown();

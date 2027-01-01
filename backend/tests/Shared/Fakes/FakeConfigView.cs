@@ -11,7 +11,7 @@ internal sealed class FakeConfigView<TState>(TState? initial = null) : IConfigVi
 
     public TState? TryGet() => Volatile.Read(ref current);
 
-    public void Publish(TState state)
+    public void Publish(TState? state)
     {
         Volatile.Write(ref current, state);
         Changed?.Invoke();

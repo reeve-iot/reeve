@@ -35,7 +35,7 @@ internal sealed partial class PoolGrain(
     public static readonly TimeSpan ApplyDeadline = TimeSpan.FromSeconds(10);
 
     private DesiredInstances? sent;
-    private IReadOnlySet<Guid>? placed;
+    private HashSet<Guid>? placed;
     private PluginConfig? settled;
 
     public async Task<PoolApplied> Keep()
