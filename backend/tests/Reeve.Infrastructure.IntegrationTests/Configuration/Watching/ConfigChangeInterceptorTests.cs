@@ -7,12 +7,17 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Npgsql;
 using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.ObjectStorage.Providers;
+using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -31,12 +36,12 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     private readonly Guid sceneId = Guid.NewGuid();
     private readonly Guid userId = Guid.NewGuid();
     private readonly RecordedChanges changes = new();
+    private readonly string databaseName = $"config_watch_{Guid.NewGuid():N}";
     private string connectionString = null!;
 
     public async ValueTask InitializeAsync()
     {
-        var database = $"config_watch_{Guid.NewGuid():N}";
-        await using var db = await TestDbContextFactory.CreateAsync(database);
+        await using var db = await TestDbContextFactory.CreateAsync(databaseName);
         db.Users.Add(new User(userId, $"user_{userId:N}", "Watched", null, UserStatus.Active, false));
         db.PluginInstances.Add(new PluginInstance(pluginInstanceId, "watched-plugin", "Watched", true, Moment));
         await db.SaveChangesAsync();
@@ -44,7 +49,7 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
             deviceId, "Light", "Lamp", null, new DeviceSource(pluginInstanceId, "lamp", "Light", null, Moment), Moment));
         db.Scenes.Add(new Scene(sceneId, "Evening", null, null, null, true, userId, Moment));
         await db.SaveChangesAsync();
-        connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(database);
+        connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(databaseName);
         changes.Read = async () => await StoredNameAsync();
     }
 
@@ -86,6 +91,10 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     public async Task Writes_inside_a_transaction_are_announced_together_after_the_commit()
     {
         await using var db = Open();
+        db.DeviceAccessTimeWindows.Add(new DeviceAccessTimeWindow(
+            Guid.NewGuid(), userId, deviceId, DayOfWeek.Monday, new TimeOnly(8, 0), new TimeOnly(9, 0)));
+        await db.SaveChangesAsync();
+        changes.Taken();
         await using var transaction = await db.Database.BeginTransactionAsync();
         await RenameAsync(db, "Hall lamp");
         await db.PluginInstances.ExecuteUpdateAsync(row => row.SetProperty(entity => entity.IsEnabled, false));
@@ -151,9 +160,249 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
         await store.SetKeyAsync(deviceId, pluginInstanceId, "isExposed", "true", Moment, CancellationToken.None);
         changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
 
-        await db.Database.SqlQueryRaw<string>(
-            "UPDATE core.logical_devices SET \"FriendlyName\" = 'Returned lamp' RETURNING \"FriendlyName\" AS \"Value\"").ToListAsync();
+        await db.WritingConfigAsync(ConfigGroup.Devices, () => db.Database.SqlQueryRaw<string>(
+            "UPDATE core.logical_devices SET \"FriendlyName\" = 'Returned lamp' RETURNING \"FriendlyName\" AS \"Value\"").ToListAsync());
         changes.Taken().Should().Equal((ConfigGroup.Devices, "Returned lamp"));
+    }
+
+    [Fact]
+    public async Task A_bulk_delete_of_a_device_announces_what_its_foreign_keys_change()
+    {
+        await using var db = Open();
+
+        await db.LogicalDevices.Where(device => device.Id == deviceId).ExecuteDeleteAsync();
+
+        await AnnouncedAsync(ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.References);
+    }
+
+    [Fact]
+    public async Task A_tracked_delete_of_a_device_announces_what_its_foreign_keys_change()
+    {
+        await using var db = Open();
+
+        db.LogicalDevices.Remove(await db.LogicalDevices.SingleAsync(device => device.Id == deviceId));
+        await db.SaveChangesAsync();
+
+        await AnnouncedAsync(ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.References);
+    }
+
+    [Fact]
+    public async Task A_bulk_statement_that_matches_no_row_is_not_announced()
+    {
+        await using var db = Open();
+
+        await db.LogicalDevices.Where(device => device.Id == Guid.Empty)
+            .ExecuteUpdateAsync(row => row.SetProperty(device => device.FriendlyName, "Nobody"));
+        await db.LogicalDevices.Where(device => device.Id == Guid.Empty).ExecuteDeleteAsync();
+
+        changes.Taken().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_query_that_EF_has_compiled_already_is_announced_again()
+    {
+        for (var run = 0; run < 2; run++)
+        {
+            await using var db = Open();
+
+            await db.LogicalDevices.Where(device => device.Id == deviceId)
+                .ExecuteUpdateAsync(row => row.SetProperty(device => device.FriendlyName, "Same lamp"));
+
+            changes.Taken().Should().Equal((ConfigGroup.Devices, "Same lamp"));
+        }
+    }
+
+    [Fact]
+    public async Task Setters_chosen_at_run_time_decide_what_is_announced()
+    {
+        await using var db = Open();
+        foreach (var rename in new[] { true, false, true })
+        {
+            await db.LogicalDevices.ExecuteUpdateAsync(row =>
+            {
+                if (rename)
+                {
+                    row.SetProperty(device => device.FriendlyName, "Chosen lamp");
+                }
+                else
+                {
+                    row.SetProperty(device => device.UpdatedAtUtc, Moment.AddDays(1));
+                }
+            });
+
+            changes.Taken().Select(change => change.Group).Should().Equal(rename ? [ConfigGroup.Devices] : []);
+        }
+    }
+
+    [Fact]
+    public async Task A_property_named_through_EF_Property_is_announced()
+    {
+        await using var db = Open();
+
+        await db.LogicalDevices.ExecuteUpdateAsync(
+            row => row.SetProperty(device => EF.Property<string>(device, "FriendlyName"), "Named lamp"));
+
+        changes.Taken().Should().Equal((ConfigGroup.Devices, "Named lamp"));
+    }
+
+    [Fact]
+    public async Task A_bulk_statement_whose_entity_cannot_be_told_is_refused()
+    {
+        await using var db = Open();
+
+        await FluentActions.Awaiting(() => db.LogicalDevices.Select(device => new { Device = device })
+                .ExecuteUpdateAsync(row => row.SetProperty(wrapped => wrapped.Device.FriendlyName, "Wrapped")))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*not an entity*");
+
+        (await StoredNameAsync()).Should().Be("Lamp");
+    }
+
+    [Fact]
+    public async Task A_setter_named_at_run_time_runs_on_an_entity_no_rule_watches()
+    {
+        await using var db = Open();
+        var name = nameof(AuditEntry.EventType);
+
+        await db.Set<AuditEntry>().ExecuteUpdateAsync(row => row.SetProperty(entry => EF.Property<string>(entry, name), "renamed"));
+
+        changes.Taken().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_upsert_that_declares_nothing_is_stopped_on_a_context_that_announces()
+    {
+        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseNpgsql(connectionString)
+            .UseTimescaleDb()
+            .AddInterceptors(Interceptor())
+            .Options);
+
+        await FluentActions.Awaiting(() => db.RuntimeSettings
+                .Upsert(new RuntimeSettingsEntity { Category = "test", Key = "undeclared", Value = "1", UpdatedUtc = Moment })
+                .On(row => new { row.Category, row.Key })
+                .RunAsync())
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*declares nothing*");
+    }
+
+    [Fact]
+    public async Task A_declared_statement_is_announced_and_the_next_one_of_the_context_is_not()
+    {
+        await using var db = Open();
+
+        await db.WritingConfigAsync(ConfigGroup.Devices, () => db.Database.ExecuteSqlAsync(
+            $"""UPDATE core.logical_devices SET "FriendlyName" = 'Declared lamp' WHERE "Id" = {deviceId}"""));
+        changes.Taken().Should().Equal((ConfigGroup.Devices, "Declared lamp"));
+
+        await db.Database.ExecuteSqlAsync($"SELECT 1");
+        changes.Taken().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_declaration_ends_with_a_failed_write_and_cannot_be_nested()
+    {
+        await using var db = Open();
+
+        await FluentActions.Awaiting(() => db.WritingConfigAsync(
+                ConfigGroup.Devices, () => db.Database.ExecuteSqlRawAsync("SELECT 1 FROM nowhere")))
+            .Should().ThrowAsync<PostgresException>();
+        await db.Database.ExecuteSqlAsync($"SELECT 1");
+        changes.Taken().Should().BeEmpty();
+
+        await FluentActions.Awaiting(() => db.WritingConfigAsync(
+                ConfigGroup.Devices, () => db.WritingConfigAsync(ConfigGroup.Matter, () => Task.CompletedTask)))
+            .Should().ThrowAsync<InvalidOperationException>();
+        await db.WritingConfigAsync(ConfigGroup.Devices, () => Task.CompletedTask);
+    }
+
+    [Fact]
+    public async Task A_declared_write_is_announced_after_the_commit_and_never_after_a_rollback()
+    {
+        await using var db = Open();
+        var store = new SqlDeviceExposureMetadataStore(db);
+
+        await using (await db.Database.BeginTransactionAsync())
+        {
+            await store.SetKeyAsync(deviceId, pluginInstanceId, "isExposed", "true", Moment, CancellationToken.None);
+        }
+
+        changes.Taken().Should().BeEmpty();
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await store.SetKeyAsync(deviceId, pluginInstanceId, "isExposed", "true", Moment, CancellationToken.None);
+        changes.Taken().Should().BeEmpty();
+        await transaction.CommitAsync();
+
+        changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
+    }
+
+    [Fact]
+    public async Task A_raw_write_that_declares_nothing_is_stopped_on_an_ordinary_context_of_the_assembly()
+    {
+        await using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false);
+
+        await FluentActions.Awaiting(() => db.Database.ExecuteSqlRawAsync(
+                "UPDATE core.logical_devices SET \"FriendlyName\" = 'Silent lamp'"))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Devices*Silent lamp*");
+
+        (await StoredNameAsync()).Should().Be("Lamp");
+    }
+
+    [Fact]
+    public async Task An_upsert_of_a_runtime_setting_writes_the_row_and_announces_it_whether_or_not_the_row_exists()
+    {
+        await using var db = Open();
+        var store = new RuntimeSettingsStore(
+            db, new RuntimeSettingsEncryptor(TestDbContextFactory.DataProtectionProvider), new KnownSecretRegistry());
+
+        foreach (var value in new[] { "first", "second" })
+        {
+            await store.SetAsync("watched", "key", value);
+
+            changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Workloads);
+            (await store.GetAsync<string>("watched", "key")).Should().Be(value);
+        }
+    }
+
+    [Fact]
+    public async Task An_upsert_of_a_provider_location_writes_the_row_and_announces_it_whether_or_not_the_row_exists()
+    {
+        await using var db = Open();
+
+        foreach (var value in new[] { """{"n": 1}""", """{"n": 2}""" })
+        {
+            await ProviderLocationLedger.UpsertAsync(db, "key", value, Moment, CancellationToken.None);
+
+            changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Workloads);
+            (await db.RuntimeSettings.AsNoTracking().SingleAsync(row => row.Key == "key")).Value.Should().Be(value);
+        }
+    }
+
+    [Fact]
+    public async Task An_upsert_of_a_scene_export_writes_the_row_and_announces_it_whether_or_not_the_row_exists()
+    {
+        await using var db = Open();
+
+        foreach (var exposed in new[] { true, false })
+        {
+            await SceneBridgeExposureStore.UpsertAsync(db, sceneId, exposed, CancellationToken.None);
+
+            changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
+            (await db.SceneBridgeExposures.AsNoTracking().SingleAsync()).IsExposed.Should().Be(exposed);
+        }
+    }
+
+    [Fact]
+    public async Task Every_way_to_run_an_upsert_announces_the_groups_of_the_entity()
+    {
+        await using var db = Open();
+        var exposure = new SceneBridgeExposure(sceneId, true);
+
+        db.SceneBridgeExposures.Upsert(exposure).On(row => row.SceneId).Run();
+        db.SceneBridgeExposures.Upsert(exposure).On(row => row.SceneId).RunAndReturn();
+        await db.SceneBridgeExposures.Upsert(exposure).On(row => row.SceneId).RunAndReturnAsync();
+
+        changes.Taken().Select(change => change.Group).Should()
+            .Equal(ConfigGroup.Matter, ConfigGroup.Matter, ConfigGroup.Matter);
     }
 
     [Fact]
@@ -167,6 +416,19 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
         (await StoredNameAsync()).Should().Be("Saved lamp");
     }
 
+    private async Task AnnouncedAsync(params ConfigGroup[] groups)
+    {
+        var announced = new HashSet<ConfigGroup>();
+        await Spin.UntilAsync(
+            () =>
+            {
+                announced.UnionWith(changes.Taken().Select(change => change.Group));
+                return groups.All(announced.Contains);
+            },
+            TimeSpan.FromSeconds(30));
+        announced.Should().Contain(groups);
+    }
+
     private async Task RenameAsync(ReeveDbContext db, string name)
     {
         var device = await db.LogicalDevices.SingleAsync(row => row.Id == deviceId);
@@ -177,11 +439,16 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     private async Task<string> StoredNameAsync()
     {
         await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().Options);
-        return await db.LogicalDevices.Where(row => row.Id == deviceId).Select(row => row.FriendlyName).SingleAsync();
+        return await db.LogicalDevices.Where(row => row.Id == deviceId).Select(row => row.FriendlyName).SingleOrDefaultAsync() ?? string.Empty;
     }
 
-    private ReeveDbContext Open(params IInterceptor[] more) => new(
-        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors([Interceptor(), .. more]).Options);
+    private ReeveDbContext Open(params IInterceptor[] more)
+    {
+        var options = new DbContextOptionsBuilder<ReeveDbContext>();
+        options.UseNpgsql(connectionString).UseTimescaleDb().AddConfigChangeInterceptor(Interceptor());
+        options.AddInterceptors(more);
+        return new ReeveDbContext(options.Options);
+    }
 
     private ConfigChangeInterceptor Interceptor() => new(() => changes, NullLogger<ConfigChangeInterceptor>.Instance);
 

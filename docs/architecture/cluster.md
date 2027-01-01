@@ -1116,8 +1116,8 @@ it.
 
 ### Saves are announced after they commit
 
-`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
-save or a statement writes and publishes their groups after the commit, and also after a save that failed or was cancelled, because the database may have committed it
+`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ConfigChangeInterceptor`. It learns the groups a
+save or a statement writes from the change tracker, from the LINQ expression or from the call site, and publishes them after the commit, and also after a save that failed or was cancelled, because the database may have committed it
 ([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). A workflow write that
 joins a transaction of the primary context is announced by that transaction's commit. A write service marks nothing.
 

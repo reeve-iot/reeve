@@ -14,6 +14,7 @@ using Reeve.Contracts.Common;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
@@ -964,13 +965,13 @@ public sealed class LogicalDeviceServiceTests
         var service = CreateService(dbContext);
 
         var id = Guid.NewGuid();
-        await dbContext.Database.ExecuteSqlRawAsync(
+        await dbContext.ArrangeByHandAsync(() => dbContext.Database.ExecuteSqlRawAsync(
             """
             INSERT INTO core.logical_devices
                 ("Id", "DeviceType", "FriendlyName", "RoomId", "FailoverPolicy", "LastActiveSourceId", "CreatedAtUtc", "UpdatedAtUtc")
             VALUES ({0}, 'Light', 'Orphan', NULL, 0, NULL, {1}, {1})
             """,
-            id, _now);
+            id, _now));
 
         (await dbContext.LogicalDevices.AnyAsync(d => d.Id == id)).Should().BeTrue();
         (await dbContext.DeviceSources.CountAsync(s => EF.Property<Guid?>(s, "LogicalDeviceId") == id)).Should().Be(0);

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 
@@ -34,14 +35,14 @@ public sealed class MarkWholeSupplyMetersMigrationTests
         {
             var id = ids[name] = Guid.NewGuid();
             Guid? parentId = parent is null ? null : ids[parent];
-            await db.Database.ExecuteSqlAsync(
+            await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO utility.utility_meters
                     ("Id", "Name", "UtilityType", "SourceDeviceId", "SourceProperty", "Unit", "MeasurementKind",
                      "ParentMeterId", "IncludeInCalculations", "CreatedAtUtc", "UpdatedAtUtc")
                 VALUES ({id}, {name}, {(int)type}, {deviceId}, 'energy', 'kWh', 0, {parentId}, {included}, {Created}, {Created})
                 """,
-                cancellation);
+                cancellation));
         }
 
         await AddAsync("house");

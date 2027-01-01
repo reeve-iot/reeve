@@ -494,7 +494,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         var changes = Substitute.For<IConfigChanges>();
         var (_, dbContext, instanceId, _) = await ArrangeAsync(
             nameof(Enabling_and_disabling_a_row_each_announce_the_plugins), lifecycle: null, seedWorkloadRow: false,
-            interceptors: [WatchedDbContext.InterceptorFor(changes)]);
+            changes: changes);
         changes.ClearReceivedCalls();
         var writer = new PluginInstanceLifecycleWriter(dbContext);
 
@@ -789,9 +789,12 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
         IEnumerable<IInterceptor>? interceptors = null,
         IPluginInstanceLifecycleWriter? lifecycleWriter = null,
-        bool enabled = true)
+        bool enabled = true,
+        IConfigChanges? changes = null)
     {
-        var dbContext = TestDbContextFactory.Create(testName, interceptors: interceptors);
+        var dbContext = changes is null
+            ? TestDbContextFactory.Create(testName, interceptors: interceptors)
+            : WatchedDbContext.Create(testName, changes);
         var instanceId = Guid.NewGuid();
         var workloadInstanceId = Guid.NewGuid();
 

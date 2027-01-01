@@ -72,17 +72,13 @@ internal sealed class RuntimeSettingsStore : IRuntimeSettingsStore
         }
         var now = _timeProvider.GetUtcNow();
 
-        await _dbContext.Database.ExecuteSqlAsync(
-            $"""
-            INSERT INTO core.runtime_settings (category, key, value, sensitive, updated_utc, updated_by)
-            VALUES ({category}, {key}, {jsonValue}::jsonb, {sensitive}, {now}, NULL)
-            ON CONFLICT (category, key) DO UPDATE
-            SET value       = EXCLUDED.value,
-                sensitive   = EXCLUDED.sensitive,
-                updated_utc = EXCLUDED.updated_utc,
-                updated_by  = EXCLUDED.updated_by
-            """,
-            ct).ConfigureAwait(false);
+        await _dbContext.RuntimeSettings
+            .Upsert(new RuntimeSettingsEntity
+            {
+                Category = category, Key = key, Value = jsonValue, Sensitive = sensitive, UpdatedUtc = now,
+            })
+            .On(entity => new { entity.Category, entity.Key })
+            .RunAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyDictionary<string, JsonElement>> GetCategoryAsync(string category, CancellationToken ct = default)

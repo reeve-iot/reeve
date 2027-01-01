@@ -1,6 +1,5 @@
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -18,13 +17,11 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Configuration.Watching;
 
-internal sealed partial class ConfigTables
+internal static class ConfigTables
 {
-    private sealed record Watched(Type Entity, ConfigGroup Group, string[] Properties);
+    public sealed record Watched(Type Entity, ConfigGroup Group, string[] Properties);
 
-    private sealed record WatchedTable(ConfigGroup Group, Regex? Columns);
-
-    private static readonly Watched[] Entities =
+    private static readonly Watched[] Rules =
     [
         Of<PluginInstallation>(ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256,
             e => e.ArtifactManifestJson, e => e.SignatureStatus),
@@ -137,51 +134,55 @@ internal sealed partial class ConfigTables
         Of<User>(ConfigGroup.BabyMonitor, e => e.Status, e => e.DisplayName),
     ];
 
-    private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);
+    private static readonly ILookup<Type, Watched> ByEntity = Rules.ToLookup(watched => watched.Entity);
 
-    private static readonly ConditionalWeakTable<IModel, ConfigTables> ByModel = [];
+    private static readonly ConditionalWeakTable<IEntityType, IReadOnlySet<ConfigGroup>> Deletions = [];
 
-    private readonly ILookup<string, WatchedTable> tables;
-    private readonly Regex writes;
-
-    private ConfigTables(IModel model)
-    {
-        tables = Entities
-            .Select(watched => (Watched: watched, Entity: model.FindEntityType(watched.Entity)))
-            .Where(pair => pair.Entity is not null)
-            .ToLookup(
-                pair => pair.Entity!.GetSchemaQualifiedTableName()!,
-                pair => new WatchedTable(pair.Watched.Group, ColumnsOf(pair.Entity!, pair.Watched.Properties)),
-                StringComparer.OrdinalIgnoreCase);
-        var names = string.Join('|', tables.Select(table => Regex.Escape(table.Key)));
-        writes = new Regex(
-            $@"\b(?<verb>update|delete\s+from|insert\s+into)\s+(?:only\s+)?(?<table>{names})\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-            Regex.InfiniteMatchTimeout);
-    }
-
-    public static ConfigTables For(IModel model) => ByModel.GetValue(model, static key => new ConfigTables(key));
+    public static IReadOnlyList<Watched> Entities => Rules;
 
     public static IEnumerable<ConfigGroup> GroupsOf(EntityEntry entry) => entry.State switch
     {
-        EntityState.Added or EntityState.Deleted => ByEntity[entry.Metadata.ClrType].Select(watched => watched.Group),
-        EntityState.Modified => ByEntity[entry.Metadata.ClrType]
-            .Where(watched => watched.Properties.Any(property => entry.Property(property).IsModified))
-            .Select(watched => watched.Group),
+        EntityState.Added => OfRow(entry.Metadata),
+        EntityState.Deleted => OfDelete(entry.Metadata),
+        EntityState.Modified => OfChange(entry.Metadata, property => entry.Property(property).IsModified),
         _ => [],
     };
 
-    public IReadOnlySet<ConfigGroup> GroupsWrittenBy(string sql)
+    public static IEnumerable<ConfigGroup> OfRow(IEntityType entity) => ByEntity[entity.ClrType].Select(watched => watched.Group);
+
+    public static IEnumerable<ConfigGroup> OfUpdate(IEntityType entity, IReadOnlySet<string> properties) =>
+        OfChange(entity, properties.Contains);
+
+    public static IReadOnlySet<ConfigGroup> OfDelete(IEntityType entity) => Deletions.GetValue(entity, static deleted => Reached(deleted));
+
+    private static IEnumerable<ConfigGroup> OfChange(IEntityType entity, Func<string, bool> changed) =>
+        ByEntity[entity.ClrType].Where(watched => watched.Properties.Any(changed)).Select(watched => watched.Group);
+
+    private static HashSet<ConfigGroup> Reached(IEntityType deleted)
     {
-        var groups = new HashSet<ConfigGroup>();
-        var text = sql.Replace("\"", string.Empty, StringComparison.Ordinal);
-        foreach (Match write in writes.Matches(text))
+        var groups = OfRow(deleted).ToHashSet();
+        var visited = new HashSet<IEntityType> { deleted };
+        var parents = new Queue<IEntityType>([deleted]);
+        while (parents.TryDequeue(out var parent))
         {
-            var updates = write.Groups["verb"].ValueSpan.Equals("update", StringComparison.OrdinalIgnoreCase);
-            var named = (updates ? Assignments() : InsertedColumns()).Match(text, write.Index + write.Length);
-            groups.UnionWith(tables[write.Groups["table"].Value]
-                .Where(table => named.Success && table.Columns is { } columns ? columns.IsMatch(named.Value) : !updates)
-                .Select(table => table.Group));
+            foreach (var key in parent.GetReferencingForeignKeys())
+            {
+                var dependent = key.DeclaringEntityType;
+                switch (key.DeleteBehavior)
+                {
+                    case DeleteBehavior.Cascade:
+                        groups.UnionWith(OfRow(dependent));
+                        if (visited.Add(dependent))
+                        {
+                            parents.Enqueue(dependent);
+                        }
+
+                        break;
+                    case DeleteBehavior.SetNull:
+                        groups.UnionWith(OfChange(dependent, property => key.Properties.Any(column => column.Name == property)));
+                        break;
+                }
+            }
         }
 
         return groups;
@@ -193,24 +194,4 @@ internal sealed partial class ConfigTables
 
     private static string NameOf<TEntity>(Expression<Func<TEntity, object?>> property) =>
         ((MemberExpression)(property.Body is UnaryExpression boxed ? boxed.Operand : property.Body)).Member.Name;
-
-    private static Regex? ColumnsOf(IEntityType entity, string[] properties)
-    {
-        if (properties.Length == 0)
-        {
-            return null;
-        }
-
-        var columns = properties.Select(property => Regex.Escape(entity.FindProperty(property)!.GetColumnName()));
-        return new Regex(
-            $@"\b(?:{string.Join('|', columns)})\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-            Regex.InfiniteMatchTimeout);
-    }
-
-    [GeneratedRegex(@"\bset\b.*?(?=\bwhere\b|\bfrom\b|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
-    private static partial Regex Assignments();
-
-    [GeneratedRegex(@"\G\s*(?:as\s+\w+\s*)?\([^)]*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex InsertedColumns();
 }

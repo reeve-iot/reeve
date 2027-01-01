@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
@@ -39,7 +39,7 @@ public sealed partial class WatchedTablesTests
         await using var services = Groups(connectionString);
         await using var scope = services.CreateAsyncScope();
         DbContext[] contexts = [database, workloads, scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()];
-        var watches = contexts.Select(context => ConfigTables.For(context.Model)).ToList();
+        var watches = contexts.Select(context => RawWriteSearch.For(context.Model)).ToList();
 
         using var all = new AssertionScope();
         foreach (var snapshot in services.GetServices<IConfigSnapshot>())

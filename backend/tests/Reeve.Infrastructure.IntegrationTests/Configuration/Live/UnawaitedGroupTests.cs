@@ -44,7 +44,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
 
     private readonly RecordedGroups groups = new();
     private readonly SavedGroups saved = new();
-    private readonly CommandTexts commands = new();
+    private readonly CommandGroups commands = new();
     private ServiceProvider services = null!;
 
     public async ValueTask InitializeAsync()
@@ -173,7 +173,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         await outbox.RescheduleAsync(claimed.Id, claimed.ClaimToken.Value, TimeSpan.Zero, new IOException("no answer"));
         var sent = commands.Taken();
         sent.Should().NotBeEmpty();
-        sent.SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.Deliveries);
+        sent.SelectMany(groups => groups).Should().NotContain(ConfigGroup.Deliveries);
 
         var again = (await outbox.ClaimAsync([sink], [])).Single();
         (await GroupsWrittenByAsync(() => outbox.MarkSentAsync(again.Id, again.ClaimToken!.Value))).Should().Contain(ConfigGroup.Deliveries);
@@ -328,8 +328,10 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         (await ChangedAsync(() => db.SharedDashboards.ExecuteUpdateAsync(update => update
                 .SetProperty(row => row.DefinitionJson, """{"a":1}""").SetProperty(row => row.UpdatedAtUtc, later))))
             .Dashboards.Single().UpdatedAtUtc.Should().Be(later);
-        (await ChangedAsync(() => db.Database.ExecuteSqlAsync(
-                $"INSERT INTO automation.automation_holds (automation_id, reason, placed_at) VALUES ({automation.Id}, {AutomationDisabledReasons.DeviceRemoved}, {later})")))
+        (await ChangedAsync(() => db.WritingConfigAsync(
+                [ConfigGroup.Automations, ConfigGroup.References],
+                () => db.Database.ExecuteSqlAsync(
+                    $"INSERT INTO automation.automation_holds (automation_id, reason, placed_at) VALUES ({automation.Id}, {AutomationDisabledReasons.DeviceRemoved}, {later})"))))
             .Automations.Single().StoppedForRemovedDevice.Should().BeTrue();
         (await ChangedAsync(() => db.AutomationHolds.ExecuteDeleteAsync())).Automations.Single().StoppedForRemovedDevice.Should().BeFalse();
         finding.Reraise(FindingSeverity.Warning, "missing", null);
@@ -349,8 +351,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         await db.Automations.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsDebugMode, true));
         var written = commands.Taken();
         written.Should().NotBeEmpty();
-        written.SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.References);
-        written.SelectMany(ConfigTables.For(workflows.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.References);
+        written.SelectMany(groups => groups).Should().NotContain(ConfigGroup.References);
     }
 
     private async Task<ReferenceState> ChangedAsync(Func<Task> write)
@@ -367,10 +368,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         saved.Taken();
         commands.Taken();
         await write();
-        await using var scope = services.CreateAsyncScope();
-        var reeve = ConfigTables.For(scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Model);
-        var workflow = ConfigTables.For(scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Model);
-        return [.. saved.Taken(), .. commands.Taken().SelectMany(text => reeve.GroupsWrittenBy(text).Concat(workflow.GroupsWrittenBy(text)))];
+        return [.. saved.Taken(), .. commands.Taken().SelectMany(groups => groups)];
     }
 
     private static async Task<(Guid Sink, long Notification)> SeedNotificationAsync(ReeveDbContext db)
@@ -419,16 +417,16 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         return services.GetRequiredService<IConfigView<TState>>().Current;
     }
 
-    private sealed class CommandTexts : DbCommandInterceptor
+    private sealed class CommandGroups : DbCommandInterceptor
     {
-        private readonly ConcurrentQueue<string> texts = new();
+        private readonly ConcurrentQueue<IReadOnlySet<ConfigGroup>> written = new();
 
-        public IReadOnlyList<string> Taken()
+        public IReadOnlyList<IReadOnlySet<ConfigGroup>> Taken()
         {
-            var taken = new List<string>();
-            while (texts.TryDequeue(out var text))
+            var taken = new List<IReadOnlySet<ConfigGroup>>();
+            while (written.TryDequeue(out var groups))
             {
-                taken.Add(text);
+                taken.Add(groups);
             }
 
             return taken;
@@ -437,14 +435,14 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         public override ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            texts.Enqueue(command.CommandText);
+            written.Enqueue(ConfigChangeInterceptor.WrittenBy(command, eventData));
             return ValueTask.FromResult(result);
         }
 
         public override ValueTask<int> NonQueryExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
         {
-            texts.Enqueue(command.CommandText);
+            written.Enqueue(ConfigChangeInterceptor.WrittenBy(command, eventData, result));
             return ValueTask.FromResult(result);
         }
     }

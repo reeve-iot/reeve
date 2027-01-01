@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using FlexLabs.EntityFrameworkCore.Upsert.Runners;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -7,8 +8,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
+using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -42,6 +46,28 @@ public sealed class ReadContextModelSharingTests
         var home = await read.Homes.SingleAsync(h => h.Id == homeId);
         home.Name.Should().Be("Test Home");
         read.ChangeTracker.Entries().Should().BeEmpty("the read context stays a no-tracking view");
+    }
+
+    [Fact]
+    public async Task Every_product_context_upserts_through_the_runner_that_declares_the_write()
+    {
+        var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase($"upsert_runner_{Guid.NewGuid():N}");
+        await using var provider = BuildProvider(connectionString, replicaConfigured: false);
+        await using var scope = provider.CreateAsyncScope();
+        DbContext[] contexts =
+        [
+            scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
+            scope.ServiceProvider.GetRequiredService<ReeveReadDbContext>(),
+            scope.ServiceProvider.GetRequiredService<WorkflowDbContext>(),
+            scope.ServiceProvider.GetRequiredService<WorkloadsDbContext>(),
+        ];
+
+        foreach (var context in contexts)
+        {
+            context.GetService<IEnumerable<IUpsertCommandRunner>>()
+                .Last(runner => runner.Supports(context.Database.ProviderName!))
+                .Should().BeOfType<ConfigUpsertCommandRunner>($"{context.GetType().Name} is a product context");
+        }
     }
 
     private static ServiceProvider BuildProvider(string connectionString, bool replicaConfigured)
