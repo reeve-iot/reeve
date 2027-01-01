@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Application.Generations;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         ICurrentUserAccessor currentUserAccessor,
         IAuthorizationService authorizationService,
         IDeviceModelAlerts deviceAlerts,
+        IBusinessEvents events,
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
         ILiveDeviceStates liveStates,
@@ -67,6 +69,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.authorizationService = authorizationService;
         this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
         this.deviceAlerts = deviceAlerts;
+        this.events = events;
         this.sourceRemovals = sourceRemovals;
         this.drafts = drafts;
     }
@@ -86,6 +89,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly IAuthorizationService authorizationService;
     private readonly AutomationFreshnessOptions freshness;
     private readonly IDeviceModelAlerts deviceAlerts;
+    private readonly IBusinessEvents events;
     private readonly ISourceRemovalNotifier sourceRemovals;
     private readonly IWorkflowDraftRewriter drafts;
 
@@ -331,7 +335,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var sourceViewers = viewerSnapshots.TryGetViewers(sourceLogicalDeviceId);
         var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
             cancellationToken);
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, sourceAggregate, cancellationToken);
+        await LogicalDeviceRemoval.RemoveAsync(dbContext, events, sourceAggregate, cancellationToken);
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -347,7 +351,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         await NotifyChangedAsync(await GetDtoByIdAsync(targetId, cancellationToken), cancellationToken);
         await NotifyRemovedAsync(sourceLogicalDeviceId, sourceViewers, cancellationToken);
-        await deviceAlerts.SyncDevicesAsync([sourceLogicalDeviceId, targetId], cancellationToken);
+        await deviceAlerts.SyncDevicesAsync([targetId], cancellationToken);
 
         return targetId;
     }
@@ -676,8 +680,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         sourceRemovals.Notify(removedSources, currentUserAccessor.UserId);
 
         await NotifyRemovedAsync(logicalDeviceId, viewers, cancellationToken);
-
-        await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
     }
 
     private async Task RemoveDeviceRowsAsync(LogicalDevice device, CancellationToken cancellationToken)
@@ -686,7 +688,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         try
         {
-            await LogicalDeviceRemoval.RemoveRowsAsync(dbContext, device, cancellationToken);
+            await LogicalDeviceRemoval.RemoveRowsAsync(dbContext, events, device, cancellationToken);
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23503" })
         {
@@ -761,7 +763,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         {
             await NotifyRemovedAsync(logicalDeviceId, viewers, cancellationToken);
             await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: true, viewers, cancellationToken);
-            await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
             return new RemovePhysicalDeviceResponse(sourceId, logicalDeviceId);
         }
 

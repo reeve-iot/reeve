@@ -81,7 +81,7 @@ public sealed class DeletedDeviceAudienceTests
         var audience = await HideFromOneAsync(db, rehomed.From.Id);
         var signal = Substitute.For<IDeviceModelJobSignal>();
         var purger = new RetiredDevicePurger(db, GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), [],
-            notifier, Substitute.For<IDeviceModelAlerts>(), Viewers(db), NullLogger<RetiredDevicePurger>.Instance);
+            notifier, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Viewers(db), NullLogger<RetiredDevicePurger>.Instance);
 
         (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None)).Should().Be(1);
 
@@ -98,7 +98,7 @@ public sealed class DeletedDeviceAudienceTests
         db.UserPresenceDevices.Add(new UserPresenceDevice(device.Id, ownerId, DeviceKind.Phone, null));
         var audience = await HideFromOneAsync(db, device.Id);
         var removal = new UserPresenceDeviceRemoval(db, Substitute.For<IDeviceModelGate>(), notifier,
-            Substitute.For<IDeviceModelAlerts>(), Viewers(db));
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Viewers(db));
 
         await using var transaction = await db.Database.BeginTransactionAsync();
         var removed = await removal.RemoveInTransactionAsync(ownerId, CancellationToken.None);
@@ -151,7 +151,7 @@ public sealed class DeletedDeviceAudienceTests
         authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
         return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(now),
-            notifier, NullLogger<LogicalDeviceService>.Instance, currentUser, authorization, Substitute.For<IDeviceModelAlerts>(),
+            notifier, NullLogger<LogicalDeviceService>.Instance, currentUser, authorization, Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(), new NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
             new RecordingDefinitionAnnouncer(), PluginViews.Over(db), Viewers(db));
     }

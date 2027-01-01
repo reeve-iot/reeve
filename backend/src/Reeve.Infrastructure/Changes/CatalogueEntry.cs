@@ -39,6 +39,11 @@ internal abstract record ColumnFilter(IReadOnlySet<string> Properties)
         public override bool Counts(string property) => Properties.Contains(property);
     }
 
+    public sealed record Insert() : ColumnFilter(new HashSet<string>())
+    {
+        public override bool Counts(string property) => false;
+    }
+
     public abstract bool Counts(string property);
 }
 
@@ -73,8 +78,13 @@ internal sealed class EntryOf<TEntity>
     public EntryOf<TEntity> Unnamed(ChangeKind kind, params Expression<Func<TEntity, object?>>[] runtime) =>
         Kind(kind, new IdSource.Unnamed(), Except(runtime));
 
+    public EntryOf<TEntity> WhenAdded(ChangeKind kind) => Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Insert());
+
     public EntryOf<TEntity> WhenRemoved(ChangeKind kind) =>
         Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Only(new HashSet<string>()));
+
+    public EntryOf<TEntity> WhenChanged(ChangeKind kind, params Expression<Func<TEntity, object?>>[] columns) =>
+        Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Only(columns.Select(NameOf).ToHashSet()));
 
     public EntryOf<TEntity> WhenLeft(ChangeKind kind, Expression<Func<TEntity, object?>> owner) =>
         Kind(kind, new IdSource.Left(NameOf(owner)), new ColumnFilter.Only(new HashSet<string> { NameOf(owner) }));

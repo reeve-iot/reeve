@@ -39,6 +39,8 @@ Added:
   deployment asks whether to [restore it](docs/operations/matter-bridge.md#deploying-the-bridge-again-with-its-pairings).
 - **Deleting a scene, a workflow or a geofence shows what stops working.** The dialog lists your automations and
   workflows that use it, also through a workflow they call, and for a scene the dashboards with a tile for it.
+- **An alert when part of Reeve cannot follow up on an operation.** It names the event, the part and the last error, and
+  clears once the event is handled ([alerts](docs/reference/alerts.md)).
 
 Changed:
 

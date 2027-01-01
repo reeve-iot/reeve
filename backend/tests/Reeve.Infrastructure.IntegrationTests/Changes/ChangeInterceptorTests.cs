@@ -566,7 +566,7 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
 
     private ChangeInterceptor Interceptor() => new(() => changes, NullLogger<ChangeInterceptor>.Instance);
 
-    private sealed class LostAnswer : DbCommandInterceptor
+    internal sealed class LostAnswer : DbCommandInterceptor
     {
         public override ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default) =>

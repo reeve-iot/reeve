@@ -4,6 +4,7 @@ using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -20,6 +21,7 @@ internal sealed partial class ChangeCatalogue
 
     private static CatalogueEntry[] ProductEntries() =>
     [
+        For<BusinessEventRow>().WhenAdded(ChangeKind.BusinessEvent),
         For<Home>()
             .Group(ConfigGroup.Home, e => e.Name, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters, e => e.TimeZoneId, e => e.Locale,
                 e => e.Currency)
@@ -81,7 +83,8 @@ internal sealed partial class ChangeCatalogue
                 e => e.EvaluationDebounceMs, e => e.Type, e => e.ResultType, e => e.ConfigJson)
             .Own(
                 ChangeKind.Helper, e => e.ValueJson, e => e.ValueVersion, e => e.UpdatedAtUtc, e => e.LastEvaluationStatus,
-                e => e.LastEvaluationDetail, e => e.LastEvaluationStatusChangedAtUtc),
+                e => e.LastEvaluationDetail, e => e.LastEvaluationStatusChangedAtUtc)
+            .WhenChanged(ChangeKind.LiveHelper, e => e.Type, e => e.ResultType, e => e.ConfigJson),
         For<HelperExpressionDependency>()
             .Group(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey)
             .Owner(ChangeKind.Helper, e => e.HelperId),

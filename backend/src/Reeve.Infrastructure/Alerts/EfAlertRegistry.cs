@@ -82,17 +82,58 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
 
     public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
         CancellationToken cancellationToken = default) =>
-        LockedAsync(fingerprint, async () =>
+        LockedAsync(fingerprint, async () => await ClearRowsAsync([fingerprint], now, unlessSeenAfter, cancellationToken) > 0,
+            cancellationToken);
+
+    internal async Task<IReadOnlyList<AlertChange>> ClearWithinAsync(IReadOnlyCollection<string> fingerprints, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
         {
-            var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Fingerprint == fingerprint, cancellationToken);
-            if (row is null) return false;
+            throw new InvalidOperationException("Alerts are cleared within a transaction of the caller only while it is open.");
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        changes.Clear();
+        var wanted = fingerprints.ToArray();
+        var known = await db.AlertRows.Where(x => wanted.Contains(x.Fingerprint)).Select(x => x.Fingerprint)
+            .ToListAsync(cancellationToken);
+        if (known.Count == 0)
+        {
+            return [];
+        }
+
+        var ordered = known.Order(StringComparer.Ordinal).ToArray();
+        await HeldAsync(ordered, () => ClearRowsAsync(ordered, now, null, cancellationToken), cancellationToken);
+        return changes.ToArray();
+    }
+
+    internal async Task AnnounceAsync(IReadOnlyList<AlertChange> changed)
+    {
+        foreach (var change in changed)
+        {
+            try { await changeNotifier.NotifyAsync(change, CancellationToken.None); }
+            catch (Exception) { }
+        }
+    }
+
+    private async Task<int> ClearRowsAsync(string[] fingerprints, DateTimeOffset now, DateTimeOffset? unlessSeenAfter,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.AlertRows.Where(x => fingerprints.Contains(x.Fingerprint)).ToListAsync(cancellationToken);
+        var cleared = 0;
+        foreach (var row in rows)
+        {
             var before = row.ToRecord();
-            if (AlertTransition.WasSeenAfter(before, unlessSeenAfter)) return false;
+            if (AlertTransition.WasSeenAfter(before, unlessSeenAfter)) continue;
             var after = AlertTransition.Clear(before, now, unlessSeenAfter);
             Stage(row, after);
             if (AlertRules.VisiblyChanged(before, after)) changes.Add(new AlertChange(after.Id, after.Kind));
-            return true;
-        }, cancellationToken);
+            cleared++;
+        }
+
+        return cleared;
+    }
 
     public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         LockedAsync(fingerprint, async () =>
@@ -241,17 +282,22 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
     {
         changes.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(fingerprint), cancellationToken: cancellationToken);
+        var result = await HeldAsync([fingerprint], work, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        await AnnounceAsync(changes.ToArray());
+        return result;
+    }
+
+    private async Task<T> HeldAsync<T>(string[] fingerprints, Func<Task<T>> work, CancellationToken cancellationToken)
+    {
+        foreach (var fingerprint in fingerprints)
+        {
+            await db.Database.AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(fingerprint), cancellationToken: cancellationToken);
+        }
+
         db.ChangeTracker.Clear();
         var result = await work();
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        foreach (var change in changes.ToArray())
-        {
-            try { await changeNotifier.NotifyAsync(change, CancellationToken.None); }
-            catch (Exception) { }
-        }
-
         return result;
     }
 }

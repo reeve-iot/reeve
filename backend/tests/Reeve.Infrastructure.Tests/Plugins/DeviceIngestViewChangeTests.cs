@@ -350,7 +350,7 @@ public sealed class DeviceIngestViewChangeTests : IDisposable
     {
         var (device, _) = await TrackCachedAsync();
 
-        await LogicalDeviceRemoval.RemoveAsync(_db, device, default);
+        await LogicalDeviceRemoval.RemoveAsync(_db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), device, default);
         await SaveAsync();
 
         _liveStates.Resets.Should().ContainSingle().Which.Should().Equal(device.Id);

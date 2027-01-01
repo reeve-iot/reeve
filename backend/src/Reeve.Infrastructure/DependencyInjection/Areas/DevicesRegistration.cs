@@ -6,8 +6,10 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Singletons;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.CommandLog;
@@ -98,6 +100,8 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IDeviceReferenceSource, Reeve.Infrastructure.Utility.UtilityMeterReferenceSource>();
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         services.AddScoped<IDeviceModelAlerts, DeviceModelAlerts>();
+        services.AddBusinessEvent<DeviceRemoved>("devices.removed");
+        services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptionsValidator>();
         services.AddOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>()
             .Bind(configuration.GetSection("DeviceModel")).ValidateOnStart();

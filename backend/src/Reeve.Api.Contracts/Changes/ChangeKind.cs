@@ -12,6 +12,7 @@ public enum ChangeKind
     MatterExposure,
     Scene,
     Helper,
+    LiveHelper,
     Dashboard,
     Automation,
     Workflow,
@@ -41,4 +42,5 @@ public enum ChangeKind
     Onboarding,
     MergeSuggestion,
     DiscoveredCandidate,
+    BusinessEvent,
 }

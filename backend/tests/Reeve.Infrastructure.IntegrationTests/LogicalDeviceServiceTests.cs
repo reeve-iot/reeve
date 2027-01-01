@@ -53,7 +53,7 @@ public sealed class LogicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
+            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
     }
 
     private async Task SweepHoldsAsync(string dbName)
@@ -817,6 +817,7 @@ public sealed class LogicalDeviceServiceTests
         services.AddSingleton<IAuthorizationService>(_authorizationService);
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>());
         Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
         services.AddSingleton<IActiveSourceSwitches, RecordingSourceSwitches>();
@@ -849,22 +850,6 @@ public sealed class LogicalDeviceServiceTests
         (await freshContext.LogicalDevices.AnyAsync(d => d.Id == id)).Should().BeFalse();
         (await freshContext.DeviceSources.AnyAsync(s => s.Id == sourceId)).Should().BeFalse();
         (await freshContext.DeviceCurrentStates.AnyAsync(s => s.DeviceSourceId == sourceId)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task RemoveAsync_syncs_the_device_alert_after_the_removal_so_it_clears()
-    {
-        var dbName = nameof(RemoveAsync_syncs_the_device_alert_after_the_removal_so_it_clears);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var alerts = NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>();
-        var service = CreateService(dbContext, deviceAlerts: alerts);
-        var id = Guid.NewGuid();
-        dbContext.LogicalDevices.Add(new LogicalDevice(id, "Light", "Bulb", null, CreateSource("ext-1"), _now));
-        await dbContext.SaveChangesAsync();
-
-        await service.RemoveAsync(id);
-
-        await alerts.Received(1).SyncDevicesAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.Single() == id), Arg.Any<CancellationToken>());
     }
 
     [Fact]

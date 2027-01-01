@@ -14,6 +14,8 @@ public interface IDeviceModelFindingStore
 
     Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken);
 
+    Task<IAsyncDisposable> HoldDeviceAsync(Guid deviceId, CancellationToken cancellationToken);
+
     Task<DeviceAlertSummary?> ReadDeviceAlertSummaryAsync(Guid deviceId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<Guid>> ReadAlertReconciliationDeviceIdsAsync(CancellationToken cancellationToken);

@@ -47,6 +47,9 @@ public abstract class RevalidatorScenario
 
         public string? DeviceName { get; set; }
 
+        public Task<IAsyncDisposable> HoldDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
+            Task.FromResult<IAsyncDisposable>(new MemoryStream());
+
         public Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<HoldChange>>([]);
 

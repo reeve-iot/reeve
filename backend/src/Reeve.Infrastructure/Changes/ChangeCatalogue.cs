@@ -62,7 +62,7 @@ internal sealed partial class ChangeCatalogue
             changes.Add(rule.Group, entry.Entity);
         }
 
-        foreach (var rule in entry.Kinds.Where(rule => rule.Columns is ColumnFilter.AllExcept))
+        foreach (var rule in entry.Kinds.Where(rule => rule.Columns is ColumnFilter.AllExcept or ColumnFilter.Insert))
         {
             Name(changes, rule, current(ColumnOf(entity, rule)), removed: false);
         }
@@ -100,20 +100,31 @@ internal sealed partial class ChangeCatalogue
 
     public void Deleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
     {
-        if (entries.TryGetValue(entity.ClrType, out var entry))
-        {
-            foreach (var rule in entry.Groups)
-            {
-                changes.Add(rule.Group, entry.Entity);
-            }
+        RowDeleted(entity, original, changes);
+        DependentsDeleted(entity, original, changes);
+    }
 
-            foreach (var rule in entry.Kinds)
-            {
-                Name(changes, rule, original(ColumnOf(entity, rule)), removed: rule.Id is IdSource.OwnKey or IdSource.Unnamed);
-            }
+    private void RowDeleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
+    {
+        if (!entries.TryGetValue(entity.ClrType, out var entry))
+        {
+            return;
         }
 
-        var reach = reaches.GetValue(entity, Reached);
+        foreach (var rule in entry.Groups)
+        {
+            changes.Add(rule.Group, entry.Entity);
+        }
+
+        foreach (var rule in entry.Kinds.Where(rule => rule.Columns is not ColumnFilter.Insert))
+        {
+            Name(changes, rule, original(ColumnOf(entity, rule)), removed: rule.Id is IdSource.OwnKey or IdSource.Unnamed);
+        }
+    }
+
+    private void DependentsDeleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
+    {
+        var reach = reaches.GetValue(entity, ReachOf);
         foreach (var (group, dependent) in reach.Groups)
         {
             changes.Add(group, dependent);
@@ -168,7 +179,7 @@ internal sealed partial class ChangeCatalogue
     private static IReadOnlyList<Guid?> Original(EntityEntry tracked, string? property) =>
         property is null ? Unknown : Ids(tracked.Property(property).Metadata, tracked.Property(property).OriginalValue);
 
-    private Reach Reached(IEntityType deleted)
+    private Reach ReachOf(IEntityType deleted)
     {
         var groups = new HashSet<(ConfigGroup, Type)>();
         var byDeletedId = new HashSet<ChangeKind>();

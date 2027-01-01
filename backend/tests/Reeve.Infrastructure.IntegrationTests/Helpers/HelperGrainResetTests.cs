@@ -1,10 +1,13 @@
 using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
@@ -12,12 +15,13 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Tests.Cluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
 
 [Collection("InfrastructureIntegration")]
-public sealed class HelperGrainResetInterceptorTests : IAsyncLifetime
+public sealed class HelperGrainResetTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
 
@@ -32,13 +36,18 @@ public sealed class HelperGrainResetInterceptorTests : IAsyncLifetime
         user = Guid.NewGuid();
         await seed.SeedUserAsync(user);
         var connectionString = seed.Database.GetConnectionString()!;
-        services = new ServiceCollection()
-            .AddDbContext<ReeveDbContext>(options => options
-                .UseNpgsql(connectionString)
-                .UseTimescaleDb()
-                .AddInterceptors(new HelperGrainResetInterceptor(
-                    () => values, NullLogger<HelperGrainResetInterceptor>.Instance)))
-            .BuildServiceProvider();
+        var registrations = new ServiceCollection();
+        registrations.AddLogging();
+        registrations.AddSingleton(TimeProvider.System);
+        registrations.AddSingleton<IClusterBus>(new FakeClusterBus());
+        registrations.AddSingleton<IChangeChannel, ChangeChannel>();
+        registrations.AddChangeWatch();
+        registrations.AddSingleton<IWriterChangeFollower>(_ => new HelperGrainResetFollower(() => values));
+        registrations.AddDbContext<ReeveDbContext>((provider, options) => options
+            .UseNpgsql(connectionString)
+            .UseTimescaleDb()
+            .AddInterceptors(provider.GetServices<IInterceptor>()));
+        services = registrations.BuildServiceProvider();
         values = new FakeLiveHelperValues(services.GetRequiredService<IServiceScopeFactory>());
     }
 
@@ -118,7 +127,7 @@ public sealed class HelperGrainResetInterceptorTests : IAsyncLifetime
         await using var database = Open();
 
         await LogicalDeviceRemoval.RemoveAsync(
-            database, await database.LogicalDevices.SingleAsync(row => row.Id == device.Id), CancellationToken.None);
+            database, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), await database.LogicalDevices.SingleAsync(row => row.Id == device.Id), CancellationToken.None);
         await database.SaveChangesAsync();
 
         values.Resets.Should().ContainSingle().Which.Should().Equal(id);

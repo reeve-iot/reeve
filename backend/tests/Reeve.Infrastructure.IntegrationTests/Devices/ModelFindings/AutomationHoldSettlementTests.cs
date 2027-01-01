@@ -237,7 +237,7 @@ public sealed class AutomationHoldSettlementTests
         await using var db = Open(stage);
         await using var transaction = await db.Database.BeginTransactionAsync();
         var device = await db.LogicalDevices.Include(row => row.Sources).SingleAsync(row => row.Id == stage.TriggerDevice);
-        await LogicalDeviceRemoval.RemoveRowsAsync(db, device, CancellationToken.None);
+        await LogicalDeviceRemoval.RemoveRowsAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), device, CancellationToken.None);
         await transaction.CommitAsync();
     }
 
