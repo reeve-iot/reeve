@@ -113,7 +113,7 @@ public sealed partial class SignalRClientChangeNotifier(
 
     private void Start(ChangeKind kind, Slot slot)
     {
-        var ids = slot.Pending!.Ids;
+        var ids = slot.Pending!.SortedIds();
         slot.Pending = null;
         slot.Sending = Task.Run(() => SendAsync(kind, ids));
     }
@@ -165,7 +165,8 @@ public sealed partial class SignalRClientChangeNotifier(
             {
                 if (!seen.TryGetValue(group, out var visible))
                 {
-                    seen.Add(group, visible = []);
+                    visible = [];
+                    seen.Add(group, visible);
                 }
 
                 visible.Add(id);
@@ -191,7 +192,7 @@ public sealed partial class SignalRClientChangeNotifier(
     {
         private HashSet<Guid>? ids = [];
 
-        public IReadOnlyList<Guid>? Ids => ids?.Order().ToList();
+        public IReadOnlyList<Guid>? SortedIds() => ids?.Order().ToList();
 
         public void Add(Change change)
         {

@@ -551,7 +551,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
             discovery.Services.GetRequiredService<TelemetryLastValues>().Forget(collapsed.RemovedSources.Select(removed => removed.SourceId));
             discovery.SwitchedDeviceIds.UnionWith(collapsed.OldDeviceIds);
-            await AfterCollapseAsync(discovery.RuntimeService, collapsed, cancellationToken).ConfigureAwait(false);
+            await AfterCollapseAsync(collapsed, cancellationToken).ConfigureAwait(false);
         }
         if (applied.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
         {
@@ -607,8 +607,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private sealed record GatedRegistration(PluginDeviceRuntimeResolution Registration, DeviceModelGateResult? Applied);
 
-    private async Task AfterCollapseAsync(IPluginDeviceRuntimeService runtimeService,
-        DeviceModelCollapseResult collapsed, CancellationToken cancellationToken)
+    private async Task AfterCollapseAsync(DeviceModelCollapseResult collapsed, CancellationToken cancellationToken)
     {
         if (logger.IsEnabled(LogLevel.Information))
         {

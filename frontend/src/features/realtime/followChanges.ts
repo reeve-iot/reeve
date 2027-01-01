@@ -59,7 +59,7 @@ export function followChanges(connection: HubConnection, queryClient: QueryClien
 
   const readMe = async () => {
     const me = await queryClient
-      .fetchQuery({ queryKey: queryKeys.auth.me, queryFn: ({ signal }) => apiClient.auth.me(signal), staleTime: 0 })
+      .query({ queryKey: queryKeys.auth.me, queryFn: ({ signal }) => apiClient.auth.me(signal), staleTime: 0 })
       .catch(() => null)
     if (me && !disposed) useAuthStore.getState().setAuthenticated(me)
   }
@@ -79,15 +79,17 @@ export function followChanges(connection: HubConnection, queryClient: QueryClien
     void invalidate((query) => marksOf(query.queryKey).some((mark) => touches(changes, mark)))
   }
 
+  const readForWaiting = () => {
+    spreading = null
+    const resolvers = waiting
+    waiting = []
+    void readEverything().then(() => resolvers.forEach((done) => done()))
+  }
+
   const readEverythingAgain = () =>
     new Promise<void>((resolve) => {
       waiting.push(resolve)
-      spreading ??= setTimeout(() => {
-        spreading = null
-        const resolvers = waiting
-        waiting = []
-        void readEverything().then(() => resolvers.forEach((done) => done()))
-      }, Math.random() * READ_AGAIN_SPREAD_MS)
+      spreading ??= setTimeout(readForWaiting, Math.random() * READ_AGAIN_SPREAD_MS)
     })
 
   connection.on('changed', (payload: unknown) => {
