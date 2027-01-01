@@ -84,6 +84,8 @@ public sealed record FavouritesWidgetSnapshot(
 
     public const string NoFavouritesMessage = "No favourites yet";
 
+    public const string UnreachableMessage = "Can't reach Reeve";
+
     public static FavouritesWidgetSnapshot SignedOut() =>
         new(
             [
@@ -111,13 +113,15 @@ public sealed record FavouritesWidgetSnapshot(
         bool isFromOfflineCache,
         DateTimeOffset nowUtc,
         TimeZoneInfo? localZone = null,
-        ViewMode viewMode = ViewMode.Basic)
+        ViewMode viewMode = ViewMode.Basic,
+        DateTimeOffset? heldAsOfUtc = null)
     {
         if (!isAuthenticated)
         {
             return SignedOut();
         }
 
+        var asOfUtc = heldAsOfUtc ?? nowUtc;
         var byId = new Dictionary<Guid, TypedDeviceSummaryResponse>();
         foreach (var device in (accessibleDevices ?? []).Where(d => DeviceVisibility.IsShown(d, viewMode)))
         {
@@ -135,7 +139,7 @@ public sealed record FavouritesWidgetSnapshot(
                 continue;
             }
 
-            var capturedAtUtc = device.CapturedAtUtc ?? nowUtc;
+            var capturedAtUtc = device.CapturedAtUtc ?? asOfUtc;
             cells.Add(BuildCell(device, capturedAtUtc, nowUtc, isFromOfflineCache));
 
             if (freshest is null || capturedAtUtc > freshest)
@@ -148,9 +152,12 @@ public sealed record FavouritesWidgetSnapshot(
             cells,
             IsSignedOut: false,
             IsStale: cells.Any(c => c.IsStale),
-            UpdatedLine: WidgetTime.AsOf(WidgetTime.ToLocal(freshest ?? nowUtc, localZone)),
-            EmptyMessage: cells.Count == 0 ? NoFavouritesMessage : null);
+            UpdatedLine: WidgetTime.AsOf(WidgetTime.ToLocal(freshest ?? asOfUtc, localZone)),
+            EmptyMessage: cells.Count == 0 ? EmptyMessageFor(favourites, isFromOfflineCache) : null);
     }
+
+    private static string EmptyMessageFor(IReadOnlyList<Guid>? favourites, bool isFromOfflineCache) =>
+        favourites is null || (isFromOfflineCache && favourites.Count > 0) ? UnreachableMessage : NoFavouritesMessage;
 
     private static FavouritesWidgetCell BuildCell(
         TypedDeviceSummaryResponse device,
@@ -224,12 +231,12 @@ public enum FavouritesCacheDecision
 public static class FavouritesWidgetCachePolicy
 {
     public static FavouritesCacheDecision Decide(
-        bool isAuthenticated,
+        bool maySee,
         bool hasCache,
         DateTimeOffset capturedAtUtc,
         DateTimeOffset nowUtc)
     {
-        if (!isAuthenticated)
+        if (!maySee)
         {
             return FavouritesCacheDecision.Evict;
         }

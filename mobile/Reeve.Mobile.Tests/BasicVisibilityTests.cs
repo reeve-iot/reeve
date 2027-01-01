@@ -248,7 +248,7 @@ public sealed class BasicVisibilityTests
             return counting(ct);
         };
         var viewMode = new ViewModeService(api);
-        var favourites = new FavouritesService(api, viewMode);
+        var favourites = new FavouritesService(api, TestLists.NoSavedFavourites(), viewMode);
         var sut = new HomeDashboardViewModel(
             api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), favourites, new FakeNavigator(),
             new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
@@ -278,7 +278,7 @@ public sealed class BasicVisibilityTests
         };
         var viewMode = new ViewModeService(api);
         var sut = new HomeDashboardViewModel(
-            api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), new FavouritesService(api, viewMode), new FakeNavigator(),
+            api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), new FavouritesService(api, TestLists.NoSavedFavourites(), viewMode), new FakeNavigator(),
             new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
             viewMode,
             new FakeApiConfigurationStore(), () => Now, null, null, null);

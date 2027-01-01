@@ -128,7 +128,7 @@ public sealed class AndroidWidgetUpdater : IWidgetUpdater, IDisposable
     {
         try
         {
-            FavouritesWidgetSnapshotSource.ForgetIfSignedOut();
+            ReeveFavouritesWidgetProvider.ForgetIfSignedOut();
         }
         catch (Exception ex)
         {

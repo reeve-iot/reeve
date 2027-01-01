@@ -19,6 +19,16 @@ public sealed class FileOfflineCacheStore : IOfflineCacheStore
         return SaveAsync(Path.Combine(cacheDirectory, "dashboard.json"), snapshot, cancellationToken);
     }
 
+    public Task<FavouritesCopy?> LoadFavouritesAsync(CancellationToken cancellationToken = default)
+    {
+        return LoadAsync<FavouritesCopy>(Path.Combine(cacheDirectory, "favourites.json"), cancellationToken);
+    }
+
+    public Task SaveFavouritesAsync(FavouritesCopy copy, CancellationToken cancellationToken = default)
+    {
+        return SaveAsync(Path.Combine(cacheDirectory, "favourites.json"), copy, cancellationToken);
+    }
+
     public Task<DeviceSnapshot?> LoadDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default)
     {
         return LoadAsync<DeviceSnapshot>(GetDevicePath(deviceId), cancellationToken);

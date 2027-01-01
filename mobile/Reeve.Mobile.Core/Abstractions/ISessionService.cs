@@ -14,6 +14,15 @@ public sealed class SessionChangedEventArgs : EventArgs
     public bool IsAuthoritativeTeardown { get; }
 }
 
+public enum SessionStanding
+{
+    SignedOut,
+
+    Unconfirmed,
+
+    SignedIn,
+}
+
 public interface ISessionService
 {
     event EventHandler? SessionChanged;
@@ -23,6 +32,8 @@ public interface ISessionService
     CurrentUserResponse? CurrentUser { get; }
 
     bool IsAuthenticated { get; }
+
+    SessionStanding Standing { get; }
 
     Task InitializeAsync(CancellationToken cancellationToken = default);
 

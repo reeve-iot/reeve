@@ -114,6 +114,7 @@ A change to the app keeps the behaviour described here.
 Authentication is a cookie session. The app keeps no bearer token and does no refresh or expiry tracking.
 
 - A cold start loads the persisted cookie and validates it with `GET /api/auth/me`. Only a 401 proves the cookie dead and purges it. Offline, a timeout, a captive portal or a 5xx fail closed to the login screen without clearing the cookie.
+- `ISessionService.Standing` tells an unreachable server from a sign-out. `Unconfirmed` means a cookie is stored and no answer has judged it. It allows a surface to show a saved copy marked as offline, and nothing else: no command and no request on the user's behalf. A saved copy names its server and user (`SessionIdentity`), and `MayShowCopyOf` decides whether the current session may show it.
 - Never save a malformed base URL.
 - Sign-out also removes the cookie copy in the WebView jar.
 
@@ -155,6 +156,7 @@ There are three scene slots (one tile per manifest-declared component), numbered
 
 - The periodic worker re-renders every 15 minutes, as a floor under push-driven updates. Coalesce pushes trailing-edge and take time from a monotonic clock.
 - Widgets are display-only. A cached value keeps its fill and is desaturated. "On" never renders as empty. Timestamps read "as of HH:mm", never "since".
+- `FavouritesWidgetSource` in Core decides what the favourites widget shows; the head only draws it. It never claims "signed out" or "no favourites" when the server has not answered.
 
 ### Device stream, background delivery and location
 
@@ -228,7 +230,7 @@ The phone only shows a pairing code. It reads the bridge status and explicitly o
 
 ### Favourites, view mode and preferences
 
-- A favourite is added or removed with `PUT` or `DELETE api/users/me/preferences/favorites/{deviceId}`, never by sending the list. The app holds no copy of the list to write from, and reads and writes go through one client-side gate. A 404 or 405 on these two routes means the server is too old, and the app refuses with no other way of writing.
+- A favourite is added or removed with `PUT` or `DELETE api/users/me/preferences/favorites/{deviceId}`, never by sending the list. The app holds no copy of the list to write from (`SavedFavourites` keeps one in the offline cache only for the widget to show), and reads and writes go through one client-side gate. A 404 or 405 on these two routes means the server is too old, and the app refuses with no other way of writing.
 - `AppliedAsRequested` is false when the server's accessibility filter dropped the change. Use that signal, never a 409 or 412.
 - Edit favourite membership on the device's own card, never from the Home screen.
 - Read the view mode from the server preferences, the only place it is stored, once per refresh. It is Basic until a read succeeds, and an offline or forbidden read keeps the last known mode.

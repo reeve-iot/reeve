@@ -33,7 +33,7 @@ public sealed class FavouritesChangeSignalTests
                 return Answer();
             },
         };
-        return (new FavouritesService(api), api);
+        return (new FavouritesService(api, TestLists.NoSavedFavourites()), api);
     }
 
     private static IFavouritesChangeSignal AsSignal(FavouritesService service) =>

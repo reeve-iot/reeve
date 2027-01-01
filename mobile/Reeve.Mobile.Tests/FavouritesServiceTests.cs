@@ -12,7 +12,7 @@ public sealed class FavouritesServiceTests
     {
         var server = new FakePreferencesServer(stored);
         var client = new ReeveApiClient(new HttpClient(server), new FakeSessionManager());
-        return (new FavouritesService(client), server);
+        return (new FavouritesService(client, TestLists.NoSavedFavourites()), server);
     }
 
     [Fact]
