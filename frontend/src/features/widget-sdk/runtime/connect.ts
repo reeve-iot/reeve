@@ -40,12 +40,13 @@ function connectionOver(port: MessagePort, { sdk, config }: WelcomeMessage): Con
     ask: (message) =>
       new Promise((resolve, reject) => {
         const n = ++last
-        asked.set(n, { resolve, reject })
+        const question = { resolve, reject }
+        asked.set(n, question)
         try {
           port.postMessage(message(n))
         } catch (error) {
           asked.delete(n)
-          reject(reasonOf(error))
+          question.reject(reasonOf(error))
         }
       }),
     watch: (message, listener) => {
@@ -68,15 +69,9 @@ function connectionOver(port: MessagePort, { sdk, config }: WelcomeMessage): Con
 
 export function connectToHost(scope: Window): Promise<Connection> {
   return new Promise((resolve) => {
-    const receive = (event: MessageEvent) => {
-      const welcome = event.data as WelcomeMessage | null
-      const [port] = event.ports
-      if (event.source !== scope.parent || welcome?.type !== 'reeve:welcome' || !port) return
-      scope.removeEventListener('message', receive)
-      resolve(connectionOver(port, welcome))
-    }
-    scope.addEventListener('message', receive)
-    scope.parent.postMessage({ type: 'reeve:hello' }, '*')
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = (event: MessageEvent) => resolve(connectionOver(port1, event.data as WelcomeMessage))
+    scope.parent.postMessage({ type: 'reeve:hello' }, scope.location.origin, [port2])
   })
 }
 

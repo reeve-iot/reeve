@@ -11,12 +11,10 @@ export function runtimeScope() {
   const body = document.createElement('body')
   const scope = {
     parent,
+    location: { origin: 'https://reeve.test' },
     document: { body },
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners.set(type, (listeners.get(type) ?? new Set()).add(listener))
-    },
-    removeEventListener: (type: string, listener: (event: unknown) => void) => {
-      listeners.get(type)?.delete(listener)
     },
     ResizeObserver: class {
       constructor(callback: Resize) {
@@ -31,7 +29,7 @@ export function runtimeScope() {
     observe,
     body,
     emit: (type: string, event: unknown) => {
-      for (const listener of [...(listeners.get(type) ?? [])]) listener(event)
+      listeners.get(type)?.forEach((listener) => listener(event))
     },
     resize: (height: number) => {
       for (const callback of resizes) callback([{ contentRect: { height } }])

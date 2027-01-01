@@ -345,10 +345,12 @@ Third-party widgets run as sandboxed iframes without same-origin. They use messa
 
 `/widget-sdk.js` is `features/widget-sdk/runtime` bundled alone into one classic script by `frontend/widget-runtime.ts`, both in a build and by the dev server. It ships neither React nor Zod.
 
-1. The script posts `reeve:hello` to its parent.
-2. One listener for the page finds the session by `event.source`. `event.origin` is `"null"` for every sandboxed frame and proves nothing.
-3. The session answers `reeve:welcome` with the manifest's version, the configuration and one end of a `MessageChannel`. The runtime takes it only from its parent.
+1. The script creates a `MessageChannel`, keeps one end and posts `reeve:hello` with the other to its parent. The target origin is `location.origin`, the origin of the runtime page's address, which is the application's: the runtime page is served from the same origin as the application, although the sandboxed document's own origin is opaque.
+2. One listener for the page finds the session by `event.source`. It takes a hello only when `event.origin` is `"null"`, so the sender is still sandboxed without `allow-same-origin`, and exactly one port came with it. Anything else is ignored.
+3. The first message the session posts on that port is `reeve:welcome` with the manifest's version and the configuration. The runtime is connected once it has it.
 4. Everything else goes through the port: `watch`, `stop`, `act`, `query`, `log` and `height`.
+
+Nothing is posted to `*`, and the configuration never goes through `window.postMessage`. The runtime has no window message listener.
 
 ### Session states
 

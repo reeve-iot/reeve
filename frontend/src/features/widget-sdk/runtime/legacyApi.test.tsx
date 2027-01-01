@@ -140,17 +140,17 @@ function start(options: Options = {}) {
   })
   sessions.push(session)
   const received: HostMessage[] = []
-  const welcome = () =>
-    session.hello({
-      postMessage: (data: unknown, _origin: string, [port]: MessagePort[]) => {
-        port.addEventListener('message', (event) => received.push(event.data as HostMessage))
-        queueMicrotask(() => frame.emit('message', { source: frame.parent, data, ports: [port] }))
-      },
-    } as unknown as Window)
-  frame.parent.postMessage.mockImplementation(() => {
-    if (!held) welcome()
-  })
+  const welcome = () => {
+    const [, , [port]] = frame.parent.postMessage.mock.calls[0] as [unknown, string, MessagePort[]]
+    const post = port.postMessage.bind(port)
+    vi.spyOn(port, 'postMessage').mockImplementation((data: HostMessage) => {
+      received.push(data)
+      post(data)
+    })
+    session.hello(port)
+  }
   installRuntime(frame.scope)
+  if (!held) welcome()
   const scope = frame.scope as unknown as {
     ReeveWidgetSDK: ReturnType<typeof legacyApi>
     reeve: { connect: () => Promise<FrameSdk> }
@@ -175,20 +175,22 @@ const report = (changes: Record<string, unknown>) =>
 const queue = () => useCriticalConfirmationStore.getState().queue
 
 describe('the runtime', () => {
-  it('says hello to its parent at once', () => {
+  it('says hello to its parent at once, to the origin of its own address, with a port', () => {
     const { parent } = start({ held: true })
 
-    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'reeve:hello' }, '*')
+    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'reeve:hello' }, 'https://reeve.test', [
+      expect.anything(),
+    ])
   })
 
-  it('takes a welcome only from its parent', async () => {
+  it('takes the configuration only from its port, never from a window message', async () => {
     const frame = start({ held: true })
     const onConfig = vi.fn()
     frame.sdk.onConfig(onConfig)
     const channel = new MessageChannel()
 
     frame.emit('message', {
-      source: {},
+      source: frame.parent,
       data: { type: 'reeve:welcome', sdk: 1, config: { title: 'forged' } },
       ports: [channel.port1],
     })
@@ -589,8 +591,8 @@ describe('the two versions', () => {
     frame.sdk.log('info', 'old')
     const refusal = 'This widget declares "sdk": 2 in the manifest: use window.reeve.connect()'
 
-    await expect(frame.sdk.callAction(lamp, 'light.isOn')).rejects.toBe(refusal)
-    await expect(frame.sdk.queryHistory(lamp, 'sensor.power')).rejects.toBe(refusal)
+    await expect(frame.sdk.callAction(lamp, 'light.isOn')).rejects.toThrow(refusal)
+    await expect(frame.sdk.queryHistory(lamp, 'sensor.power')).rejects.toThrow(refusal)
     await frame.reeve.connect()
 
     expect(onConfig).not.toHaveBeenCalled()

@@ -4,7 +4,7 @@ import { renderWithTheme } from '../../../test/render'
 import { WidgetFrame, type FrameManifest } from './WidgetFrame'
 import { useAuthStore } from '../../auth/authStore'
 import { buildUser } from '../../../test/fixtures'
-import { fakeHost, guid, openedPort } from '../../../test/widgetFrame'
+import { fakeHost, guid, sayHello as postHello } from '../../../test/widgetFrame'
 
 const lamp = guid(1)
 const otherLamp = guid(2)
@@ -21,12 +21,11 @@ function iframe() {
 }
 
 function sayHello(element = iframe()) {
-  const source = element.contentWindow!
-  const postMessage = vi.spyOn(source, 'postMessage').mockImplementation(() => {})
+  let channel!: ReturnType<typeof postHello>
   act(() => {
-    window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+    channel = postHello(element.contentWindow)
   })
-  return postMessage as unknown as ReturnType<typeof vi.fn>
+  return channel
 }
 
 function mount(props: Partial<Parameters<typeof WidgetFrame>[0]> = {}) {
@@ -63,19 +62,21 @@ describe('WidgetFrame', () => {
     expect(screen.queryByTitle('Lamp widget')).not.toBeInTheDocument()
   })
 
-  it('merges the bindings into the configuration it hands over', () => {
+  it('merges the bindings into the configuration it hands over, over the port alone', async () => {
     mount()
+    const toWindow = vi.spyOn(iframe().contentWindow!, 'postMessage')
 
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
 
-    expect(frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', lamp } })
+    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', lamp } })
+    expect(toWindow).not.toHaveBeenCalled()
     frame.port.close()
   })
 
   it('starts the widget again when a binding changes, and ends the old port', async () => {
     const { rerender, watches, host } = mount()
     const before = iframe()
-    const old = openedPort(sayHello())
+    const { frame: old } = sayHello()
     old.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await old.settled()
 
@@ -84,8 +85,8 @@ describe('WidgetFrame', () => {
 
     expect(watches[0].stopped).toBe(true)
     expect(iframe()).not.toBe(before)
-    const again = openedPort(sayHello())
-    expect(again.welcome.config).toEqual({ title: 'Kitchen', lamp: otherLamp })
+    const { frame: again } = sayHello()
+    expect((await again.welcome).config).toEqual({ title: 'Kitchen', lamp: otherLamp })
     again.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     expect(await again.answerTo(1)).toMatchObject([{ type: 'error' }])
     expect(host.watchValue).toHaveBeenCalledTimes(1)
@@ -95,7 +96,7 @@ describe('WidgetFrame', () => {
   it('keeps the running widget when it renders again with the same configuration', async () => {
     const { rerender } = mount()
     const before = iframe()
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
 
     rerender({ config: { title: 'Kitchen' }, dataBindings: { lamp } })
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: otherLamp } })
@@ -108,22 +109,21 @@ describe('WidgetFrame', () => {
   it('stops the watches and ends the port on unmount, and answers no later hello', async () => {
     const { unmount, watches } = mount()
     const source = iframe().contentWindow!
-    const postMessage = sayHello()
-    const frame = openedPort(postMessage)
+    const { frame } = sayHello()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
     unmount()
     await frame.closed
-    window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+    const later = postHello(source)
 
     expect(watches[0].stopped).toBe(true)
-    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(later.posted).not.toHaveBeenCalled()
   })
 
   it('tells the session about the loads of the frame', async () => {
     const { watches } = mount()
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
@@ -137,13 +137,13 @@ describe('WidgetFrame', () => {
 
   it('fits the frame to the asked height only where that is wanted', async () => {
     const { rerender } = mount()
-    const fixed = openedPort(sayHello())
+    const { frame: fixed } = sayHello()
     fixed.send({ type: 'height', height: 123 })
     await fixed.settled()
     expect(iframe().style.height).toBe('100%')
 
     rerender({ fitHeight: true })
-    const fitted = openedPort(sayHello())
+    const { frame: fitted } = sayHello()
     fitted.send({ type: 'height', height: 123 })
     await fitted.settled()
 
@@ -155,7 +155,7 @@ describe('WidgetFrame', () => {
     const first = vi.fn()
     const second = vi.fn()
     const { rerender, watches } = mount({ onMissing: first })
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
@@ -171,7 +171,7 @@ describe('WidgetFrame', () => {
     useAuthStore.setState({ status: 'authenticated', user: { ...buildUser([]), id: 'first' } })
     const { watches } = mount()
     const before = iframe()
-    const old = openedPort(sayHello())
+    const { frame: old } = sayHello()
     old.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await old.settled()
 
@@ -180,7 +180,7 @@ describe('WidgetFrame', () => {
 
     expect(watches[0].stopped).toBe(true)
     expect(iframe()).not.toBe(before)
-    const again = openedPort(sayHello())
+    const { frame: again } = sayHello()
     again.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await again.settled()
     expect(watches).toHaveLength(2)

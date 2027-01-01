@@ -29,22 +29,34 @@ export function fakeHost() {
     watchValue: vi.fn((id: string, key: string, listener: (snapshot: Snapshot<unknown>) => void) =>
       open(id, key, listener),
     ),
-    query: vi.fn<FrameHost['query']>(async () => ({ telemetry: [] })),
-    act: vi.fn<FrameHost['act']>(async () => ({ status: 'Accepted' })),
+    query: vi.fn<FrameHost['query']>().mockResolvedValue({ telemetry: [] }),
+    act: vi.fn<FrameHost['act']>().mockResolvedValue({ status: 'Accepted' }),
   }
   return { host, watches }
 }
 
-export function frameTarget() {
-  const postMessage = vi.fn()
-  return { target: { postMessage } as unknown as Window, postMessage }
+export function frameChannel() {
+  const { port1, port2: hostPort } = new MessageChannel()
+  const posted = vi.spyOn(hostPort, 'postMessage')
+  return { hostPort, posted, frame: openedPort(port1) }
 }
 
-export function openedPort(postMessage: ReturnType<typeof vi.fn>, call = postMessage.mock.calls.length - 1) {
-  const [welcome, origin, transfer] = postMessage.mock.calls[call] as [WelcomeMessage, string, MessagePort[]]
-  const [port] = transfer
+export function sayHello(source: Window | null, { origin = 'null', data = { type: 'reeve:hello' } as unknown } = {}) {
+  const channel = frameChannel()
+  window.dispatchEvent(new MessageEvent('message', { source, origin, data, ports: [channel.hostPort] }))
+  return channel
+}
+
+export function openedPort(port: MessagePort) {
   const received: HostMessage[] = []
-  port.onmessage = (event: MessageEvent) => received.push(event.data as HostMessage)
+  let welcomed: (welcome: WelcomeMessage) => void = () => {}
+  let first = true
+  const welcome = new Promise<WelcomeMessage>((resolve) => (welcomed = resolve))
+  port.onmessage = (event: MessageEvent) => {
+    if (first) welcomed(event.data as WelcomeMessage)
+    else received.push(event.data as HostMessage)
+    first = false
+  }
   const closed = new Promise<void>((resolve) => port.addEventListener('close', () => resolve()))
   const answerTo = async (n: number) => {
     await vi.waitFor(() => {
@@ -61,7 +73,6 @@ export function openedPort(postMessage: ReturnType<typeof vi.fn>, call = postMes
   }
   return {
     welcome,
-    origin,
     port,
     received,
     closed,

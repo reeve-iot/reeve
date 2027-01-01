@@ -55,7 +55,7 @@ public sealed class DeviceDetails(
         IReadOnlyCollection<Guid> deviceIds, UserAccessContext context, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var state = devices.Current;
-        var viewable = new List<VisibleDevice>(deviceIds.Count);
+        var viewable = new List<VisibleDevice>();
         foreach (var deviceId in deviceIds.Distinct().Order())
         {
             if (state.TryGetRecord(deviceId, out var record)

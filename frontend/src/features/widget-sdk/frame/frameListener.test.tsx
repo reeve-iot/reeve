@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { listenForFrame } from './frameListener'
+import { sayHello } from '../../../test/widgetFrame'
 
 const stops: (() => void)[] = []
 
@@ -18,7 +19,7 @@ function frame() {
 }
 
 function say(source: Window | null, data: unknown = { type: 'reeve:hello' }) {
-  window.dispatchEvent(new MessageEvent('message', { source, data, origin: 'null' }))
+  return sayHello(source, { data }).hostPort
 }
 
 describe('frameListener', () => {
@@ -26,9 +27,9 @@ describe('frameListener', () => {
     const first = frame()
     const second = frame()
 
-    say(second.window)
+    const port = say(second.window)
 
-    expect(second.hello).toHaveBeenCalledWith(second.window)
+    expect(second.hello).toHaveBeenCalledExactlyOnceWith(port)
     expect(first.hello).not.toHaveBeenCalled()
   })
 
@@ -52,6 +53,27 @@ describe('frameListener', () => {
     say(known.window, { type: 'reeve:hello', deviceId: 'x' })
     say(known.window, { type: 'watch', n: 1 })
     say(known.window, null)
+
+    expect(known.hello).not.toHaveBeenCalled()
+  })
+
+  it('ignores a hello of a document that kept its origin', () => {
+    const known = frame()
+
+    sayHello(known.window, { origin: window.location.origin })
+    sayHello(known.window, { origin: 'https://elsewhere.test' })
+    sayHello(known.window, { origin: '' })
+
+    expect(known.hello).not.toHaveBeenCalled()
+  })
+
+  it.each([0, 2])('ignores a hello that came with %i ports', (count) => {
+    const known = frame()
+    const ports = Array.from({ length: count }, () => new MessageChannel().port2)
+
+    window.dispatchEvent(
+      new MessageEvent('message', { source: known.window, origin: 'null', data: { type: 'reeve:hello' }, ports }),
+    )
 
     expect(known.hello).not.toHaveBeenCalled()
   })

@@ -16,7 +16,7 @@ export interface FrameSessionOptions {
 }
 
 export interface FrameSession {
-  hello: (target: Window) => void
+  hello: (port: MessagePort) => void
   loaded: () => void
   close: () => void
 }
@@ -31,7 +31,7 @@ interface Connection {
 
 type Phase = { state: 'waiting' } | { state: 'open'; connection: Connection; loaded: boolean } | { state: 'closed' }
 
-type Event = { type: 'hello'; target: Window } | { type: 'load' } | { type: 'close' }
+type Event = { type: 'hello'; port: MessagePort } | { type: 'load' } | { type: 'close' }
 
 type Verdict =
   | { verdict: 'serve'; message: FrameMessage }
@@ -79,12 +79,11 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
     for (const watch of watches) watch.stop()
   }
 
-  const connect = (target: Window): Phase => {
-    const channel = new MessageChannel()
-    const connection: Connection = { port: channel.port1, watches: new Map(), warned: false }
-    channel.port1.onmessage = (event: MessageEvent) => receive(connection, event.data)
+  const connect = (port: MessagePort): Phase => {
+    const connection: Connection = { port, watches: new Map(), warned: false }
     const welcome: WelcomeMessage = { type: 'reeve:welcome', sdk, config: options.config }
-    target.postMessage(welcome, '*', [channel.port2])
+    port.postMessage(welcome)
+    port.onmessage = (event: MessageEvent) => receive(connection, event.data)
     return { state: 'open', connection, loaded: false }
   }
 
@@ -93,7 +92,7 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
       case 'waiting':
         switch (event.type) {
           case 'hello':
-            return connect(event.target)
+            return connect(event.port)
           case 'load':
             return current
           case 'close':
@@ -104,7 +103,7 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
         switch (event.type) {
           case 'hello':
             disconnect(current.connection)
-            return connect(event.target)
+            return connect(event.port)
           case 'load':
             if (!current.loaded) return { ...current, loaded: true }
             disconnect(current.connection)
@@ -241,7 +240,7 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
   }
 
   return {
-    hello: (target) => dispatch({ type: 'hello', target }),
+    hello: (port) => dispatch({ type: 'hello', port }),
     loaded: () => dispatch({ type: 'load' }),
     close: () => dispatch({ type: 'close' }),
   }

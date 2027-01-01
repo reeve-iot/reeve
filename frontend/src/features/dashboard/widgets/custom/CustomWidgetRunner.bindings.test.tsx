@@ -7,7 +7,7 @@ import { useAuthStore } from '../../../auth/authStore'
 import { queryKeys } from '../../../../lib/queryKeys'
 import { testIds } from '../../../../test/fixtures'
 import { server } from '../../../../test/server'
-import { openedPort } from '../../../../test/widgetFrame'
+import { sayHello as postHello } from '../../../../test/widgetFrame'
 import { observerCount, signInWith } from '../../../../test/widgetWatch'
 import { RemovedTargetReportContext, type RemovedTarget } from '../../../widget-sdk/react/removedTargetReport'
 import type { CustomWidget } from '../../types'
@@ -111,12 +111,11 @@ async function frameOf() {
 }
 
 function sayHello(iframe: HTMLIFrameElement) {
-  const source = iframe.contentWindow!
-  const postMessage = vi.spyOn(source, 'postMessage').mockImplementation(() => {})
+  let channel!: ReturnType<typeof postHello>
   act(() => {
-    window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+    channel = postHello(iframe.contentWindow)
   })
-  return openedPort(postMessage as unknown as ReturnType<typeof vi.fn>)
+  return channel.frame
 }
 
 const watch = (n: number, id: string = lamp) => ({ type: 'watch', n, ref: { kind: 'device', id }, key: 'light.isOn' })
@@ -133,7 +132,7 @@ describe('CustomWidgetRunner on the widget frame', () => {
     const frame = sayHello(await frameOf())
     frame.send(watch(1))
 
-    expect(frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', mainDevice: lamp } })
+    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', mainDevice: lamp } })
     expect(await frame.answerTo(1)).toEqual([{ type: 'value', n: 1, value: true }])
   })
 
@@ -180,7 +179,7 @@ describe('CustomWidgetRunner on the widget frame', () => {
 
     const after = await frameOf()
     expect(after).not.toBe(before)
-    expect(sayHello(after).welcome.config).toEqual({ title: 'Kitchen', mainDevice: outlet })
+    expect((await sayHello(after).welcome).config).toEqual({ title: 'Kitchen', mainDevice: outlet })
   })
 
   it('keeps the running widget and its live updates when it renders again with the same configuration', async () => {

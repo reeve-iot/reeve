@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { beginNewSessionGeneration } from '../../../lib/queryClient'
 import { createFrameSession, type FrameSession, type FrameSessionOptions } from './frameSession'
-import { fakeHost, frameTarget, guid, openedPort } from '../../../test/widgetFrame'
+import { fakeHost, frameChannel, guid } from '../../../test/widgetFrame'
 
 const bound = guid(1)
 const unbound = guid(2)
@@ -36,14 +36,18 @@ function start(overrides: Partial<FrameSessionOptions> = {}) {
     ...overrides,
   })
   sessions.push(session)
-  const frame = frameTarget()
-  return { ...fake, ...frame, session, onMissing, onHeight }
+  return { ...fake, session, onMissing, onHeight }
+}
+
+function hello(session: FrameSession) {
+  const channel = frameChannel()
+  session.hello(channel.hostPort)
+  return channel
 }
 
 function connect(overrides: Partial<FrameSessionOptions> = {}) {
   const started = start(overrides)
-  started.session.hello(started.target)
-  return { ...started, frame: openedPort(started.postMessage) }
+  return { ...started, ...hello(started.session) }
 }
 
 const watch = (n: number, id = bound, key?: string) => ({
@@ -66,24 +70,27 @@ const query = (n: number, id = bound) => ({
 const ready = (value: unknown) => ({ status: 'ready' as const, value, stale: false })
 
 describe('handshake', () => {
-  it('answers hello with the version, the configuration and one port', () => {
-    const { frame } = connect({ sdk: 2 })
+  it('answers hello with the version and the configuration, first on the port of the frame', async () => {
+    const { session } = start({ sdk: 2, capabilities: ['action-execute'] })
+    const { frame, hostPort } = frameChannel()
+    frame.send(act(1))
 
-    expect(frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 2, config: { lamp: bound } })
-    expect(frame.origin).toBe('*')
+    session.hello(hostPort)
+
+    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 2, config: { lamp: bound } })
+    expect(await frame.answerTo(1)).toMatchObject([{ type: 'result' }])
   })
 
   it('ends the earlier port and its watches when the frame says hello again', async () => {
-    const { session, target, postMessage, frame, watches, host } = connect()
+    const { session, frame, watches, host } = connect()
     frame.send(watch(1, bound, 'light.isOn'))
     await frame.settled()
 
-    session.hello(target)
+    const { frame: again } = hello(session)
     await frame.closed
 
     expect(watches[0].stopped).toBe(true)
-    const again = openedPort(postMessage)
-    expect(again.welcome.config).toEqual({ lamp: bound })
+    expect((await again.welcome).config).toEqual({ lamp: bound })
     again.send(act(1))
     await again.answerTo(1)
     expect(host.act).toHaveBeenCalledTimes(1)
@@ -99,7 +106,7 @@ describe('handshake', () => {
   })
 
   it('stops everything when the frame loads again without saying hello, and serves a later hello', async () => {
-    const { session, target, postMessage, frame, watches } = connect()
+    const { session, frame, watches } = connect()
     frame.send(watch(1, bound, 'light.isOn'))
     await frame.settled()
     session.loaded()
@@ -108,26 +115,23 @@ describe('handshake', () => {
     await frame.closed
 
     expect(watches[0].stopped).toBe(true)
-    session.hello(target)
-    expect(postMessage).toHaveBeenCalledTimes(2)
-    const again = openedPort(postMessage)
+    const { frame: again } = hello(session)
     again.send(act(1))
     expect(await again.answerTo(1)).toMatchObject([{ type: 'result' }])
   })
 
   it('waits for hello when the load comes first', () => {
-    const { session, target, postMessage } = start()
+    const { session } = start()
 
     session.loaded()
-    expect(postMessage).not.toHaveBeenCalled()
-    session.hello(target)
+    const { posted } = hello(session)
 
-    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(posted).toHaveBeenCalledTimes(1)
   })
 
   it('ignores hello, load and messages once closed, and drops a late answer', async () => {
     let finish: (result: unknown) => void = () => {}
-    const { session, target, postMessage, frame, watches, host } = connect()
+    const { session, frame, watches, host } = connect()
     host.act.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
     frame.send(watch(1, bound, 'light.isOn'))
     frame.send(act(2))
@@ -137,38 +141,38 @@ describe('handshake', () => {
     await frame.closed
     finish({ status: 'Accepted' })
     frame.send(act(3))
-    session.hello(target)
+    const later = hello(session)
     session.loaded()
     watches[0].push(ready({}))
 
     expect(watches[0].stopped).toBe(true)
     expect(host.act).toHaveBeenCalledTimes(1)
-    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(later.posted).not.toHaveBeenCalled()
     expect(frame.received.filter((message) => message.n < 1_000_000)).toEqual([])
   })
 
   it('does nothing more for a frame of a login that ended', async () => {
-    const { session, target, postMessage, frame, watches, host } = connect()
+    const { session, frame, watches, host } = connect()
     frame.send(watch(1, bound, 'light.isOn'))
     await frame.settled()
 
     beginNewSessionGeneration()
     frame.send(act(2))
     await frame.closed
-    session.hello(target)
+    const later = hello(session)
 
     expect(host.act).not.toHaveBeenCalled()
     expect(watches[0].stopped).toBe(true)
-    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(later.posted).not.toHaveBeenCalled()
   })
 
   it('gives no configuration to a frame that says hello after the login ended', () => {
-    const { session, target, postMessage } = start()
+    const { session } = start()
 
     beginNewSessionGeneration()
-    session.hello(target)
+    const { posted } = hello(session)
 
-    expect(postMessage).not.toHaveBeenCalled()
+    expect(posted).not.toHaveBeenCalled()
   })
 
   it('does not forward a value that arrives after the login ended', async () => {

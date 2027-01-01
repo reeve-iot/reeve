@@ -399,6 +399,35 @@ describe('a listener that changes the watches from its own callback', () => {
   })
 })
 
+describe('listeners of one watch that change while it is told', () => {
+  it('lets one stop itself and another, and gives a new one the snapshot once', async () => {
+    const host = widgetHostFor(queryClient)
+    const ref = { kind: 'device', id: first } as const
+    const own: string[] = []
+    const dropped: string[] = []
+    const late: string[] = []
+    const kept: string[] = []
+    let stopOwn: Stop = () => {}
+    let stopDropped: Stop = () => {}
+    stopOwn = host.watch(ref, (snapshot) => {
+      own.push(snapshot.status)
+      if (snapshot.status !== 'ready') return
+      stopOwn()
+      stopDropped()
+      stops.push(host.watch(ref, (later) => late.push(later.status)))
+    })
+    stopDropped = host.watch(ref, (snapshot) => dropped.push(snapshot.status))
+    stops.push(host.watch(ref, (snapshot) => kept.push(snapshot.status)))
+
+    await vi.waitFor(() => expect(kept).toContain('ready'))
+
+    expect(own).toEqual(['loading', 'ready'])
+    expect(dropped).toEqual(['loading'])
+    expect(late).toEqual(['ready'])
+    expect(kept).toEqual(['loading', 'ready'])
+  })
+})
+
 describe('a push while the device is being read', () => {
   function holdReads() {
     const waiting: (() => void)[] = []

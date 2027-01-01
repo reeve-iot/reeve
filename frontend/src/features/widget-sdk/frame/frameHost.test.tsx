@@ -15,7 +15,7 @@ import { widgetHostFor } from '../host/widgetHost'
 import { frameHostOf } from './frameHost'
 import { createFrameSession, type FrameSession } from './frameSession'
 import type { FrameSdkVersion } from './messages'
-import { frameTarget, guid, openedPort } from '../../../test/widgetFrame'
+import { frameChannel, guid } from '../../../test/widgetFrame'
 
 const lamp = guid(1)
 const token = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyMSJ9.fake-signature'
@@ -84,9 +84,9 @@ function connect(sdk: FrameSdkVersion = 1) {
     onMissing: () => {},
     onHeight: () => {},
   })
-  const { target, postMessage } = frameTarget()
-  session.hello(target)
-  return { frame: openedPort(postMessage), postMessage }
+  const { frame, hostPort } = frameChannel()
+  session.hello(hostPort)
+  return frame
 }
 
 const open = {
@@ -99,7 +99,7 @@ const queue = () => useCriticalConfirmationStore.getState().queue
 
 describe('a frame on the widget host', () => {
   it('sends a critical command only once the resident confirms it in the page', async () => {
-    const { frame } = connect()
+    const frame = connect()
 
     frame.send(open)
     await vi.waitFor(() => expect(queue()).toHaveLength(1))
@@ -116,7 +116,7 @@ describe('a frame on the widget host', () => {
   })
 
   it('sends nothing for a declined command and says so', async () => {
-    const { frame } = connect()
+    const frame = connect()
 
     frame.send(open)
     await vi.waitFor(() => expect(queue()).toHaveLength(1))
@@ -132,7 +132,7 @@ describe('a frame on the widget host', () => {
     [1, { key: 'switch.isOn' }, { type: 'value', n: 1, value: false }],
     [2, {}, { type: 'snapshot', n: 1 }],
   ] as const)('shows a device to version %i and never the token of the resident', async (sdk, keyed, shown) => {
-    const { frame, postMessage } = connect(sdk)
+    const frame = connect(sdk)
 
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, ...keyed })
     await vi.waitFor(() =>
@@ -140,14 +140,14 @@ describe('a frame on the widget host', () => {
     )
 
     expect(frame.received[0]).toMatchObject(shown)
-    const said = JSON.stringify([postMessage.mock.calls[0][0], frame.received])
+    const said = JSON.stringify([await frame.welcome, frame.received])
     expect(said).not.toContain(token)
     expect(said).not.toContain('fake-signature')
     expect(said).not.toContain('source')
   })
 
   it('leaves no watcher open after it is closed', async () => {
-    const { frame } = connect()
+    const frame = connect()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'switch.isOn' })
     await frame.answerTo(1)
     expect(observerCount(queryKeys.typedDevice(lamp))).toBe(1)
@@ -158,7 +158,7 @@ describe('a frame on the widget host', () => {
   })
 
   it('leaves no watcher open and sends nothing after sign-out', async () => {
-    const { frame } = connect()
+    const frame = connect()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'switch.isOn' })
     await frame.answerTo(1)
 

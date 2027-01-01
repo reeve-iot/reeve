@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { render } from '../../../test/render'
-import { openedPort } from '../../../test/widgetFrame'
+import { sayHello } from '../../../test/widgetFrame'
 import { WidgetPreviewSandbox } from './WidgetPreviewSandbox'
 
 afterEach(() => {
@@ -191,12 +191,11 @@ describe('WidgetPreviewSandbox', () => {
     preview()
 
     const iframe = (await screen.findByTitle('Preview: Energy Flow')) as HTMLIFrameElement
-    const source = iframe.contentWindow!
-    const postMessage = vi.spyOn(source, 'postMessage').mockImplementation(() => {})
+    let channel!: ReturnType<typeof sayHello>
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+      channel = sayHello(iframe.contentWindow)
     })
-    const frame = openedPort(postMessage as unknown as ReturnType<typeof vi.fn>)
+    const { frame } = channel
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: PLACEHOLDER }, key: 'sensor.power' })
     frame.send({
       type: 'act',
@@ -204,7 +203,7 @@ describe('WidgetPreviewSandbox', () => {
       action: { kind: 'deviceCommand', deviceId: PLACEHOLDER, form: 'byValue', values: {} },
     })
 
-    expect(frame.welcome.config).toEqual({ label: 'Whole-home power', meter: PLACEHOLDER })
+    expect((await frame.welcome).config).toEqual({ label: 'Whole-home power', meter: PLACEHOLDER })
     expect(await frame.answerTo(1)).toMatchObject([{ type: 'value', value: expect.any(Number) }])
     expect(await frame.answerTo(2)).toEqual([{ type: 'result', n: 2, result: { success: true } }])
     expect(command).not.toHaveBeenCalled()

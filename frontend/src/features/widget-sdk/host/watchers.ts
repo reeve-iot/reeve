@@ -50,7 +50,8 @@ function createWatcher<V>(open: (changed: () => void) => Reading<V>, retired: ()
     const next = reading.snapshot(isStale())
     if (sameSnapshot(snapshot, next)) return
     snapshot = next
-    for (const entry of [...listeners]) {
+    const present = Array.from(listeners)
+    for (const entry of present) {
       if (listeners.has(entry)) entry.listener(snapshot)
     }
   }
@@ -97,7 +98,8 @@ export function createWatchers(client: QueryClient): Watch {
   const connect = (): Stop => {
     const stopStale = useRealtimeConnectionStore.subscribe(() => live.forEach((watcher) => watcher.refresh()))
     const stopPermissions = useAuthStore.subscribe(() => {
-      for (const watcher of [...live]) {
+      const present = Array.from(live)
+      for (const watcher of present) {
         if (isSessionGenerationStale(watcher.generation)) {
           watcher.retire()
           continue
@@ -108,7 +110,8 @@ export function createWatchers(client: QueryClient): Watch {
     })
     const stopRemovals = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'removed') return
-      for (const watcher of [...live]) {
+      const present = Array.from(live)
+      for (const watcher of present) {
         const reading = watcher.reading()
         if (!reading?.observes(event.query)) continue
         if (isSessionGenerationStale(watcher.generation)) watcher.retire()
