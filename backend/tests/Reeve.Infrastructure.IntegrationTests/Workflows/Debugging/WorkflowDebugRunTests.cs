@@ -7,7 +7,7 @@ using Orleans.Runtime.Placement;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;

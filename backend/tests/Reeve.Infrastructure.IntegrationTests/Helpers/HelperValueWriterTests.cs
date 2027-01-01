@@ -9,6 +9,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.IntegrationTests.Automations;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 
@@ -158,8 +159,8 @@ public sealed class HelperValueWriterTests : IAsyncLifetime
         var stored = writer.FlushAsync(CancellationToken.None);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(databaseName, stored);
 
-        await holder.Database.ExecuteSqlAsync(
-            $"""UPDATE automation.helpers SET "DisplayName" = 'Held' WHERE "Id" = {higher}""");
+        await holder.ArrangeByHandAsync(() => holder.Database.ExecuteSqlAsync(
+            $"""UPDATE automation.helpers SET "DisplayName" = 'Held' WHERE "Id" = {higher}"""));
         await transaction.CommitAsync();
         await stored;
 

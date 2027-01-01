@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Persistence;
@@ -10,7 +10,7 @@ internal sealed class WorkflowContextInterceptors(IEnumerable<IInterceptor> inte
 {
     public void Configure(DbContextOptionsBuilder optionsBuilder)
     {
-        optionsBuilder.UseConfigUpsertRunner();
+        optionsBuilder.UseChangeUpsertRunner();
         var registered = interceptors.ToArray();
         if (registered.Length > 0)
         {

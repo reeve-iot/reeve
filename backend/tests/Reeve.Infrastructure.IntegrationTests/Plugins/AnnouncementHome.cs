@@ -13,7 +13,7 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Onboarding;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.IntegrationTests.Devices.Live;
@@ -106,7 +106,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         services.AddDbContext<ReeveDbContext>((provider, options) => options
             .UseNpgsql(connectionString).UseTimescaleDb()
             .WithIngestViewCaching(provider)
-            .AddConfigChangeInterceptor(provider.GetRequiredService<ConfigChangeInterceptor>()));
+            .AddChangeInterceptor(provider.GetRequiredService<ChangeInterceptor>()));
         services.AddSingleton<ISystemClock>(home.Clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
@@ -186,7 +186,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         other.Bus.Published.Clear();
         foreach (var (channel, payload) in published)
         {
-            if (channel == ClusterChannels.ConfigurationChanged)
+            if (channel == ClusterChannels.Changes)
             {
                 await ReloadDevicesAsync();
             }

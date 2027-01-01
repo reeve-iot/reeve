@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Alerts.Delivery;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;

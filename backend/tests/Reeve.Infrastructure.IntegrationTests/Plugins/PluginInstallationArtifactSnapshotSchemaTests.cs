@@ -1,7 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;

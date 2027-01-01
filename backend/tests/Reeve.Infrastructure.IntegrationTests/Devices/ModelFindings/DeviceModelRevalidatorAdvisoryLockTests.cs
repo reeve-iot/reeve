@@ -10,7 +10,7 @@ using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Devices.ModelFindings;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;

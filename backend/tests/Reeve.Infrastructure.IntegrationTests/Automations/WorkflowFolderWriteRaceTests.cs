@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Application.Automations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Model;
 using Editor = ReeveWorkflow.Editor;
@@ -147,8 +148,8 @@ public sealed class WorkflowFolderWriteRaceTests
         var kept = new AutomationFolder(Guid.NewGuid(), "Kept", null, null, s.UserId, _clock.UtcNow);
         s.Db.AutomationFolders.Add(kept);
         await s.Db.SaveChangesAsync();
-        await s.Db.WorkflowStore().Database.ExecuteSqlAsync(
-            $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {s.Doomed.Id.ToString("D")}) WHERE id = {s.Existing.Id}");
+        await s.Db.WorkflowStore().ArrangeByHandAsync(() => s.Db.WorkflowStore().Database.ExecuteSqlAsync(
+            $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {s.Doomed.Id.ToString("D")}) WHERE id = {s.Existing.Id}"));
         await using var writerDb = TestDbContextFactory.Create(s.DbName, ensureFresh: false);
         await using var held = await HoldExistingWorkflowRowAsync(s);
 

@@ -15,6 +15,7 @@ using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -28,7 +29,7 @@ using Reeve.PluginAbstractions.Views;
 using Reeve.Workloads.Testing;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -68,9 +69,9 @@ public sealed class PluginManagementServiceTests
         IEnumerable<Reeve.Application.Secrets.ISecretProvider>? secretProviders = null,
         IAuditWriter? audit = null,
         Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? enforcer = null,
-        IConfigChanges? changes = null)
+        IChangeChannel? changes = null)
     {
-        var dbContext = WatchedDbContext.Create(testName, changes ?? Substitute.For<IConfigChanges>(), freshDatabase);
+        var dbContext = WatchedDbContext.Create(testName, changes ?? Substitute.For<IChangeChannel>(), freshDatabase);
         var registry = new PluginRegistry(
             factories ?? new Dictionary<string, IPluginFactory>(),
             new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: instancelessPluginTypeIds);
@@ -1297,7 +1298,7 @@ public sealed class PluginManagementServiceTests
     public async Task SetEnabledAsync_true_on_an_enabled_row_announces_the_plugins_and_restarts_nothing()
     {
         var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
         var (service, dbContext) = CreateService(
             nameof(SetEnabledAsync_true_on_an_enabled_row_announces_the_plugins_and_restarts_nothing), factories, changes: changes);
         var instanceId = Guid.NewGuid();
@@ -1307,7 +1308,7 @@ public sealed class PluginManagementServiceTests
 
         await service.SetEnabledAsync(actorUserId, instanceId, true, CancellationToken.None);
 
-        await changes.Received(1).PublishAsync(ConfigGroup.Plugins, Arg.Any<CancellationToken>());
+        await changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Plugins)), Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }

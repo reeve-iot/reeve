@@ -9,6 +9,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Model;
 
@@ -118,8 +119,8 @@ public sealed class AutomationFolderServiceTests
         foreach (var workflow in new[] { inDoomed, inKept, atRoot, withOtherKey })
             await db.SeedWorkflowAsync(workflow);
         await db.SaveChangesAsync();
-        await db.WorkflowStore().Database.ExecuteSqlAsync(
-            $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {doomed.Id.ToString("D")}, 'note', 'by hand') WHERE id = {withOtherKey.Id}");
+        await db.WorkflowStore().ArrangeByHandAsync(() => db.WorkflowStore().Database.ExecuteSqlAsync(
+            $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {doomed.Id.ToString("D")}, 'note', 'by hand') WHERE id = {withOtherKey.Id}"));
         var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock);
 
         await service.DeleteFolderAsync(userId, doomed.Id);

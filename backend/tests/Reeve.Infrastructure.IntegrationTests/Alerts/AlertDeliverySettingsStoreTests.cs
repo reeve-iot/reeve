@@ -3,7 +3,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts.Delivery;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 

@@ -14,8 +14,8 @@ using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
@@ -134,7 +134,7 @@ public sealed partial class WatchedTablesTests
 
     private static ServiceProvider Watched(string connectionString) => Groups(connectionString, services => services
         .AddSingleton(Substitute.For<IClusterBus>())
-        .AddConfigurationWatch());
+        .AddChangeWatch());
 
     private static ServiceProvider Groups(string connectionString, Action<IServiceCollection>? add = null)
     {

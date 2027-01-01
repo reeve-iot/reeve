@@ -9,6 +9,8 @@ public interface IConfigSnapshot
     ConfigSnapshotStatus Status { get; }
 
     Task ReloadAsync(CancellationToken cancellationToken);
+
+    Task ReloadAsync(IReadOnlySet<Type>? changed, CancellationToken cancellationToken);
 }
 
 public sealed record ConfigSnapshotStatus(bool IsLoaded, int FailedLoads, DateTimeOffset? FailingSinceUtc, string? Error)

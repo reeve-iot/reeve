@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Automations;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Locks;
 using Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -187,8 +188,8 @@ public sealed class DeviceModelGateRenumberDraftTests
         {
             seed.AutomationFolders.Add(folder);
             await seed.SaveChangesAsync();
-            await seed.WorkflowStore().Database.ExecuteSqlAsync(
-                $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {folder.Id.ToString("D")}) WHERE id = {rig.Drafted}");
+            await seed.WorkflowStore().ArrangeByHandAsync(() => seed.WorkflowStore().Database.ExecuteSqlAsync(
+                $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {folder.Id.ToString("D")}) WHERE id = {rig.Drafted}"));
         }
 
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
@@ -402,8 +403,8 @@ public sealed class DeviceModelGateRenumberDraftTests
             var automation = await seed.Automations.SingleAsync(item => item.Id == rig.Automation);
             automation.Update(automation.Name, automation.Description, automation.WorkflowId, automation.InputParametersJson, Now, folder.Id);
             await seed.SaveChangesAsync();
-            await seed.WorkflowStore().Database.ExecuteSqlAsync(
-                $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {folder.Id.ToString("D")}) WHERE id = {rig.Drafted}");
+            await seed.WorkflowStore().ArrangeByHandAsync(() => seed.WorkflowStore().Database.ExecuteSqlAsync(
+                $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {folder.Id.ToString("D")}) WHERE id = {rig.Drafted}"));
         }
 
         await using var save = await HoldWorkflowRowAsync(rig, rig.Drafted);

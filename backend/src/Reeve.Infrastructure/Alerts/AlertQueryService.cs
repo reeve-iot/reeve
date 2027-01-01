@@ -1,11 +1,13 @@
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Contracts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.EntityFrameworkCore;
 using IAuthorizationService = Reeve.Application.Authorization.IAuthorizationService;
@@ -88,11 +90,11 @@ public sealed class AlertQueryService(
         ArgumentNullException.ThrowIfNull(viewer);
         var item = await GetAsync(viewer, alertId, cancellationToken);
         if (item is null) return false;
-        await db.Database.ExecuteSqlAsync($"""
+        await db.WritingAsync(ChangeSet.Of(new Change(ChangeKind.Alert, alertId)), () => db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.alert_user_dismissals (user_id, alert_id, attention_epoch)
             VALUES ({viewer.UserId}, {alertId}, {item.Alert.AttentionEpoch})
             ON CONFLICT (user_id, alert_id, attention_epoch) DO NOTHING
-            """, cancellationToken);
+            """, cancellationToken));
         return true;
     }
 

@@ -14,7 +14,7 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Tests.Shared;

@@ -8,6 +8,7 @@ using Reeve.Application.Notifications;
 using Reeve.Contracts.Automations;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -150,7 +151,7 @@ public sealed class UserNotificationDeliveryTests
         await using var replica = Replica(channel);
         var old = await replica.Store.AddAsync(user, "old", "message", "info", null);
         var recent = await replica.Store.AddAsync(user, "recent", "message", "info", null);
-        await db.Database.ExecuteSqlAsync($"UPDATE core.user_notifications SET created_at_utc = now() - interval '8 days' WHERE id = {old}");
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"UPDATE core.user_notifications SET created_at_utc = now() - interval '8 days' WHERE id = {old}"));
 
         await new EfAlertDeliveryOutbox(db).PurgeAsync();
 

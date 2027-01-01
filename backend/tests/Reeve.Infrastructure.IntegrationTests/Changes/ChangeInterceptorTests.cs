@@ -8,10 +8,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Npgsql;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -24,10 +25,10 @@ using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using Xunit;
 
-namespace Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+namespace Reeve.Infrastructure.IntegrationTests.Changes;
 
 [Collection("InfrastructureIntegration")]
-public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
+public sealed class ChangeInterceptorTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Moment = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -160,7 +161,7 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
         await store.SetKeyAsync(deviceId, pluginInstanceId, "isExposed", "true", Moment, CancellationToken.None);
         changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
 
-        await db.WritingConfigAsync(ConfigGroup.Devices, () => db.Database.SqlQueryRaw<string>(
+        await db.WritingAsync(RenameOfDevices, () => db.Database.SqlQueryRaw<string>(
             "UPDATE core.logical_devices SET \"FriendlyName\" = 'Returned lamp' RETURNING \"FriendlyName\" AS \"Value\"").ToListAsync());
         changes.Taken().Should().Equal((ConfigGroup.Devices, "Returned lamp"));
     }
@@ -289,7 +290,7 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     {
         await using var db = Open();
 
-        await db.WritingConfigAsync(ConfigGroup.Devices, () => db.Database.ExecuteSqlAsync(
+        await db.WritingAsync(RenameOfDevices, () => db.Database.ExecuteSqlAsync(
             $"""UPDATE core.logical_devices SET "FriendlyName" = 'Declared lamp' WHERE "Id" = {deviceId}"""));
         changes.Taken().Should().Equal((ConfigGroup.Devices, "Declared lamp"));
 
@@ -302,16 +303,16 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     {
         await using var db = Open();
 
-        await FluentActions.Awaiting(() => db.WritingConfigAsync(
+        await FluentActions.Awaiting(() => db.WritingAsync(
                 ConfigGroup.Devices, () => db.Database.ExecuteSqlRawAsync("SELECT 1 FROM nowhere")))
             .Should().ThrowAsync<PostgresException>();
         await db.Database.ExecuteSqlAsync($"SELECT 1");
         changes.Taken().Should().BeEmpty();
 
-        await FluentActions.Awaiting(() => db.WritingConfigAsync(
-                ConfigGroup.Devices, () => db.WritingConfigAsync(ConfigGroup.Matter, () => Task.CompletedTask)))
+        await FluentActions.Awaiting(() => db.WritingAsync(
+                ConfigGroup.Devices, () => db.WritingAsync(ConfigGroup.Matter, () => Task.CompletedTask)))
             .Should().ThrowAsync<InvalidOperationException>();
-        await db.WritingConfigAsync(ConfigGroup.Devices, () => Task.CompletedTask);
+        await db.WritingAsync(ConfigGroup.Devices, () => Task.CompletedTask);
     }
 
     [Fact]
@@ -416,6 +417,97 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
         (await StoredNameAsync()).Should().Be("Saved lamp");
     }
 
+    [Fact]
+    public async Task A_tracked_save_names_the_row_it_changed()
+    {
+        await using var db = Open();
+        changes.Announced();
+
+        await RenameAsync(db, "Desk lamp");
+
+        changes.Announced().Should().Equal(new Change(ChangeKind.Device, deviceId));
+    }
+
+    [Fact]
+    public async Task Changes_of_a_transaction_are_announced_together_after_the_commit()
+    {
+        await using var db = Open();
+        changes.Announced();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await RenameAsync(db, "Hall lamp");
+        await RenameAsync(db, "Porch lamp");
+        await db.Scenes.ExecuteUpdateAsync(row => row.SetProperty(scene => scene.Name, "Night"));
+        changes.Announced().Should().BeEmpty();
+
+        await transaction.CommitAsync();
+
+        changes.Announced().Should().BeEquivalentTo([new Change(ChangeKind.Device, deviceId), new Change(ChangeKind.Scene)]);
+    }
+
+    [Fact]
+    public async Task A_write_undone_to_a_savepoint_is_still_announced_with_the_commit()
+    {
+        await using var db = Open();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await transaction.CreateSavepointAsync("before");
+        await RenameAsync(db, "Never");
+        await transaction.RollbackToSavepointAsync("before");
+
+        await transaction.CommitAsync();
+
+        changes.Taken().Should().Equal((ConfigGroup.Devices, "Lamp"));
+    }
+
+    [Fact]
+    public async Task A_declaration_says_which_rows_a_statement_changed()
+    {
+        await using var db = Open();
+        changes.Announced();
+
+        await new SqlDeviceExposureMetadataStore(db)
+            .SetKeyAsync(deviceId, pluginInstanceId, "isExposed", "true", Moment, CancellationToken.None);
+
+        changes.Announced().Should().Equal(new Change(ChangeKind.MatterExposure, deviceId));
+    }
+
+    [Fact]
+    public async Task A_declaration_wins_over_what_a_bulk_statement_can_tell()
+    {
+        await using var db = Open();
+        changes.Announced();
+
+        await db.WritingAsync(RenameOfDevices, () => db.LogicalDevices.Where(device => device.Id == deviceId)
+            .ExecuteUpdateAsync(row => row.SetProperty(device => device.FriendlyName, "Named lamp")));
+
+        changes.Announced().Should().Equal(new Change(ChangeKind.Device, deviceId));
+    }
+
+    [Fact]
+    public async Task An_upsert_names_the_row_it_wrote()
+    {
+        await using var db = Open();
+        changes.Announced();
+
+        await SceneBridgeExposureStore.UpsertAsync(db, sceneId, true, CancellationToken.None);
+
+        changes.Announced().Should().Equal(new Change(ChangeKind.Scene, sceneId));
+    }
+
+    [Fact]
+    public async Task A_raw_write_of_a_column_that_only_announces_a_change_is_stopped_unless_declared()
+    {
+        await using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false);
+
+        await FluentActions.Awaiting(() => db.Database.ExecuteSqlRawAsync("UPDATE core.rooms SET \"SortOrder\" = 1"))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Room*declares nothing*");
+
+        await db.WritingAsync(
+            ChangeSet.Of(new Change(ChangeKind.Room)),
+            () => db.Database.ExecuteSqlRawAsync("UPDATE core.rooms SET \"SortOrder\" = 1"));
+    }
+
+    private ChangeSet RenameOfDevices => ChangeSet.Of(ConfigGroup.Devices).With(new Change(ChangeKind.Device, deviceId));
+
     private async Task AnnouncedAsync(params ConfigGroup[] groups)
     {
         var announced = new HashSet<ConfigGroup>();
@@ -445,12 +537,12 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     private ReeveDbContext Open(params IInterceptor[] more)
     {
         var options = new DbContextOptionsBuilder<ReeveDbContext>();
-        options.UseNpgsql(connectionString).UseTimescaleDb().AddConfigChangeInterceptor(Interceptor());
+        options.UseNpgsql(connectionString).UseTimescaleDb().AddChangeInterceptor(Interceptor());
         options.AddInterceptors(more);
         return new ReeveDbContext(options.Options);
     }
 
-    private ConfigChangeInterceptor Interceptor() => new(() => changes, NullLogger<ConfigChangeInterceptor>.Instance);
+    private ChangeInterceptor Interceptor() => new(() => changes, NullLogger<ChangeInterceptor>.Instance);
 
     private sealed class LostAnswer : DbCommandInterceptor
     {
@@ -461,13 +553,32 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
                 : ValueTask.FromResult(result);
     }
 
-    private sealed class RecordedChanges : IConfigChanges
+    private sealed class RecordedChanges : IChangeChannel
     {
         private readonly ConcurrentQueue<(ConfigGroup Group, string Name)> published = new();
+        private readonly ConcurrentQueue<Change> announced = new();
 
         public Func<Task<string>> Read { get; set; } = null!;
 
-        public async Task PublishAsync(ConfigGroup group, CancellationToken ct) => published.Enqueue((group, await Read()));
+        public async Task PublishAsync(ChangeSet changes, CancellationToken ct)
+        {
+            foreach (var change in changes.Changes)
+            {
+                announced.Enqueue(change);
+            }
+
+            foreach (var group in changes.Groups)
+            {
+                published.Enqueue((group, await Read()));
+            }
+        }
+
+        public IReadOnlyList<Change> Announced()
+        {
+            var taken = announced.ToArray();
+            announced.Clear();
+            return taken;
+        }
 
         public IReadOnlyList<(ConfigGroup Group, string Name)> Taken()
         {

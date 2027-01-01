@@ -7,8 +7,9 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Generations;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices.ModelChanges;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
@@ -29,7 +30,7 @@ public sealed class DeviceModelGateExposureTests
 
     private sealed class Rig
     {
-        public IConfigChanges Changes { get; } = Substitute.For<IConfigChanges>();
+        public IChangeChannel Changes { get; } = Substitute.For<IChangeChannel>();
         public IDeviceModelAlerts Alerts { get; } = Substitute.For<IDeviceModelAlerts>();
         public Guid DeviceId { get; init; }
         public DeviceSource Active { get; init; } = null!;
@@ -109,7 +110,7 @@ public sealed class DeviceModelGateExposureTests
         var result = await rig.Gate(db).ApplyAsync(rig.Active.Id, ModelChangeOrigin.Discovery, Gangs(1), CancellationToken.None);
 
         result.Kind.Should().Be(ModelChangePathKind.Structural);
-        await rig.Changes.Received(1).PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
+        await rig.Changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Matter)), Arg.Any<CancellationToken>());
         (await rig.MatterRowsAsync()).Should().NotBe(before, "only changed rows wake the bridge");
     }
 
@@ -168,7 +169,7 @@ public sealed class DeviceModelGateExposureTests
         result.EventId.Should().BeNull();
         (await db.DeviceModelEvents.AsNoTracking().CountAsync(item => item.DeviceId == rig.DeviceId)).Should().Be(0);
         await rig.Alerts.DidNotReceiveWithAnyArgs().DeviceExposureChangedAsync(default!, default);
-        await rig.Changes.Received(1).PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
+        await rig.Changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Matter)), Arg.Any<CancellationToken>());
         (await rig.MatterRowsAsync()).Should().NotBe(before, "only changed rows wake the bridge");
     }
 
@@ -185,7 +186,7 @@ public sealed class DeviceModelGateExposureTests
 
         result.Kind.Should().Be(ModelChangePathKind.Unchanged);
         (await rig.MatterRowsAsync()).Should().Be(before);
-        await rig.Changes.DidNotReceive().PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
+        await rig.Changes.DidNotReceive().PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Matter)), Arg.Any<CancellationToken>());
     }
 
     [Fact]

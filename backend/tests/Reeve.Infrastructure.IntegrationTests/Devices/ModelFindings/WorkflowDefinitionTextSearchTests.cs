@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Model;
@@ -123,10 +124,10 @@ public sealed class WorkflowDefinitionTextSearchTests
 
         await using (var transaction = await rig.Db.Database.BeginTransactionAsync())
         {
-            await rig.Db.Database.ExecuteSqlAsync($"""
+            await rig.Db.ArrangeByHandAsync(() => rig.Db.Database.ExecuteSqlAsync($"""
                 UPDATE automation.workflow_versions SET definition_json = {calling}::jsonb
                 WHERE id = (SELECT current_version_id FROM automation.workflows WHERE id = {caller.Id})
-                """);
+                """));
 
             (await WorkflowClosureLookup.LoadAsync(rig.Db, CancellationToken.None)).Of(caller.Id)
                 .Should().Equal([caller.Id, callee.Id], "the read is made on the caller's connection, inside its transaction");

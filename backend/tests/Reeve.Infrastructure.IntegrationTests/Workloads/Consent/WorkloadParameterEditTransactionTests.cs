@@ -20,7 +20,7 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Auditing;
 using Reeve.Infrastructure.Configuration.Managed;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Workloads.Consent;
@@ -352,13 +352,13 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         collection.AddMetrics();
         collection.AddSingleton<IConfiguration>(configuration);
         collection.AddSingleton<IDataProtectionProvider>(TestDbContextFactory.DataProtectionProvider);
-        collection.AddSingleton<IConfigChanges>(announced);
-        collection.AddConfigurationWatch();
+        collection.AddSingleton<IChangeChannel>(announced);
+        collection.AddChangeWatch();
         collection.AddScoped(provider => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .WithApplicationServices()
             .UseNpgsql(connectionString)
             .UseTimescaleDb()
-            .AddConfigChangeInterceptor(provider.GetRequiredService<ConfigChangeInterceptor>())
+            .AddChangeInterceptor(provider.GetRequiredService<ChangeInterceptor>())
             .AddInterceptors(faults)
             .Options));
 
@@ -627,7 +627,7 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         }
     }
 
-    private sealed class RecordedChanges : IConfigChanges
+    private sealed class RecordedChanges : IChangeChannel
     {
         private readonly ConcurrentQueue<ConfigGroup> published = new();
         private TaskCompletionSource deployments = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -642,12 +642,15 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
             deployments = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        public Task PublishAsync(ConfigGroup group, CancellationToken ct)
+        public Task PublishAsync(ChangeSet changes, CancellationToken ct)
         {
-            published.Enqueue(group);
-            if (group == ConfigGroup.Deployments)
+            foreach (var group in changes.Groups)
             {
-                deployments.TrySetResult();
+                published.Enqueue(group);
+                if (group == ConfigGroup.Deployments)
+                {
+                    deployments.TrySetResult();
+                }
             }
 
             return Task.CompletedTask;

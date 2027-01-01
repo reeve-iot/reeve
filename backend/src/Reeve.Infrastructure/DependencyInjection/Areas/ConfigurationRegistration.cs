@@ -1,8 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Infrastructure.Workloads.ManagedState;
@@ -15,7 +17,8 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterConfigurationSnapshots(IServiceCollection services)
     {
         services.AddConfigurationCore();
-        services.AddConfigurationWatch();
+        services.AddChangeWatch();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAsyncStartupValidator, ChangeCatalogueStartupValidator>());
         services.AddConfigurationGroups();
         services.AddManagedConfigurationReporting();
         services.AddWorkloadManagedState();

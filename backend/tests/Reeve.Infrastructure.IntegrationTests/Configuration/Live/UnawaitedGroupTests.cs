@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Alerts;
 using Reeve.Application.Generations;
 using Reeve.Application.Workloads;
@@ -18,7 +19,7 @@ using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Alerts.Reconciling;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -63,14 +64,14 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:PrimaryDatabase"] = connectionString })
                 .Build())
             .AddSingleton<ConfigurationDatabase>()
-            .AddSingleton<IConfigChanges>(groups)
+            .AddSingleton<IChangeChannel>(groups)
             .AddSingleton(new WorkloadsStoreOptions())
             .AddDbContext<ReeveDbContext>((provider, options) => options.UseNpgsql(connectionString).UseTimescaleDb()
                 .AddInterceptors([saved, commands, .. provider.GetServices<IInterceptor>()]))
             .AddDbContext<WorkloadsDbContext>(options => options.UseNpgsql(connectionString).AddInterceptors(commands))
             .AddDbContext<WorkflowDbContext>((provider, options) => options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema()
                 .AddInterceptors([saved, commands, .. provider.GetServices<IInterceptor>()]))
-            .AddConfigurationWatch()
+            .AddChangeWatch()
             .AddAlertsConfigGroup()
             .AddDeploymentsConfigGroup()
             .AddDeliveriesConfigGroup()
@@ -321,8 +322,8 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         (await ChangedAsync(() => db.SharedDashboards.ExecuteUpdateAsync(update => update
                 .SetProperty(row => row.DefinitionJson, """{"a":1}""").SetProperty(row => row.UpdatedAtUtc, later))))
             .Dashboards.Single().UpdatedAtUtc.Should().Be(later);
-        (await ChangedAsync(() => db.WritingConfigAsync(
-                [ConfigGroup.Automations, ConfigGroup.References],
+        (await ChangedAsync(() => db.WritingAsync(
+                ChangeSet.Of(ConfigGroup.Automations, ConfigGroup.References).With(new Change(ChangeKind.Automation, automation.Id)),
                 () => db.Database.ExecuteSqlAsync(
                     $"INSERT INTO automation.automation_holds (automation_id, reason, placed_at) VALUES ({automation.Id}, {AutomationDisabledReasons.DeviceRemoved}, {later})"))))
             .Automations.Single().StoppedForRemovedDevice.Should().BeTrue();
@@ -428,14 +429,14 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         public override ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            written.Enqueue(ConfigChangeInterceptor.WrittenBy(command, eventData));
+            written.Enqueue(ChangeInterceptor.WrittenBy(command, eventData).Groups.ToHashSet());
             return ValueTask.FromResult(result);
         }
 
         public override ValueTask<int> NonQueryExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
         {
-            written.Enqueue(ConfigChangeInterceptor.WrittenBy(command, eventData, result));
+            written.Enqueue(ChangeInterceptor.WrittenBy(command, eventData, result).Groups.ToHashSet());
             return ValueTask.FromResult(result);
         }
     }
@@ -447,7 +448,13 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            taken.AddRange(eventData.Context!.ChangeTracker.Entries().SelectMany(ConfigTables.GroupsOf));
+            var changes = new ChangeSet();
+            foreach (var entry in eventData.Context!.ChangeTracker.Entries())
+            {
+                ChangeCatalogue.Product.Collect(entry, changes);
+            }
+
+            taken.AddRange(changes.Groups);
             return ValueTask.FromResult(result);
         }
 
@@ -459,7 +466,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         }
     }
 
-    private sealed class RecordedGroups : IConfigChanges
+    private sealed class RecordedGroups : IChangeChannel
     {
         private readonly Channel<ConfigGroup> published = Channel.CreateUnbounded<ConfigGroup>();
         private TaskCompletionSource? held;
@@ -468,9 +475,13 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
 
         public void Release() => held?.TrySetResult();
 
-        public Task PublishAsync(ConfigGroup group, CancellationToken ct)
+        public Task PublishAsync(ChangeSet changes, CancellationToken ct)
         {
-            published.Writer.TryWrite(group);
+            foreach (var group in changes.Groups)
+            {
+                published.Writer.TryWrite(group);
+            }
+
             return held?.Task ?? Task.CompletedTask;
         }
 

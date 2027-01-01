@@ -23,8 +23,11 @@ internal sealed class ScriptedLoads
 
     public int Started;
 
-    public Task<int[]> LoadAsync(CancellationToken cancellationToken)
+    public List<IReadOnlySet<Type>?> Asked { get; } = [];
+
+    public Task<int[]> LoadAsync(IReadOnlySet<Type>? changed, CancellationToken cancellationToken)
     {
+        Asked.Add(changed);
         Interlocked.Increment(ref Started);
         var call = new TaskCompletionSource<int[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         calls.Writer.TryWrite(call);

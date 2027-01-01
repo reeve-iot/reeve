@@ -6,14 +6,14 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
 
-namespace Reeve.Infrastructure.Configuration.Watching;
+namespace Reeve.Infrastructure.Changes;
 
-internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> changes, ILogger<ConfigChangeInterceptor> logger)
+internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, ILogger<ChangeInterceptor> logger)
     : ISaveChangesInterceptor, IDbTransactionInterceptor, IDbCommandInterceptor
 {
-    private readonly ConditionalWeakTable<DbContext, IReadOnlySet<ConfigGroup>> saving = [];
-    private readonly ConditionalWeakTable<DbTransaction, HashSet<ConfigGroup>> uncommitted = [];
-    private readonly ConditionalWeakTable<DbDataReader, IReadOnlySet<ConfigGroup>> reading = [];
+    private readonly ConditionalWeakTable<DbContext, ChangeSet> saving = [];
+    private readonly ConditionalWeakTable<DbTransaction, ChangeSet> uncommitted = [];
+    private readonly ConditionalWeakTable<DbDataReader, ChangeSet> reading = [];
 
     public InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
@@ -85,10 +85,10 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
 
     public InterceptionResult DataReaderClosing(DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
     {
-        if (reading.Remove(eventData.DataReader, out var groups))
+        if (reading.Remove(eventData.DataReader, out var changes))
         {
             eventData.DataReader.Close();
-            PublishInBackground(groups);
+            PublishInBackground(changes);
         }
 
         return result;
@@ -97,10 +97,10 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
     public async ValueTask<InterceptionResult> DataReaderClosingAsync(
         DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
     {
-        if (reading.Remove(eventData.DataReader, out var groups))
+        if (reading.Remove(eventData.DataReader, out var changes))
         {
             await eventData.DataReader.CloseAsync().ConfigureAwait(false);
-            await PublishAsync(groups).ConfigureAwait(false);
+            await PublishAsync(changes).ConfigureAwait(false);
         }
 
         return result;
@@ -129,93 +129,90 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
         return Task.CompletedTask;
     }
 
+    internal static ChangeSet WrittenBy(DbCommand command, CommandEventData eventData, int? affected = null) =>
+        eventData.CommandSource switch
+        {
+            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete when affected == 0 => new ChangeSet(),
+            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete =>
+                (BulkWriteTagger.ChangesOf(command.CommandText) ?? new ChangeSet()).OverriddenBy(Declared(eventData)),
+            CommandSource.ExecuteSqlRaw or CommandSource.FromSqlQuery => new ChangeSet().OverriddenBy(Declared(eventData)),
+            _ => new ChangeSet(),
+        };
+
+    private static ChangeSet? Declared(CommandEventData eventData) =>
+        eventData.Context is { } context ? ChangeDeclarations.DeclaredOn(context) : null;
+
     private void Collect(DbContext? context)
     {
-        if (context is not null)
+        if (context is null)
         {
-            saving.AddOrUpdate(context, context.ChangeTracker.Entries().SelectMany(ConfigTables.GroupsOf).ToHashSet());
+            return;
         }
+
+        var changes = new ChangeSet();
+        foreach (var entry in context.ChangeTracker.Entries())
+        {
+            ChangeCatalogue.Product.Collect(entry, changes);
+        }
+
+        saving.AddOrUpdate(context, changes);
     }
 
-    private IReadOnlySet<ConfigGroup> Saved(DbContext? context) =>
-        context is not null && saving.Remove(context, out var groups)
-            ? AfterCommit(context.Database.CurrentTransaction?.GetDbTransaction(), groups)
-            : None;
+    private ChangeSet Saved(DbContext? context) =>
+        context is not null && saving.Remove(context, out var changes)
+            ? AfterCommit(context.Database.CurrentTransaction?.GetDbTransaction(), changes)
+            : new ChangeSet();
 
     private void CollectReader(DbCommand command, CommandExecutedEventData eventData, DbDataReader reader)
     {
-        var groups = AfterCommit(command.Transaction, WrittenBy(command, eventData));
-        if (groups.Count > 0)
+        var changes = AfterCommit(command.Transaction, WrittenBy(command, eventData));
+        if (!changes.IsEmpty)
         {
-            reading.AddOrUpdate(reader, groups);
+            reading.AddOrUpdate(reader, changes);
         }
     }
 
-    internal static IReadOnlySet<ConfigGroup> WrittenBy(DbCommand command, CommandEventData eventData, int? affected = null) =>
-        eventData.CommandSource switch
-        {
-            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete when affected == 0 => None,
-            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete => BulkWriteTagger.GroupsOf(command.CommandText) ?? None,
-            CommandSource.ExecuteSqlRaw or CommandSource.FromSqlQuery when eventData.Context is { } context =>
-                ConfigWriteDeclarations.DeclaredOn(context) ?? None,
-            _ => None,
-        };
-
-    private IReadOnlySet<ConfigGroup> AfterCommit(DbTransaction? transaction, IReadOnlySet<ConfigGroup> groups)
+    private ChangeSet AfterCommit(DbTransaction? transaction, ChangeSet changes)
     {
-        if (transaction is null || groups.Count == 0)
+        if (transaction is null || changes.IsEmpty)
         {
-            return groups;
+            return changes;
         }
 
-        uncommitted.GetOrCreateValue(transaction).UnionWith(groups);
-        return None;
+        uncommitted.GetValue(transaction, static _ => new ChangeSet()).UnionWith(changes);
+        return new ChangeSet();
     }
 
-    private IReadOnlySet<ConfigGroup> Take(DbTransaction transaction) =>
-        uncommitted.Remove(transaction, out var groups) ? groups : None;
+    private ChangeSet Take(DbTransaction transaction) =>
+        uncommitted.Remove(transaction, out var changes) ? changes : new ChangeSet();
 
-    private void PublishInBackground(IReadOnlySet<ConfigGroup> groups)
+    private void PublishInBackground(ChangeSet changes)
     {
-        if (groups.Count > 0)
+        if (!changes.IsEmpty)
         {
-            _ = UnflowedStart.Run(() => PublishAsync(groups));
+            _ = UnflowedStart.Run(() => PublishAsync(changes));
         }
     }
 
-    private Task PublishAsync(IReadOnlySet<ConfigGroup> groups)
+    private async Task PublishAsync(ChangeSet changes)
     {
-        if (groups.Count == 0)
+        if (changes.IsEmpty)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        foreach (var group in groups.Where(NoWriterWaitsFor))
-        {
-            _ = UnflowedStart.Run(() => AnnounceAsync(group));
-        }
-
-        return Task.WhenAll(groups.Where(group => !NoWriterWaitsFor(group)).Select(AnnounceAsync));
-    }
-
-    private static bool NoWriterWaitsFor(ConfigGroup group) =>
-        group is ConfigGroup.Alerts or ConfigGroup.Deployments or ConfigGroup.Deliveries or ConfigGroup.Upkeep
-            or ConfigGroup.References;
-
-    private async Task AnnounceAsync(ConfigGroup group)
-    {
         try
         {
-            await changes().PublishAsync(group, CancellationToken.None).ConfigureAwait(false);
+            await channel().PublishAsync(changes, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            LogPublishFailed(logger, exception, group);
+            LogPublishFailed(
+                logger, exception, string.Join(", ", changes.Groups),
+                string.Join(", ", changes.Changes.Select(change => change.Kind).Distinct()));
         }
     }
 
-    private static readonly IReadOnlySet<ConfigGroup> None = new HashSet<ConfigGroup>();
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The change of the configuration group {Group} was saved but not announced; a replica applies it with the next change of the group.")]
-    private static partial void LogPublishFailed(ILogger logger, Exception exception, ConfigGroup group);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A change of the configuration groups [{Groups}] and of [{Kinds}] was saved but not announced; a replica applies it with the next change of the same data.")]
+    private static partial void LogPublishFailed(ILogger logger, Exception exception, string groups, string kinds);
 }

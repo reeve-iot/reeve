@@ -24,7 +24,7 @@ public static class ClusterChannels
 
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
-    public const string ConfigurationChanged = "configuration_changed";
+    public const string Changes = "changes";
 
     public const string MessagesMissed = "messages_missed";
 
@@ -38,7 +38,7 @@ public static class ClusterChannels
         DeviceIngestViewChanged,
         PoolMembershipChanged,
         MatterBridgeButtonPress,
-        ConfigurationChanged,
+        Changes,
         MessagesMissed,
     };
 }

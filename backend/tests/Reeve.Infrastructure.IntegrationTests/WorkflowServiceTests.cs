@@ -14,7 +14,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;

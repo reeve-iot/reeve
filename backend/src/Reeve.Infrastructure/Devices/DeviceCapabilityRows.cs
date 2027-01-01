@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 
@@ -82,7 +84,7 @@ internal static class DeviceCapabilityRows
         var controllable = changed.Select(c => c.IsControllable).ToArray();
         var units = changed.Select(c => c.Unit).ToArray();
         var allowedValues = changed.Select(c => c.AllowedValues is null ? null : JsonSerializer.Serialize(c.AllowedValues)).ToArray();
-        return db.Database.ExecuteSqlAsync($"""
+        return db.WritingAsync(ChangeSet.Of(new Change(ChangeKind.Device, logicalDeviceId)), () => db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.device_capabilities AS held
                 ("Id", logical_device_id, "CapabilityKey", "DisplayName", "IsControllable", "Unit", "AllowedValuesJson")
             SELECT id, {logicalDeviceId}, key, display_name, controllable, unit, allowed_values::jsonb
@@ -95,7 +97,7 @@ internal static class DeviceCapabilityRows
                 "AllowedValuesJson" = EXCLUDED."AllowedValuesJson"
             WHERE (held."DisplayName", held."IsControllable", held."Unit", held."AllowedValuesJson")
                 IS DISTINCT FROM (EXCLUDED."DisplayName", EXCLUDED."IsControllable", EXCLUDED."Unit", EXCLUDED."AllowedValuesJson")
-            """, cancellationToken);
+            """, cancellationToken));
     }
 
     private static DeviceCapabilityDefinition Bounded(DeviceCapabilityDefinition definition) => definition with

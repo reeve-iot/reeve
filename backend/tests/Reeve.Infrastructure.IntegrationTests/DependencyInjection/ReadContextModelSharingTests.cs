@@ -8,7 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
@@ -66,7 +66,7 @@ public sealed class ReadContextModelSharingTests
         {
             context.GetService<IEnumerable<IUpsertCommandRunner>>()
                 .Last(runner => runner.Supports(context.Database.ProviderName!))
-                .Should().BeOfType<ConfigUpsertCommandRunner>($"{context.GetType().Name} is a product context");
+                .Should().BeOfType<ChangeUpsertCommandRunner>($"{context.GetType().Name} is a product context");
         }
     }
 

@@ -7,7 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.IntegrationTests.Devices.Live;
 using Reeve.Infrastructure.Persistence;
@@ -191,7 +191,7 @@ public sealed class PluginDeviceEventSinkOwnershipMaintenanceTests
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((sp, options) =>
         {
-            options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp).AddConfigChangeInterceptor(sp.GetRequiredService<ConfigChangeInterceptor>());
+            options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp).AddChangeInterceptor(sp.GetRequiredService<ChangeInterceptor>());
         });
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();

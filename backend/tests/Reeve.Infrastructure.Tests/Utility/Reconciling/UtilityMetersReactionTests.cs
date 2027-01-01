@@ -37,7 +37,7 @@ public sealed class UtilityMetersReactionTests : IAsyncLifetime
         cluster.Grains.GetGrain<IMaintenanceGrain>(0).Returns(maintenance);
         view = new ConfigSnapshot<List<UtilityMeterRow>, UtilityMeterState>(
             ConfigGroup.UtilityMeters,
-            _ => Task.FromResult(meters.ToList()),
+            (_, _) => Task.FromResult(meters.ToList()),
             (rows, _) => UtilityMeterState.Of(rows),
             TimeProvider.System,
             NullLogger<ConfigSnapshot<List<UtilityMeterRow>, UtilityMeterState>>.Instance);

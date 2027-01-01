@@ -1,8 +1,9 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Generations;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
@@ -33,7 +34,8 @@ internal static class RehomeCarry
         DateTimeOffset now, ILogger logger, CancellationToken cancellationToken)
     {
         if (plan.CopyExposure)
-            await db.WritingConfigAsync(ConfigGroup.Matter, () => db.Database.ExecuteSqlRawAsync(
+            await db.WritingAsync(
+                ChangeSet.Of(ConfigGroup.Matter).With(new Change(ChangeKind.MatterExposure, toId)), () => db.Database.ExecuteSqlRawAsync(
                 CopySql, [fromId, toId, owningPluginInstanceId, now.UtcDateTime, ExposedKey, NameKey], cancellationToken))
                 .ConfigureAwait(false);
 

@@ -25,7 +25,7 @@ using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Household.Reconciling;
@@ -198,7 +198,7 @@ public sealed class BabyMonitorListeningAcrossReplicasTests : IAsyncLifetime, IB
         services.AddSingleton<IReplicaIdentity>(new ReplicaIdentity("replica"));
         services.AddSingleton<DeviceAccessChangeSource>();
         services.Configure<BabyMonitorOptions>(options => options.Enabled = true);
-        services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddAccessConfigGroup().AddBabyMonitorConfigGroup();
+        services.AddConfigurationCore().AddChangeWatch().AddHomeConfigGroup().AddAccessConfigGroup().AddBabyMonitorConfigGroup();
         services.AddSingleton(provider =>
         {
             var cameras = Substitute.For<IBabyMonitorCameraReader>();

@@ -9,8 +9,9 @@ using Reeve.Application.Devices;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -80,7 +81,7 @@ public sealed class DeviceCollapseThroughSinkTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
         var provider = CreateProvider(db, clock, changes);
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -98,7 +99,7 @@ public sealed class DeviceCollapseThroughSinkTests
         db.ChangeTracker.Clear();
         var strip = await db.LogicalDevices.SingleAsync(device => device.Sources.Any(source => source.ExternalId == "strip"));
         (await db.DeviceCloudExposures.AsNoTracking().Select(row => row.LogicalDeviceId).ToListAsync()).Should().Equal(strip.Id);
-        await changes.Received().PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
+        await changes.Received().PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Matter)), Arg.Any<CancellationToken>());
     }
 
     private static InfrastructureDeviceEventSink CreateSink(ServiceProvider provider, Guid instanceId, TestClock clock) =>
@@ -111,7 +112,7 @@ public sealed class DeviceCollapseThroughSinkTests
             clock,
             Substitute.For<ILogger<InfrastructureDeviceEventSink>>());
 
-    private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IConfigChanges? changes = null)
+    private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IChangeChannel? changes = null)
     {
         var connectionString = dbContext.Database.GetConnectionString();
         var services = new ServiceCollection();
@@ -120,7 +121,7 @@ public sealed class DeviceCollapseThroughSinkTests
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
             new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices()
-                .Announcing(changes ?? Substitute.For<IConfigChanges>()).Options));
+                .Announcing(changes ?? Substitute.For<IChangeChannel>()).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();

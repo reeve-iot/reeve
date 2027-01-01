@@ -6,6 +6,7 @@ using NSubstitute;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Workloads.Abstractions;
@@ -173,8 +174,8 @@ public sealed class ApplicationConsentEnforcerTests
         await using (var db = TestDbContextFactory.Create(name, ensureFresh: false, ensureCreated: false))
         {
             var record = """{"workloads":{"matter-bridge":{"kind":"NoSuchKind"}}}""";
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE core.workload_applications SET consented_profile_json = {record}::jsonb WHERE \"Id\" = {unreadable.Id}");
+            await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+                $"UPDATE core.workload_applications SET consented_profile_json = {record}::jsonb WHERE \"Id\" = {unreadable.Id}"));
         }
 
         await EnforceAllAsync(name);

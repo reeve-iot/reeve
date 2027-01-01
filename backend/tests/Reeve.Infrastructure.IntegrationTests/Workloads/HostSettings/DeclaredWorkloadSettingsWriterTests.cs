@@ -8,6 +8,7 @@ using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
@@ -136,7 +137,7 @@ public sealed class DeclaredWorkloadSettingsWriterTests
         await using var db = await TestDbContextFactory.CreateAsync("declared_workloads_secret");
         var harness = Harness(db, Both);
         await harness.DeclaredWriter(Declaration(DockerSelected)).ApplyAsync(CancellationToken.None);
-        await db.Database.ExecuteSqlRawAsync("UPDATE integration.workload_settings SET updated_utc = '2026-01-01T00:00:00Z'");
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlRawAsync("UPDATE integration.workload_settings SET updated_utc = '2026-01-01T00:00:00Z'"));
         var stored = await harness.HostRowStateAsync("providers");
 
         await harness.DeclaredWriter(Declaration(DockerSelected)).ApplyAsync(CancellationToken.None);

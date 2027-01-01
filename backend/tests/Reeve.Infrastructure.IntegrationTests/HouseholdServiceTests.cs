@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Configuration;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,7 @@ using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.IntegrationTests.Automations;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Tests.Shared;
@@ -53,7 +54,7 @@ public sealed class HouseholdServiceTests
     [Fact]
     public async Task Home_settings_and_location_writes_announce_the_home_with_their_save()
     {
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
         using var dbContext = WatchedDbContext.Create(nameof(Home_settings_and_location_writes_announce_the_home_with_their_save), changes);
         dbContext.SeedHome(SeedIds.HomeId);
         changes.ClearReceivedCalls();
@@ -64,7 +65,7 @@ public sealed class HouseholdServiceTests
         await service.UpdateHomeSettingsAsync(Guid.NewGuid(), new UpdateHomeSettingsRequest("Europe/Warsaw", 52.2, 21.0, 150));
         await service.UpdateHomeLocationAsync(Guid.NewGuid(), new UpdateHomeLocationRequest(40.7, -74.0, 80));
 
-        await changes.Received(2).PublishAsync(ConfigGroup.Home, Arg.Any<CancellationToken>());
+        await changes.Received(2).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Home)), Arg.Any<CancellationToken>());
         HomeConfigs.Read(dbContext).Should().BeEquivalentTo(new Reeve.Application.Configuration.HomeConfig(
             "Primary Home", 40.7, -74.0, 80, "Europe/Warsaw", null, null));
     }

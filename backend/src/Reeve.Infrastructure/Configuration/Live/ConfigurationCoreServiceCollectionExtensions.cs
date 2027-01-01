@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Changes;
 
 namespace Reeve.Infrastructure.Configuration.Live;
 
@@ -10,7 +11,8 @@ public static class ConfigurationCoreServiceCollectionExtensions
     public static IServiceCollection AddConfigurationCore(this IServiceCollection services)
     {
         services.AddSingleton<ConfigurationDatabase>();
-        services.AddSingleton<IConfigChanges, ConfigChanges>();
+        services.AddSingleton<ChangeChannel>();
+        services.AddSingleton<IChangeChannel>(sp => sp.GetRequiredService<ChangeChannel>());
         services.AddHostedService<ConfigHost>();
         return services;
     }
@@ -35,7 +37,7 @@ public static class ConfigurationCoreServiceCollectionExtensions
             var database = sp.GetRequiredService<ConfigurationDatabase>();
             return new ConfigSnapshot<TRows, TState>(
                 group,
-                ct => database.ReadAsync(load, ct),
+                (_, ct) => database.ReadAsync(load, ct),
                 build(sp),
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<ConfigSnapshot<TRows, TState>>>());

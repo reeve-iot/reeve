@@ -75,7 +75,7 @@ internal sealed class HostSettingsHarness
         var protection = new WorkloadSecretProtection(Keys, Rules);
         Settings = new ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot>(
             ConfigGroup.Workloads,
-            ct => WorkloadsConfigGroup.LoadAsync(db, ct),
+            (_, ct) => WorkloadsConfigGroup.LoadAsync(db, ct),
             (stored, _) => WorkloadsConfigGroup.Build(stored, protection, this.managed),
             TimeProvider.System,
             NullLogger<ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot>>.Instance);

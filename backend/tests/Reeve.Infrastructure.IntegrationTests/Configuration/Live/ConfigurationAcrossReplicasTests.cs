@@ -12,7 +12,7 @@ using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Geofences;
 using Reeve.Infrastructure.Geofences.Reconciling;
@@ -168,7 +168,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         Spin.UntilAsync(() => second.Main.GetRequiredService<ObservedBus>().Reconciled == times, Generous, because);
 
     private Task AnnounceAsync(ConfigGroup group) =>
-        first.Main.GetRequiredService<IConfigChanges>().PublishAsync(group, CancellationToken.None);
+        first.Main.GetRequiredService<IChangeChannel>().PublishAsync(ChangeSet.Of(group), CancellationToken.None);
 
     private async Task RenameHomeAsync(string name)
     {
@@ -217,7 +217,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             return new ObservedBus(provider.GetRequiredService<ClusterBus>());
         });
         services.AddSingleton<IClusterBus>(provider => provider.GetRequiredService<ObservedBus>());
-        services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
+        services.AddConfigurationCore().AddChangeWatch().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
     }
 
     private sealed class Messages
@@ -232,7 +232,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
                 return;
             }
 
-            if (channel == ClusterChannels.ConfigurationChanged)
+            if (channel == ClusterChannels.Changes)
             {
                 Interlocked.Increment(ref LostChanges);
             }

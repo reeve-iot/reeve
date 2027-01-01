@@ -12,7 +12,7 @@ using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.BabyMonitor.Reconciling;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -154,10 +154,10 @@ public sealed class BabyMonitorConfigGroupTests : IAsyncLifetime
                 .Build())
             .Configure<BabyMonitorOptions>(options => options.Enabled = enabled)
             .AddSingleton<ConfigurationDatabase>()
-            .AddSingleton<IConfigChanges, ConfigChanges>()
+            .AddSingleton<IChangeChannel, ChangeChannel>()
             .AddDbContext<ReeveDbContext>((provider, options) => options.UseNpgsql(connectionString).UseTimescaleDb()
                 .AddInterceptors(provider.GetServices<IInterceptor>()))
-            .AddConfigurationWatch()
+            .AddChangeWatch()
             .AddBabyMonitorConfigGroup()
             .BuildServiceProvider();
 }

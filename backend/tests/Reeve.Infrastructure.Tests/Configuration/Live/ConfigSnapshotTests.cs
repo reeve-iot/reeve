@@ -39,6 +39,55 @@ public sealed class ConfigSnapshotTests
     }
 
     [Fact]
+    public async Task Reloads_that_wait_together_join_what_changed()
+    {
+        await LoadAsync(1);
+        var running = snapshot.ReloadAsync(new HashSet<Type> { typeof(int) }, CancellationToken.None);
+        var first = await loads.NextAsync();
+        var writer = snapshot.ReloadAsync(new HashSet<Type> { typeof(string) }, CancellationToken.None);
+        var other = snapshot.ReloadAsync(new HashSet<Type> { typeof(Guid) }, CancellationToken.None);
+
+        first.SetResult([2]);
+        await running.Guarded();
+        (await loads.NextAsync()).SetResult([3]);
+        await Task.WhenAll(writer, other).Guarded();
+
+        loads.Asked[^1].Should().BeEquivalentTo([typeof(string), typeof(Guid)]);
+    }
+
+    [Fact]
+    public async Task One_reload_of_everything_makes_the_joined_load_read_everything()
+    {
+        await LoadAsync(1);
+        var running = snapshot.ReloadAsync(CancellationToken.None);
+        var first = await loads.NextAsync();
+        var partial = snapshot.ReloadAsync(new HashSet<Type> { typeof(string) }, CancellationToken.None);
+        var everything = snapshot.ReloadAsync(CancellationToken.None);
+
+        first.SetResult([2]);
+        await running.Guarded();
+        (await loads.NextAsync()).SetResult([3]);
+        await Task.WhenAll(partial, everything).Guarded();
+
+        loads.Asked[^1].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_load_after_a_failed_one_reads_everything()
+    {
+        await LoadAsync(1);
+        var failing = snapshot.ReloadAsync(new HashSet<Type> { typeof(int) }, CancellationToken.None);
+        (await loads.NextAsync()).SetException(new InvalidOperationException("no database"));
+        await failing.Guarded().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        var next = snapshot.ReloadAsync(new HashSet<Type> { typeof(string) }, CancellationToken.None);
+        (await loads.NextAsync()).SetResult([2]);
+        await next.Guarded();
+
+        loads.Asked[^1].Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_caller_that_gives_up_leaves_the_load_to_the_others()
     {
         using var impatient = new CancellationTokenSource();
@@ -75,7 +124,7 @@ public sealed class ConfigSnapshotTests
     {
         var rows = new List<(Guid Id, string Name)> { (Guid.Empty, "kitchen") };
         var tuples = new ConfigSnapshot<List<(Guid Id, string Name)>, string>(
-            ConfigGroup.Devices, _ => Task.FromResult(rows), (loaded, _) => loaded[0].Name, time,
+            ConfigGroup.Devices, (_, _) => Task.FromResult(rows), (loaded, _) => loaded[0].Name, time,
             NullLogger<ConfigSnapshot<List<(Guid Id, string Name)>, string>>.Instance);
         await tuples.ReloadAsync(CancellationToken.None).Guarded();
 
@@ -90,7 +139,7 @@ public sealed class ConfigSnapshotTests
     {
         var next = 1;
         var sums = new ConfigSnapshot<int, string>(
-            ConfigGroup.Devices, _ => Task.FromResult(next), (row, previous) => $"{previous}{row}", time,
+            ConfigGroup.Devices, (_, _) => Task.FromResult(next), (row, previous) => $"{previous}{row}", time,
             NullLogger<ConfigSnapshot<int, string>>.Instance);
         await sums.ReloadAsync(CancellationToken.None).Guarded();
 
