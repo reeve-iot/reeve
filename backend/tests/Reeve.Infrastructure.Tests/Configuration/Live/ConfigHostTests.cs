@@ -26,7 +26,7 @@ public sealed class ConfigHostTests : IAsyncLifetime
         accessSnapshot = access.Snapshot(ConfigGroup.Access, time);
         helperSnapshot = helpers.Snapshot(ConfigGroup.Helpers, time);
         IConfigSnapshot[] snapshots = [accessSnapshot, helperSnapshot];
-        var channel = new ChangeChannel(snapshots, [], [], bus, time, NullLogger<ChangeChannel>.Instance);
+        var channel = new ChangeChannel(snapshots, [], [], [], bus, time, NullLogger<ChangeChannel>.Instance);
         host = new ConfigHost(snapshots, channel, bus, time);
     }
 

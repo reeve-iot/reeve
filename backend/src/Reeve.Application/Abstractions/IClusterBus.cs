@@ -52,5 +52,6 @@ public interface IClusterBus
     IDisposable Subscribe<T>(
         string channel,
         Func<T, CancellationToken, Task> handler,
-        Func<CancellationToken, Task>? onReconcile = null);
+        Func<CancellationToken, Task>? onReconcile = null,
+        Func<CancellationToken, Task>? onMessagesLost = null);
 }

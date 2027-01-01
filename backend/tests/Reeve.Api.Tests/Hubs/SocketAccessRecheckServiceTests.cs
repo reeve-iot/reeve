@@ -13,12 +13,13 @@ public sealed class SocketAccessRecheckServiceTests : IAsyncLifetime
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
     private readonly AdminConnectionRegistry adminConnections = new();
+    private readonly DeviceConnectionRegistry deviceConnections = new();
     private readonly CredentialConnectionRegistry connections = new();
     private readonly SwitchableAccess access = new();
     private readonly SocketAccessRecheckService service;
     private readonly Guid userId = Guid.NewGuid();
 
-    public SocketAccessRecheckServiceTests() => service = new SocketAccessRecheckService(adminConnections, connections, access);
+    public SocketAccessRecheckServiceTests() => service = new SocketAccessRecheckService(adminConnections, deviceConnections, connections, access);
 
     public async ValueTask InitializeAsync()
     {

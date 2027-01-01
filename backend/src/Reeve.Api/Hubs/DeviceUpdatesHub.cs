@@ -20,51 +20,47 @@ public sealed class DeviceUpdatesHub : Hub
     public const string LogicalDeviceActiveSourceChangedMethod = "logicalDeviceActiveSourceChanged";
     public const string DeviceEventOccurredMethod = "deviceEventOccurred";
     public const string PhysicalDeviceRemovedMethod = "physicalDeviceRemoved";
+    public const string ChangedMethod = "changed";
+    public const string ChangesMissedMethod = "changesMissed";
 
-    private readonly ILogger<DeviceUpdatesHub> logger;
+    private readonly DeviceConnectionRegistry registry;
+    private readonly IHubContext<DeviceUpdatesHub> hubContext;
 
-    public DeviceUpdatesHub(ILogger<DeviceUpdatesHub> logger)
+    public DeviceUpdatesHub(DeviceConnectionRegistry registry, IHubContext<DeviceUpdatesHub> hubContext)
     {
-        this.logger = logger;
+        this.registry = registry;
+        this.hubContext = hubContext;
     }
 
     public override async Task OnConnectedAsync()
     {
-        if (Context.User is { } user && !TokenPrincipalScope.StandsInForOwner(user))
+        if (Context.User is { } user && TryGetUserId(out var userId))
         {
-            logger.LogWarning("Refused device hub connection {ConnectionId}: the token does not stand in for its owner.", Context.ConnectionId);
-            Context.Abort();
-            return;
+            var connectionId = Context.ConnectionId;
+            var held = user.FindAll(AuthenticationConstants.PermissionsClaim)
+                .Select(claim => claim.Value)
+                .ToHashSet(StringComparer.Ordinal);
+            await registry.AddAsync(
+                connectionId, userId, held, ScopeOf(user, held),
+                group => hubContext.Groups.AddToGroupAsync(connectionId, group),
+                group => hubContext.Groups.RemoveFromGroupAsync(connectionId, group));
         }
 
-        if (TryGetUserId(out var userId))
-        {
-            await Groups.AddToGroupAsync(Context.ConnectionId, Reeve.Application.Devices.DeviceViewers.GroupName(userId));
-            if (!TokenPrincipalScope.IsToken(Context.User))
-            {
-                await Groups.AddToGroupAsync(Context.ConnectionId, Reeve.Api.Realtime.BabyMonitorHubGroups.ForUser(userId));
-            }
-        }
         await base.OnConnectedAsync();
     }
 
-    public async Task SetDeviceStream(bool enabled)
+    public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        if (!TryGetUserId(out var userId))
-        {
-            return;
-        }
-
-        var group = Reeve.Application.Devices.DeviceViewers.GroupName(userId);
-        if (enabled)
-        {
-            await Groups.AddToGroupAsync(Context.ConnectionId, group);
-        }
-        else
-        {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, group);
-        }
+        registry.Remove(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
     }
+
+    public Task SetDeviceStream(bool enabled) => registry.SetMutedAsync(Context.ConnectionId, !enabled);
+
+    private static DeviceConnectionScope ScopeOf(System.Security.Claims.ClaimsPrincipal user, IReadOnlySet<string> held) =>
+        TokenPrincipalScope.IsToken(user)
+            ? new DeviceConnectionScope(held, TokenPrincipalScope.StandsInForOwner(user), true)
+            : DeviceConnectionScope.Session;
 
     private bool TryGetUserId(out Guid userId)
     {

@@ -23,7 +23,8 @@ public sealed class ConfigHost(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var messages = bus.Subscribe<ChangeMessage>(ClusterChannels.Changes, channel.ReceiveAsync, channel.ReconcileAsync);
+        using var messages = bus.Subscribe<ChangeMessage>(
+            ClusterChannels.Changes, channel.ReceiveAsync, channel.ReconcileAsync, channel.ReconcileAfterLossAsync);
         await Task.WhenAll(snapshots.Select(snapshot => FollowAsync(snapshot, stoppingToken))).ConfigureAwait(false);
     }
 

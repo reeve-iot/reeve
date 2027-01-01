@@ -10,6 +10,7 @@ public sealed partial class ChangeChannel(
     IEnumerable<IConfigSnapshot> snapshots,
     IEnumerable<IReplicaChangeFollower> replicaFollowers,
     IEnumerable<IWriterChangeFollower> writerFollowers,
+    IEnumerable<IClientChangeListener> clients,
     IClusterBus bus,
     TimeProvider time,
     ILogger<ChangeChannel> logger) : IChangeChannel
@@ -22,21 +23,23 @@ public sealed partial class ChangeChannel(
             ? bus.PublishAsync(ClusterChannels.Changes, ChangeMessage.Of(changes), CancellationToken.None)
             : Task.CompletedTask;
         await ApplyToReplicaAsync(changes, ct).ConfigureAwait(false);
-        var reloads = new List<Task>();
+        var loads = new List<Task>();
+        var waits = new List<Task>();
         foreach (var group in changes.Groups)
         {
-            var entities = changes.EntitiesOf(group);
+            var load = ReloadAsync(group, changes.EntitiesOf(group));
+            loads.Add(load);
             if (NoWriterWaitsFor(group))
             {
-                _ = UnflowedStart.Run(() => ReloadForWriterAsync(group, entities, CancellationToken.None));
+                _ = UnflowedStart.Run(() => WaitForReloadAsync(group, load, CancellationToken.None));
             }
             else
             {
-                reloads.Add(ReloadForWriterAsync(group, entities, ct));
+                waits.Add(WaitForReloadAsync(group, load, ct));
             }
         }
 
-        await Task.WhenAll(reloads).ConfigureAwait(false);
+        await Task.WhenAll(waits).ConfigureAwait(false);
         foreach (var follower in writerFollowers)
         {
             var taken = TakenBy(follower.Kinds, changes);
@@ -45,6 +48,8 @@ public sealed partial class ChangeChannel(
                 await FollowAsync(follower, () => follower.ApplyAsync(taken, ct)).ConfigureAwait(false);
             }
         }
+
+        TellClients(Task.WhenAll(loads), changes);
 
         if (changes.Groups.Any(group => !NoWriterWaitsFor(group)))
         {
@@ -63,11 +68,49 @@ public sealed partial class ChangeChannel(
         _ = ReloadReceivedAsync(changes);
     }
 
-    private async Task ReloadReceivedAsync(ChangeSet changes) =>
-        await Task.WhenAll(changes.Groups.SelectMany(group => snapshots
-                .Where(snapshot => snapshot.Group == group)
-                .Select(snapshot => snapshot.ReloadAsync(changes.EntitiesOf(group), CancellationToken.None))))
-            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    private async Task ReloadReceivedAsync(ChangeSet changes)
+    {
+        var loads = Task.WhenAll(changes.Groups.Select(group => ReloadAsync(group, changes.EntitiesOf(group))));
+        TellClients(loads, changes);
+        await loads.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private Task ReloadAsync(ConfigGroup group, IReadOnlySet<Type>? entities) =>
+        Task.WhenAll(snapshots.Where(snapshot => snapshot.Group == group)
+            .Select(snapshot => snapshot.ReloadAsync(entities, CancellationToken.None)));
+
+    private void TellClients(Task loads, ChangeSet changes)
+    {
+        if (changes.Changes.Count == 0)
+        {
+            return;
+        }
+
+        Change[] told = [.. changes.Changes];
+        _ = UnflowedStart.Run(() => TellAsync(loads, told));
+    }
+
+    private async Task TellAsync(Task loads, IReadOnlyCollection<Change> changes)
+    {
+        await loads.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        foreach (var client in clients)
+        {
+            await FollowAsync(client, () =>
+            {
+                client.Changed(changes);
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+        }
+    }
+
+    internal async Task ReconcileAfterLossAsync(CancellationToken ct)
+    {
+        await ReconcileAsync(ct).ConfigureAwait(false);
+        foreach (var client in clients)
+        {
+            await FollowAsync(client, () => client.MissedAsync(ct)).ConfigureAwait(false);
+        }
+    }
 
     internal async Task ReconcileAsync(CancellationToken ct)
     {
@@ -127,13 +170,11 @@ public sealed partial class ChangeChannel(
         }
     }
 
-    private async Task ReloadForWriterAsync(ConfigGroup group, IReadOnlySet<Type>? entities, CancellationToken ct)
+    private async Task WaitForReloadAsync(ConfigGroup group, Task load, CancellationToken ct)
     {
         try
         {
-            await Task.WhenAll(snapshots.Where(snapshot => snapshot.Group == group)
-                    .Select(snapshot => snapshot.ReloadAsync(entities, ct)))
-                .WaitAsync(ReloadWait, time, ct).ConfigureAwait(false);
+            await load.WaitAsync(ReloadWait, time, ct).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

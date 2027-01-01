@@ -17,6 +17,8 @@ internal static class RealtimeRegistration
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
         services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
         services.AddSingleton<Reeve.Api.Hubs.AdminConnectionRegistry>();
+        services.AddSingleton<Reeve.Api.Hubs.DeviceConnectionRegistry>();
+        services.AddSingleton<Reeve.Infrastructure.Changes.IClientChangeListener, Reeve.Api.Realtime.SignalRClientChangeNotifier>();
         services.AddSingleton<Reeve.Api.Hubs.SocketAccessRecheckService>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Api.Hubs.SocketAccessRecheckService>());
         services.AddSingleton<Reeve.Application.Authentication.IHubCredentialRevocationNotifier, Reeve.Api.Hubs.HubCredentialRevocationNotifier>();

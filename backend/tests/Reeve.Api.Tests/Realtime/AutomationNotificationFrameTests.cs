@@ -21,7 +21,7 @@ public class AutomationNotificationFrameTests
     {
         var proxy = Substitute.For<IClientProxy>();
         var clients = Substitute.For<IHubClients>();
-        clients.User(Arg.Any<string>()).Returns(proxy);
+        clients.Group(Arg.Any<string>()).Returns(proxy);
 
         var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
         hubContext.Clients.Returns(clients);

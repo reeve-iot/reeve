@@ -131,7 +131,7 @@ public sealed class SafetySensorAlertsIntegrationTests
     }
 
     private static ChangeChannel FollowedBy(DeviceIngestViewCache views) => new(
-        [], [new DeviceIngestViewFollower(() => views)], [], new FakeClusterBus(), TimeProvider.System, NullLogger<ChangeChannel>.Instance);
+        [], [new DeviceIngestViewFollower(() => views)], [], [], new FakeClusterBus(), TimeProvider.System, NullLogger<ChangeChannel>.Instance);
 
     private ReeveDbContext Counted(string name) => TestDbContextFactory.Create(name, ensureFresh: false, interceptors: [commands]);
 }

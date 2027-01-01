@@ -983,13 +983,15 @@ Before the silo is active, on a single replica and in a composition without a si
 - **Reconcile.** A subscriber that mirrors other state passes a callback that reads it again. It runs when it subscribes
   whenever a replica joins or leaves the active ones, and when a sender says that a message was missed. The replica that
   left may have saved something and died before it told anyone.
+  A subscriber that has to tell a loss from a replica joining passes a second callback, which runs instead after a
+  missed message and after a replica left.
 
 Publishes are best effort, and each channel has a database-authoritative backstop.
 
 | Hint | Backstop |
 |---|---|
 | Workload reconcile request | The leader's periodic drift pass |
-| Saved changes (`changes`) | On a reconcile every group reloads and every replica follower reconciles |
+| Saved changes (`changes`) | On a reconcile every group reloads and every replica follower reconciles. After a loss the clients are told to read again |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Pool membership changed | Each replica drops its copies on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
@@ -1088,6 +1090,13 @@ beside the writer, which waits for neither.
 the recheck of open admin connections, the redaction of new secrets) runs after the reload, on every replica and outside the
 request. Work that fails is repeated after 1, 5 and 15 seconds and then every 60 seconds, until it succeeds or a newer
 state replaces it.
+
+**Clients.** The same change tells web clients what to read again
+([the device hub](../reference/signalr.md#what-changed)). Each replica that saved or received it tells them after its own
+reloads have ended, also the ones no writer waits for, and no save waits for that. The audience of each kind is that of
+the REST read of the same data. A replica with no client of its own and no replica that listens does no more than check
+for that. State of plugin instances that no table holds is told by the replica on which it changes. A replica that lost a
+message, or saw another leave, tells its own clients `changesMissed` after its reconcile.
 
 **When a load fails.** A load ends after 15 seconds. The replica keeps the last state it has and tries again every 5
 seconds. After two failed loads in a row its [status report](#replica-status-and-alerting) lists the group, until the

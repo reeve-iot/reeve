@@ -95,6 +95,15 @@ export const alertsChangedEventSchema = z.object({
 })
 export type AlertsChangedEvent = z.infer<typeof alertsChangedEventSchema>
 
+export const changeKindSchema = z.enum(['Home', 'Room', 'AutomationFolder', 'Device', 'DeviceSource', 'DeviceFinding', 'LiveDevice', 'MatterExposure', 'Scene', 'Helper', 'LiveHelper', 'Dashboard', 'Automation', 'Workflow', 'Geofence', 'Meter', 'Tariff', 'User', 'Access', 'Preferences', 'Token', 'PluginType', 'PluginInstance', 'PluginPool', 'PluginRepository', 'TrustedKey', 'ResourceIndex', 'RepositoryCredential', 'Blueprint', 'Widget', 'Workload', 'Alert', 'Notification', 'BabyMonitor', 'Egress', 'Setting', 'ObjectStorage', 'Onboarding', 'MergeSuggestion', 'DiscoveredCandidate', 'BusinessEvent'])
+export type ChangeKind = z.infer<typeof changeKindSchema>
+
+export const changedMessageSchema = z.object({
+  kind: changeKindSchema,
+  ids: z.array(guidSchema).nullable().optional(),
+})
+export type ChangedMessage = z.infer<typeof changedMessageSchema>
+
 export const completeOnboardingRequestSchema = z.object({
   homeName: z.string().max(200).nullable().optional(),
   timezone: z.string().max(256).refine(hasNoControlCharacters),

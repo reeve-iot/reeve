@@ -12,9 +12,9 @@ public static class AdminHubGroups
 
     public const string IntegrationViewers = "integration_viewers";
 
-    public const string HelperReaders = "helper_readers";
+    public const string HelperReaders = HelperHubGroups.Readers;
 
-    public static string HelperReader(Guid userId) => $"helper_reader:{userId}";
+    public static string HelperReader(Guid userId) => HelperHubGroups.Reader(userId);
 
     public static string User(Guid userId) => $"alerts_user:{userId}";
 

@@ -425,7 +425,7 @@ public sealed class DeviceIngestViewChangeTests : IDisposable
         new(null!, (_, _) => "", _db, new DbUpdateException("save failed"));
 
     private ChangeChannel ChannelOver(DeviceIngestViewCache cache, FakeClusterBus bus) => new(
-        [], [new DeviceIngestViewFollower(() => cache)], [new DeviceGrainResetFollower(() => _liveStates)], bus, TimeProvider.System,
+        [], [new DeviceIngestViewFollower(() => cache)], [new DeviceGrainResetFollower(() => _liveStates)], [], bus, TimeProvider.System,
         NullLogger<ChangeChannel>.Instance);
 
     public void Dispose()

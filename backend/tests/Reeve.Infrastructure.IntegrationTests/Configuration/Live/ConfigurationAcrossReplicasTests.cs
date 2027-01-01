@@ -255,11 +255,14 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             bus.PublishToAsync(replicaIds, channel, payload, cancellationToken);
 
         public IDisposable Subscribe<T>(
-            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>
-            bus.Subscribe(channel, handler, onReconcile is null ? null : async ct =>
-            {
-                await onReconcile(ct);
-                Interlocked.Increment(ref reconciled);
-            });
+            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null,
+            Func<CancellationToken, Task>? onMessagesLost = null) =>
+            bus.Subscribe(channel, handler, Counted(onReconcile), Counted(onMessagesLost));
+
+        private Func<CancellationToken, Task>? Counted(Func<CancellationToken, Task>? read) => read is null ? null : async ct =>
+        {
+            await read(ct);
+            Interlocked.Increment(ref reconciled);
+        };
     }
 }

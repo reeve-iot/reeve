@@ -22,7 +22,7 @@ public class AutomationNotificationServiceTests
     public AutomationNotificationServiceTests()
     {
         var clients = Substitute.For<IHubClients>();
-        clients.User(Owner.ToString()).Returns(hub);
+        clients.Group(InboxHubGroups.ForUser(Owner)).Returns(hub);
         var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
         hubContext.Clients.Returns(clients);
         store.AddAsync(Owner, "Gate", "At the gate.", "warning", null, Arg.Any<CancellationToken>()).Returns(41L);

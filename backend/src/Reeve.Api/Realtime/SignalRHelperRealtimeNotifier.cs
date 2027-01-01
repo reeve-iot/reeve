@@ -3,12 +3,12 @@ using Reeve.Api.Hubs;
 using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
-using Reeve.Domain.Permissions;
 
 namespace Reeve.Api.Realtime;
 
 public sealed partial class SignalRHelperRealtimeNotifier(
-    IHubContext<AdminUpdatesHub> hubContext,
+    IHubContext<AdminUpdatesHub> adminHub,
+    IHubContext<DeviceUpdatesHub> deviceHub,
     IDeviceViewerSnapshotProvider viewers,
     TimeProvider time,
     ILogger<SignalRHelperRealtimeNotifier> logger) : IHelperRealtimeNotifier, IDisposable
@@ -112,8 +112,10 @@ public sealed partial class SignalRHelperRealtimeNotifier(
     {
         try
         {
-            await Audience(message.AttachedDeviceId)
-                .SendAsync(AdminUpdatesHub.HelperValueChangedMethod, message.Change)
+            var groups = Audience(message.AttachedDeviceId);
+            await Task.WhenAll(
+                    adminHub.Clients.Groups(groups).SendAsync(AdminUpdatesHub.HelperValueChangedMethod, message.Change),
+                    deviceHub.Clients.Groups(groups).SendAsync(AdminUpdatesHub.HelperValueChangedMethod, message.Change))
                 .ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -122,16 +124,15 @@ public sealed partial class SignalRHelperRealtimeNotifier(
         }
     }
 
-    private IClientProxy Audience(Guid? attachedDeviceId)
+    private IReadOnlyList<string> Audience(Guid? attachedDeviceId)
     {
         if (attachedDeviceId is not { } deviceId)
         {
-            return hubContext.Clients.Group(AdminHubGroups.HelperReaders);
+            return [HelperHubGroups.Readers];
         }
 
         var allowed = viewers.TryGetViewers(deviceId)?.UserIds ?? [];
-        return hubContext.Clients.Groups(
-            [AdminHubGroups.Permission(PermissionCodes.HelpersManage), .. allowed.Select(AdminHubGroups.HelperReader)]);
+        return [HelperHubGroups.Managers, .. allowed.Select(HelperHubGroups.Reader)];
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to push HelperValueChanged for helper {HelperId}; the next read reconciles.")]

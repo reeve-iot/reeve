@@ -4,7 +4,7 @@ The backend exposes five SignalR hubs:
 
 | Hub | Path | Carries |
 | --- | --- | --- |
-| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, logical-device lifecycle |
+| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, logical-device lifecycle, helper values, automation notifications, [what changed](#what-changed) |
 | `WorkflowExecutionHub` | `/hubs/workflows` | Per-workflow node start and finish events for the editor's live replay |
 | `WorkflowDebugHub` | `/hubs/workflow-debug` | Step-through debugger state and snapshots |
 | `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.view` or `integrations.manage`), recovery updates (`home.manage`), `AlertsChanged` (the view permission of the alert's kind) and `HelperValueChanged` (`dashboards.view` or `helpers.manage`) |
@@ -21,6 +21,8 @@ that permission keeps its device and automation pushes.
 
 ### Helper values
 
+The admin hub and the device hub both send it.
+
 `HelperValueChanged` carries `id`, `valueJson`, `lastEvaluationStatus`, `lastEvaluationDetail`, `updatedAtUtc`,
 `lastEvaluationStatusChangedAtUtc` and `version`. `version` is the one `HelperDto` carries: it never goes back, and a
 client skips a message, or a read, that is not newer than what it holds. A helper sends at most one message a second
@@ -35,13 +37,13 @@ access time windows. A personal access token joins `helper_reader:{id}` only whe
 owner: no scope, or every permission over all devices. A narrower token gets no messages of attached helpers without
 `helpers.manage`. No message reads the database.
 
-The device hub has no per-device delivery and carries its owner's in-app notifications, so it admits a personal access token only
-when the token stands in for its owner: no scope, or every permission over all devices. Any narrower token is aborted at connect,
-with one warning in the server log, and reads devices over REST instead. An admitted token never joins the baby-monitor group.
+The device hub admits every access token. A personal access token stands in for its owner when it has no scope, or every
+permission over all devices. A narrower token joins only the [change](#what-changed) and helper groups its permissions allow:
+it gets no device values, no device ids and no notifications. No token joins the baby-monitor group.
 
 A connection opened with a personal access token is bounded by the permissions its claims carried at connect: the recheck gives it the intersection of the owner's current permissions and that ceiling, so it can lose a group but never gain one, and the connection of a revoked or expired token is closed.
 
-Admin group membership is rechecked against the replica's access state in memory when it has loaded an access change and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
+Admin and device hub group membership is rechecked against the replica's access state in memory when it has loaded an access change and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
 
 All require the same authorization policy as the REST surface. The app authenticates with an HttpOnly session
 cookie, never a bearer token: the browser sends it with the WebSocket upgrade, so the client has no access-token
@@ -77,14 +79,64 @@ When a connection closes, the web application's restart loop (`createRestartLoop
 replica. The device, admin, workflow and workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
 when the browser comes back online, and never gives up.
 
+## What changed
+
+The device hub tells a client which data to read again.
+
+- `changed` carries `{ kind, ids? }`. `kind` is a `ChangeKind` of `Reeve.Api.Contracts/Changes`. Without `ids`, everything
+  of that kind may have changed: something was deleted, a statement changed many rows, more than 50 objects changed
+  within a window, or some holders of the permission may not see every object. For `User`, `Access`, `Token`,
+  `Preferences` and `Notification` an id is the id of the user concerned.
+- `changesMissed` has no content. A replica sends it to its own connections after it lost a message between replicas,
+  or a replica left, and it has read its state again. The client reads everything again. A start and a new replica lose
+  nothing and send none.
+
+A connection joins one group per kind it may hear, so the audience is that of the REST read of the same data:
+
+| Kind | Heard by | Ids |
+| --- | --- | --- |
+| `Home`, `Widget` | every connection | yes |
+| `Room`, `Geofence` | `rooms.view`, `geofences.view` | yes |
+| `Meter`, `Tariff` | `utility.view` | yes |
+| `PluginType`, `PluginInstance`, `PluginPool`, `PluginRepository`, `TrustedKey`, `ResourceIndex`, `Workload` | `integrations.view` or `integrations.manage` | yes |
+| `RepositoryCredential` | `integrations.manage` | yes |
+| `Blueprint` | `blueprints.install` or `blueprints.repositories.manage` | yes |
+| `Egress` | `egress.view` | yes |
+| `Setting` | `integrations.view`, `integrations.manage`, `home.manage` or `cameras.media.view` | yes |
+| `ObjectStorage` | `home.manage` | yes |
+| `Device` | each user the ids the user may see; `devices.view` or `devices.control` without ids | yes |
+| `DeviceSource`, `MergeSuggestion` | `devices.view` or `devices.control` | no |
+| `DeviceFinding`, `Dashboard` | `devices.view`, `dashboards.view` | no |
+| `MatterExposure` | `integrations.view` or `integrations.manage` | no |
+| `Scene` | `scenes.manage`, `scenes.control`, `integrations.view` or `integrations.manage` | no |
+| `Helper` | `helpers.manage` or `dashboards.view` | no |
+| `Automation`, `AutomationFolder`, `Workflow` | `automations.manage` | no |
+| `Alert` | the view permission of any alert kind | no |
+| `Onboarding`, `DiscoveredCandidate` | `devices.onboard`, `integrations.manage` | no |
+| `BabyMonitor` | every session, and `babymonitor.manage` | no |
+| `User`, `Token` | the user, and `users.manage` | yes |
+| `Access` | the user, and `users.manage` or `roles.manage` | yes |
+| `Preferences`, `Notification` | the user | yes |
+
+`LiveDevice`, `LiveHelper` and `BusinessEvent` are told to no client.
+
+A replica tells clients after the configuration groups it reloads for the change have loaded, or failed to; no save
+waits for this. The replica that saved tells every client, and so does each replica that received the
+[change message](../architecture/cluster.md#configuration-writes), after its own reloads, so a client can hear one change
+once per replica. Per kind a replica sends the first message at once and then at most one a second, with the ids joined.
+The state of a plugin instance and of a plugin type that no table holds is told as `PluginInstance` and `PluginType` by
+the replica on which it changes.
+
 ## Delivery
 
 The device hub has no subscriptions: every connection receives every event its user may see, and the client
 applies a push only to the devices it holds in its cache. Its one client-callable method is
-`SetDeviceStream(bool enabled)`, which takes the connection out of its user's device group (`false`) or puts it
-back (`true`); the phone mutes a connection it keeps while suspended.
+`SetDeviceStream(bool enabled)`. `false` takes the connection out of the groups of device values, helper values and
+changes; `true` puts it back. Baby monitor messages and notifications still arrive, because the phone mutes a
+connection it keeps while suspended.
 
-Every connection joins its user's group (`user_{userId}`) on connect, and every device notifier delivers through
+A connection of a session, or of a token that stands in for its owner, joins its user's device group
+(`user_{userId}`) on connect, and every device notifier delivers through
 those groups, never to a connection id: a per-connection send reaches only the connections on the replica that
 raised the event, while a group send is relayed to the other replicas.
 
@@ -165,8 +217,8 @@ See [operations: observability](../operations/observability.md) for the full ins
 
 - **Everything its user may see.** A connection takes no per-device or per-room subscription, so a client that
   renders a few devices drops the rest of the pushes itself.
-- **Device events, in-app notifications and baby monitor messages.** Workflow events travel on the two workflow hubs, and
-  scenes and helpers are read over REST.
+- **Device events, helper values, in-app notifications, baby monitor messages and [what changed](#what-changed).**
+  Workflow events travel on the two workflow hubs.
 
 ## Delivery mechanics
 

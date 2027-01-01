@@ -1,5 +1,8 @@
+using System.Text.Json.Serialization;
+
 namespace Reeve.Api.Contracts.Changes;
 
+[JsonConverter(typeof(JsonStringEnumConverter<ChangeKind>))]
 public enum ChangeKind
 {
     Home,

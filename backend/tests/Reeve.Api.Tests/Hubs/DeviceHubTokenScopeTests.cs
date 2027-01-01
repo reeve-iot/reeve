@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.SignalR;
-using NSubstitute;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
 using Reeve.Application.Devices;
@@ -15,73 +14,80 @@ public sealed class DeviceHubTokenScopeTests
 {
     private static readonly Guid UserId = Guid.NewGuid();
 
-    public static TheoryData<string, string> TokensNarrowerThanTheirOwner => new()
+    public static TheoryData<string> ScopesNarrowerThanTheOwner => new()
     {
-        { "named permissions over every device", PatScopeJson.Serialize(new PatScope(PatPermissionFilter.Explicit([PermissionCodes.DevicesView]), new PatDeviceFilter { Mode = PatDeviceFilterMode.All })) },
-        { "every permission over one device", PatScopeJson.Serialize(new PatScope(PatPermissionFilter.Wildcard, new PatDeviceFilter { Mode = PatDeviceFilterMode.Devices, DeviceIds = [Guid.NewGuid()] })) },
-        { "every permission over one room", PatScopeJson.Serialize(new PatScope(PatPermissionFilter.Wildcard, new PatDeviceFilter { Mode = PatDeviceFilterMode.Groups, GroupIds = [Guid.NewGuid()] })) },
-        { "a malformed scope", "{not json" },
+        PatScopeJson.Serialize(new PatScope(PatPermissionFilter.Explicit([PermissionCodes.RoomsView]), new PatDeviceFilter { Mode = PatDeviceFilterMode.All })),
+        PatScopeJson.Serialize(new PatScope(PatPermissionFilter.Wildcard, new PatDeviceFilter { Mode = PatDeviceFilterMode.Devices, DeviceIds = [Guid.NewGuid()] })),
+        "{not json",
     };
 
     [Theory]
-    [MemberData(nameof(TokensNarrowerThanTheirOwner))]
-    public async Task A_token_narrower_than_its_owner_is_aborted_quietly_and_joins_no_group(string because, string scopeJson)
+    [MemberData(nameof(ScopesNarrowerThanTheOwner))]
+    public async Task A_token_narrower_than_its_owner_hears_only_its_kinds_and_joins_no_group_of_its_owner(string scopeJson)
     {
-        Claim[] claims = [new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()), new(PatScopeClaims.ScopeJsonClaim, scopeJson)];
-        var (hub, groups) = Build(claims, PermissionCodes.DevicesView);
+        var rig = new DeviceHubRig(UserId, Token(scopeJson), PermissionCodes.RoomsView);
 
-        var connect = () => hub.OnConnectedAsync();
+        await rig.Hub.OnConnectedAsync();
 
-        await connect.Should().NotThrowAsync(because);
-        hub.Context.Received(1).Abort();
-        groups.ReceivedCalls().Should().BeEmpty(because);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_token_that_stands_in_for_its_owner_joins_its_owners_device_group_but_not_the_baby_monitor(bool explicitScope)
-    {
-        Claim[] claims = explicitScope
-            ? [new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()), new(PatScopeClaims.ScopeJsonClaim, PatScopeJson.Serialize(PatScope.FullAccess))]
-            : [new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString())];
-        var (hub, groups) = Build(claims, PermissionCodes.DevicesView);
-
-        await hub.OnConnectedAsync();
-
-        hub.Context.DidNotReceive().Abort();
-        JoinedGroups(groups).Should().BeEquivalentTo([DeviceViewers.GroupName(UserId)]);
+        rig.Held.Should().Contain(ChangeGroups.Kind(ChangeKind.Room));
+        rig.Held.Should().NotContain(
+        [
+            DeviceViewers.GroupName(UserId), BabyMonitorHubGroups.ForUser(UserId), InboxHubGroups.ForUser(UserId),
+            ChangeGroups.Own(ChangeKind.Notification), ChangeGroups.OwnedBy(ChangeKind.Notification, UserId),
+            ChangeGroups.Kind(ChangeKind.Device), ChangeGroups.Kind(ChangeKind.Geofence), HelperHubGroups.Reader(UserId),
+        ]);
     }
 
     [Fact]
-    public async Task A_session_joins_its_device_and_baby_monitor_groups()
+    public async Task A_token_that_stands_in_for_its_owner_joins_its_owners_groups_but_not_the_baby_monitor()
     {
-        var (hub, groups) = Build([]);
+        var rig = new DeviceHubRig(UserId, Token(PatScopeJson.Serialize(PatScope.FullAccess)), PermissionCodes.DevicesView);
 
-        await hub.OnConnectedAsync();
+        await rig.Hub.OnConnectedAsync();
 
-        hub.Context.DidNotReceive().Abort();
-        JoinedGroups(groups).Should().BeEquivalentTo([DeviceViewers.GroupName(UserId), BabyMonitorHubGroups.ForUser(UserId)]);
+        rig.Held.Should().Contain([DeviceViewers.GroupName(UserId), InboxHubGroups.ForUser(UserId), ChangeGroups.Own(ChangeKind.Notification)]);
+        rig.Held.Should().NotContain(BabyMonitorHubGroups.ForUser(UserId));
     }
 
-    private static string[] JoinedGroups(IGroupManager groups) =>
-        groups.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IGroupManager.AddToGroupAsync))
-            .Select(call => (string)call.GetArguments()[1]!).ToArray();
-
-    private static (DeviceUpdatesHub Hub, IGroupManager Groups) Build(Claim[] extraClaims, params string[] permissions)
+    [Fact]
+    public async Task A_session_joins_the_groups_of_what_it_may_read_and_of_what_is_its_own()
     {
-        var hub = new DeviceUpdatesHub(
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceUpdatesHub>.Instance);
-        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, UserId.ToString()) };
-        claims.AddRange(extraClaims);
-        claims.AddRange(permissions.Select(code => new Claim(AuthenticationConstants.PermissionsClaim, code)));
-        var context = Substitute.For<HubCallerContext>();
-        context.ConnectionId.Returns("conn-1");
-        context.UserIdentifier.Returns(UserId.ToString());
-        context.User.Returns(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
-        var groups = Substitute.For<IGroupManager>();
-        hub.Context = context;
-        hub.Groups = groups;
-        return (hub, groups);
+        var rig = new DeviceHubRig(UserId, [], PermissionCodes.UsersManage);
+
+        await rig.Hub.OnConnectedAsync();
+
+        rig.Held.Should().Contain(
+        [
+            DeviceViewers.GroupName(UserId), BabyMonitorHubGroups.ForUser(UserId), ChangeGroups.Kind(ChangeKind.User),
+            ChangeGroups.Own(ChangeKind.Preferences), ChangeGroups.OwnedBy(ChangeKind.Preferences, UserId),
+            ChangeGroups.Kind(ChangeKind.Home),
+        ]);
+        rig.Held.Should().NotContain([ChangeGroups.OwnedBy(ChangeKind.User, UserId), ChangeGroups.Kind(ChangeKind.Room)]);
     }
+
+    [Fact]
+    public async Task A_permission_lost_ends_its_kind()
+    {
+        var rig = new DeviceHubRig(UserId, [], PermissionCodes.RoomsView, PermissionCodes.GeofencesView);
+        await rig.Hub.OnConnectedAsync();
+
+        await rig.Registry.RecheckAsync(_ => new HashSet<string> { PermissionCodes.GeofencesView });
+
+        rig.Held.Should().Contain(ChangeGroups.Kind(ChangeKind.Geofence));
+        rig.Held.Should().NotContain(ChangeGroups.Kind(ChangeKind.Room));
+    }
+
+    [Fact]
+    public async Task A_token_never_gains_a_kind_its_claims_did_not_carry()
+    {
+        var rig = new DeviceHubRig(UserId, Token(PatScopeJson.Serialize(PatScope.FullAccess)), PermissionCodes.RoomsView);
+        await rig.Hub.OnConnectedAsync();
+
+        await rig.Registry.RecheckAsync(_ => new HashSet<string> { PermissionCodes.RoomsView, PermissionCodes.GeofencesView });
+
+        rig.Held.Should().NotContain(ChangeGroups.Kind(ChangeKind.Geofence));
+    }
+
+    private static Claim[] Token(string scopeJson) =>
+        [new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()), new(PatScopeClaims.ScopeJsonClaim, scopeJson)];
 }

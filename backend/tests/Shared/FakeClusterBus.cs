@@ -27,7 +27,8 @@ internal sealed class FakeClusterBus : IClusterBus, Reeve.Workloads.Abstractions
     public IDisposable Subscribe<T>(
         string channel,
         Func<T, CancellationToken, Task> handler,
-        Func<CancellationToken, Task>? onReconcile = null)
+        Func<CancellationToken, Task>? onReconcile = null,
+        Func<CancellationToken, Task>? onMessagesLost = null)
     {
         var token = Guid.NewGuid();
         if (!_handlers.TryGetValue(channel, out var bucket))
@@ -49,6 +50,10 @@ internal sealed class FakeClusterBus : IClusterBus, Reeve.Workloads.Abstractions
 
         return new Subscription(this, channel, token);
     }
+
+    IDisposable Reeve.Workloads.Abstractions.IWorkloadClusterBus.Subscribe<T>(
+        string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile) =>
+        Subscribe(channel, handler, onReconcile);
 
     public async Task DeliverAsync(string channel, object? payload)
     {

@@ -22,6 +22,7 @@ public sealed class ChangeChannelTests
     private readonly ScriptedLoads references = new();
     private readonly RecordedReplica replica = new(ChangeKind.Device);
     private readonly RecordedWriter writer = new(ChangeKind.LiveDevice);
+    private readonly RecordedClients clients = new();
     private readonly ConfigSnapshot<int[], Numbers> snapshot;
     private readonly ChangeChannel channel;
 
@@ -29,7 +30,7 @@ public sealed class ChangeChannelTests
     {
         snapshot = devices.Snapshot(ConfigGroup.Devices, time);
         channel = new ChangeChannel(
-            [snapshot, references.Snapshot(ConfigGroup.References, time)], [replica], [writer], bus, time,
+            [snapshot, references.Snapshot(ConfigGroup.References, time)], [replica], [writer], [clients], bus, time,
             NullLogger<ChangeChannel>.Instance);
     }
 
@@ -126,7 +127,7 @@ public sealed class ChangeChannelTests
         var slow = Substitute.For<IClusterBus>();
         slow.PublishAsync(Arg.Any<string>(), Arg.Any<ChangeMessage>(), Arg.Any<CancellationToken>()).Returns(held.Task);
         var waiting = new ChangeChannel(
-            [references.Snapshot(ConfigGroup.References, time)], [replica], [], slow, time, NullLogger<ChangeChannel>.Instance);
+            [references.Snapshot(ConfigGroup.References, time)], [replica], [], [], slow, time, NullLogger<ChangeChannel>.Instance);
 
         await waiting.PublishAsync(ChangeSet.Of(new Change(ChangeKind.Device, Device)), CancellationToken.None).Guarded();
         await waiting.PublishAsync(ChangeSet.Of(ConfigGroup.References), CancellationToken.None).Guarded();
@@ -205,8 +206,79 @@ public sealed class ChangeChannelTests
         devices.Asked.Should().Equal([null]);
     }
 
+    [Fact]
+    public async Task Clients_are_told_only_after_the_reload_even_when_the_writer_stopped_waiting_for_it()
+    {
+        var publish = channel.PublishAsync(
+            DevicesChange.With(new Change(ChangeKind.Device, Device)), CancellationToken.None);
+        var load = await devices.NextAsync();
+        await time.TimerStartedAsync(TimeSpan.FromSeconds(5));
+        time.Advance(TimeSpan.FromSeconds(5));
+        await publish.Guarded();
+
+        clients.Told.Should().BeEmpty();
+        load.SetResult([1]);
+
+        (await clients.NextAsync()).Should().Equal(new Change(ChangeKind.Device, Device));
+    }
+
+    [Fact]
+    public async Task A_received_change_reaches_clients_after_this_replicas_reload()
+    {
+        var change = DevicesChange.With(new Change(ChangeKind.Room, Device));
+
+        await channel.ReceiveAsync(ChangeMessage.Of(change), CancellationToken.None);
+        var load = await devices.NextAsync();
+        clients.Told.Should().BeEmpty();
+        load.SetResult([1]);
+
+        (await clients.NextAsync()).Should().Equal(new Change(ChangeKind.Room, Device));
+    }
+
+    [Fact]
+    public async Task Clients_learn_that_changes_were_missed_after_the_reload_and_only_after_a_loss()
+    {
+        var reconcile = channel.ReconcileAsync(CancellationToken.None);
+        (await devices.NextAsync()).SetResult([1]);
+        (await references.NextAsync()).SetResult([2]);
+        await reconcile.Guarded();
+        clients.Missed.Should().Be(0);
+
+        var afterLoss = channel.ReconcileAfterLossAsync(CancellationToken.None);
+        var load = await devices.NextAsync();
+        clients.Missed.Should().Be(0);
+        load.SetResult([1]);
+        (await references.NextAsync()).SetResult([2]);
+        await afterLoss.Guarded();
+
+        clients.Missed.Should().Be(1);
+    }
+
     private IEnumerable<string> ToldGroups() =>
         bus.Published.SelectMany(sent => ((ChangeMessage)sent.Item2!).Groups).Select(group => group.Group);
+
+    private sealed class RecordedClients : IClientChangeListener
+    {
+        private readonly System.Threading.Channels.Channel<Change[]> told = System.Threading.Channels.Channel.CreateUnbounded<Change[]>();
+
+        public List<Change> Told { get; } = [];
+
+        public int Missed { get; private set; }
+
+        public void Changed(IReadOnlyCollection<Change> changes)
+        {
+            Told.AddRange(changes);
+            told.Writer.TryWrite([.. changes]);
+        }
+
+        public Task MissedAsync(CancellationToken ct)
+        {
+            Missed++;
+            return Task.CompletedTask;
+        }
+
+        public Task<Change[]> NextAsync() => told.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+    }
 
     private sealed class RecordedReplica(ChangeKind kind) : IReplicaChangeFollower
     {

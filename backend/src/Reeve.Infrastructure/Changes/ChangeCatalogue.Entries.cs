@@ -91,7 +91,7 @@ internal sealed partial class ChangeCatalogue
         For<SharedDashboard>()
             .Group(ConfigGroup.References, e => e.Name, e => e.DefinitionJson)
             .Own(ChangeKind.Dashboard),
-        For<UserDashboard>().Own(ChangeKind.Dashboard),
+        For<UserDashboard>().Owner(ChangeKind.Preferences, e => e.UserId),
         For<UserPinnedDashboard>().Owner(ChangeKind.Preferences, e => e.UserId),
         For<Domain.Entities.UserPreferences>().Own(ChangeKind.Preferences),
 
@@ -173,7 +173,7 @@ internal sealed partial class ChangeCatalogue
         For<SceneAccessTimeWindow>()
             .Group(ConfigGroup.Access, e => e.UserId, e => e.SceneId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime)
             .Owner(ChangeKind.Access, e => e.UserId),
-        For<PersonalAccessToken>().Own(ChangeKind.Token, e => e.LastUsedAtUtc),
+        For<PersonalAccessToken>().Owner(ChangeKind.Token, e => e.UserId, e => e.LastUsedAtUtc),
 
         For<BabyMonitorProfile>()
             .Group(ConfigGroup.BabyMonitor, e => e.Version, e => e.CameraDeviceId)

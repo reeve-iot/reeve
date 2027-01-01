@@ -150,7 +150,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         {
             ConfigGroup.Alerts, ConfigGroup.Deployments, ConfigGroup.Deliveries, ConfigGroup.Upkeep, ConfigGroup.References,
         }.Select(group => new HeldSnapshot(group, held.Task)).ToList();
-        groups.Through(new ChangeChannel(snapshots, [], [], bus, new FakeTimeProvider(), NullLogger<ChangeChannel>.Instance));
+        groups.Through(new ChangeChannel(snapshots, [], [], [], bus, new FakeTimeProvider(), NullLogger<ChangeChannel>.Instance));
 
         await RaiseAsync("first").WaitAsync(Hang);
         await using var scope = services.CreateAsyncScope();
