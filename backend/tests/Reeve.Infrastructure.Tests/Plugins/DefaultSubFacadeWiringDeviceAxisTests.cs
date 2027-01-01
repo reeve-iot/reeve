@@ -28,8 +28,7 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         services.AddSingleton(manager ?? Substitute.For<IPluginInstanceManager>());
         services.AddSingleton(new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(null),
-            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), Substitute.For<Reeve.Application.Abstractions.IClusterBus>(),
-            new DeviceIngestViewPending(), owned));
+            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), owned));
         var sp = services.BuildServiceProvider();
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var ssrfGuard = new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);

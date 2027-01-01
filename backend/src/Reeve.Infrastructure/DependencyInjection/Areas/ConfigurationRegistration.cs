@@ -18,7 +18,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddConfigurationCore();
         services.AddChangeWatch();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAsyncStartupValidator, ChangeCatalogueStartupValidator>());
         services.AddConfigurationGroups();
         services.AddManagedConfigurationReporting();
         services.AddWorkloadManagedState();

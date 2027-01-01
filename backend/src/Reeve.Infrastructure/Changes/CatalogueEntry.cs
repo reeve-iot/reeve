@@ -43,17 +43,16 @@ internal sealed record GroupRule(ConfigGroup Group, IReadOnlyList<string> Proper
 
 internal sealed record KindRule(ChangeKind Kind, IdSource Id, ColumnFilter Columns);
 
-internal sealed record CatalogueEntry(Type Entity, IReadOnlyList<GroupRule> Groups, IReadOnlyList<KindRule> Kinds, string? Silence);
+internal sealed record CatalogueEntry(Type Entity, IReadOnlyList<GroupRule> Groups, IReadOnlyList<KindRule> Kinds);
 
 internal sealed class EntryOf<TEntity>
     where TEntity : class
 {
     private readonly List<GroupRule> groups = [];
     private readonly List<KindRule> kinds = [];
-    private string? silence;
 
     public static implicit operator CatalogueEntry(EntryOf<TEntity> entry) =>
-        new(typeof(TEntity), entry.groups, entry.kinds, entry.silence);
+        new(typeof(TEntity), entry.groups, entry.kinds);
 
     public EntryOf<TEntity> Group(ConfigGroup group, params Expression<Func<TEntity, object?>>[] properties)
     {
@@ -76,12 +75,6 @@ internal sealed class EntryOf<TEntity>
 
     public EntryOf<TEntity> WhenLeft(ChangeKind kind, Expression<Func<TEntity, object?>> owner) =>
         Kind(kind, new IdSource.Left(NameOf(owner)), new ColumnFilter.Only(new HashSet<string> { NameOf(owner) }));
-
-    public CatalogueEntry Silent(string reason)
-    {
-        silence = reason;
-        return this;
-    }
 
     private EntryOf<TEntity> Kind(ChangeKind kind, IdSource id, ColumnFilter columns)
     {

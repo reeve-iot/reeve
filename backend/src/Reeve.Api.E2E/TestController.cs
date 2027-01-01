@@ -3,11 +3,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Core.Internal;
+using Reeve.Api.Contracts.Changes;
+using Reeve.Api.Http;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
@@ -23,7 +25,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
-using Reeve.Api.Http;
 
 namespace Reeve.Api.E2E;
 
@@ -43,7 +44,6 @@ public sealed class TestController : ControllerBase
     private readonly IMemoryCache _cache;
     private readonly WorkloadsStoreOptions _workloadsStore;
     private readonly WorkloadsDbContext _workloads;
-    private readonly Reeve.Infrastructure.Plugins.DeviceIngestViewCache _ingestViews;
     private readonly IChangeChannel _changes;
     private readonly IEnumerable<IConfigSnapshot> _snapshots;
     private readonly IPluginInstanceOutageDrain _outageDrain;
@@ -59,7 +59,6 @@ public sealed class TestController : ControllerBase
         IMemoryCache cache,
         WorkloadsStoreOptions workloadsStore,
         WorkloadsDbContext workloads,
-        Reeve.Infrastructure.Plugins.DeviceIngestViewCache ingestViews,
         IChangeChannel changes,
         IEnumerable<IConfigSnapshot> snapshots,
         IPluginInstanceOutageDrain outageDrain,
@@ -74,7 +73,6 @@ public sealed class TestController : ControllerBase
         _cache = cache;
         _workloadsStore = workloadsStore;
         _workloads = workloads;
-        _ingestViews = ingestViews;
         _changes = changes;
         _snapshots = snapshots;
         _outageDrain = outageDrain;
@@ -226,7 +224,6 @@ public sealed class TestController : ControllerBase
         {
             memoryCache.Clear();
         }
-        _ingestViews.InvalidateAll();
         await KeepTheOfficialIndexDisabledAsync(cancellationToken);
         await _initializer.InitializeAsync(cancellationToken);
         await ResetDeviceStateAsync(cancellationToken);
@@ -276,7 +273,7 @@ public sealed class TestController : ControllerBase
 
     private async Task ResetDeviceStateAsync(CancellationToken cancellationToken)
     {
-        await _changes.PublishAsync(ChangeSet.Of(Enum.GetValues<ConfigGroup>()), cancellationToken);
+        await _changes.PublishAsync(ChangeSet.Of(Enum.GetValues<ConfigGroup>()).With(new Change(ChangeKind.Device)), cancellationToken);
         await Task.WhenAll(_snapshots.Select(snapshot => snapshot.ReloadAsync(cancellationToken)));
     }
 

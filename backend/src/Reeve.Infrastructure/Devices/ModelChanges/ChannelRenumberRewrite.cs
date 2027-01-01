@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 
@@ -110,9 +112,12 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
                      .OrderBy(item => item.Reference.CapabilityKey, StringComparer.Ordinal).ThenBy(item => item.OldNumber))
         {
             var (key, oldNumber, newNumber) = (item.Reference.CapabilityKey!, item.OldNumber, item.NewNumber);
-            var written = await db.DeviceChannelLabels
-                .Where(label => label.LogicalDeviceId == deviceId && label.CapabilityKey == key && label.ChannelIndex == oldNumber)
-                .ExecuteUpdateAsync(update => update.SetProperty(label => label.ChannelIndex, newNumber), cancellationToken).ConfigureAwait(false);
+            var written = await db.WritingAsync(
+                ChangeSet.Of(new Change(ChangeKind.Device, deviceId)),
+                () => db.DeviceChannelLabels
+                    .Where(label => label.LogicalDeviceId == deviceId && label.CapabilityKey == key && label.ChannelIndex == oldNumber)
+                    .ExecuteUpdateAsync(update => update.SetProperty(label => label.ChannelIndex, newNumber), cancellationToken))
+                .ConfigureAwait(false);
             if (written > 0) records.Add(new("device", deviceId, $"label:{key}:{oldNumber}", $"label:{key}:{newNumber}"));
         }
     }

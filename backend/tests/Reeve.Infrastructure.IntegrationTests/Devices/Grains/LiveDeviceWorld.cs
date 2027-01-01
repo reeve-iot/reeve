@@ -131,8 +131,6 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         new(
             services.GetRequiredService<IServiceScopeFactory>(),
             Clock,
-            new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
 
     internal static string Json(CanonicalContracts.CanonicalDevice state) =>

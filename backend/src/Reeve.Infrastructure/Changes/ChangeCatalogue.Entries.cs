@@ -1,39 +1,22 @@
-using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Generations;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Alerts;
-using Reeve.Infrastructure.Analytics;
 using Reeve.Infrastructure.Notifications;
-using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Changes;
 
 internal sealed partial class ChangeCatalogue
 {
-    private const string Telemetry = "telemetry";
-    private const string Logs = "a log of what happened";
-    private const string Sessions = "sessions, tokens and keys that no screen lists";
-    private const string Caches = "a cache of something stored elsewhere";
-    private const string Outbox = "an outbox that only its sender reads";
-    private const string RunState = "the state of a run or a pass that only its owner reads";
-
     private static EntryOf<TEntity> For<TEntity>()
         where TEntity : class => new();
-
-    private static CatalogueEntry NotPublic(string name, string reason) =>
-        new(
-            typeof(WorkflowDbContext).Assembly.GetType($"{typeof(WorkflowDbContext).Namespace}.{name}", throwOnError: true)!,
-            [], [], reason);
 
     private static CatalogueEntry[] ProductEntries() =>
     [
@@ -125,7 +108,6 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.References)
             .Owner(ChangeKind.Automation, e => e.AutomationId),
         For<AutomationFolder>().Own(ChangeKind.AutomationFolder),
-        For<TriggerMark>().Silent(RunState),
         For<Workflow>()
             .Group(
                 ConfigGroup.Workflows, e => e.Name, e => e.CreatedByUserId, e => e.CurrentVersionId, e => e.ImportWarningsJson,
@@ -137,25 +119,13 @@ internal sealed partial class ChangeCatalogue
         For<WorkflowEnabledState>()
             .Group(ConfigGroup.Workflows, e => e.IsEnabled)
             .Own(ChangeKind.Workflow),
-        For<WorkflowCompilation>().Silent(Caches),
-        For<WorkflowExecutionLog>().Silent(RunState),
-        For<WorkflowExecutionLogEntry>().Silent(Logs),
-        For<WorkflowExecutionStep>().Silent(RunState),
-        NotPublic("MachineRunEntity", RunState),
-        NotPublic("MachineRunWaitEntity", RunState),
-        NotPublic("MachineRunBudgetEntity", RunState),
-        For<WebhookInvocation>().Silent(Logs),
 
         For<Geofence>()
             .Group(ConfigGroup.Geofences, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters)
             .Own(ChangeKind.Geofence),
-        For<UserGeofenceSignal>().Silent(RunState),
-        For<UserLocation>().Silent(Telemetry),
         For<UtilityMeter>()
             .Group(ConfigGroup.UtilityMeters, e => e.SourceDeviceId, e => e.SourceProperty, e => e.Unit, e => e.MeasurementKind)
             .Own(ChangeKind.Meter),
-        For<MeterHour>().Silent(Telemetry),
-        For<MeterLedger>().Silent(RunState),
         For<TariffPlan>().Own(ChangeKind.Tariff),
         For<TariffComponent>().Owner(ChangeKind.Tariff, e => e.TariffPlanId),
         For<TariffFormula>().Owner(ChangeKind.Tariff, e => e.TariffPlanId),
@@ -203,11 +173,6 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.Access, e => e.UserId, e => e.SceneId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime)
             .Owner(ChangeKind.Access, e => e.UserId),
         For<PersonalAccessToken>().Own(ChangeKind.Token, e => e.LastUsedAtUtc),
-        For<UserSession>().Silent(Sessions),
-        For<OneTimeToken>().Silent(Sessions),
-        For<WorkloadToken>().Silent(Sessions),
-        For<OAuthClientTokenRecord>().Silent(Sessions),
-        For<DataProtectionKey>().Silent(Sessions),
 
         For<BabyMonitorProfile>()
             .Group(ConfigGroup.BabyMonitor, e => e.Version, e => e.CameraDeviceId)
@@ -245,8 +210,6 @@ internal sealed partial class ChangeCatalogue
             .Unnamed(ChangeKind.PluginType),
         For<PluginRepository>().Own(ChangeKind.PluginRepository, e => e.LastSyncedAtUtc),
         For<PluginRepositoryRelease>().Owner(ChangeKind.PluginRepository, e => e.RepositoryId),
-        For<PluginInstallCount>().Silent(Telemetry),
-        For<PluginCacheEntry>().Silent(Caches),
         For<RepositoryCredential>().Own(ChangeKind.RepositoryCredential),
         For<TrustedSigningKey>()
             .Group(
@@ -260,7 +223,6 @@ internal sealed partial class ChangeCatalogue
 
         For<BlueprintRepository>().Unnamed(ChangeKind.Blueprint, e => e.LastFetchedUtc),
         For<BlueprintCacheEntry>().Unnamed(ChangeKind.Blueprint, e => e.FetchedUtc),
-        For<BlueprintRepositoryReleaseStaging>().Silent(RunState),
         For<BlueprintInstall>().Unnamed(ChangeKind.Blueprint),
         For<BlueprintInstallation>().Own(ChangeKind.Blueprint),
         For<WidgetRepository>().Unnamed(ChangeKind.Widget, e => e.LastFetchedUtc),
@@ -270,7 +232,6 @@ internal sealed partial class ChangeCatalogue
         For<WorkloadApplication>()
             .Group(ConfigGroup.Deployments, e => e.TypeId, e => e.IsEnabled, e => e.CreatedAtUtc)
             .Own(ChangeKind.Workload),
-        For<WorkloadApplicationRelease>().Silent("what a deployed version was, read by the deployer"),
         For<WorkloadInstance>()
             .Group(
                 ConfigGroup.Deployments, e => e.GroupInstanceId, e => e.GroupId, e => e.WorkloadId, e => e.State, e => e.StateMessage,
@@ -279,7 +240,6 @@ internal sealed partial class ChangeCatalogue
         For<WorkloadGroup>()
             .Group(ConfigGroup.Deployments, e => e.GroupId, e => e.SourceKey, e => e.InstalledVersion)
             .Unnamed(ChangeKind.Workload, e => e.UpdatedAtUtc, e => e.Version),
-        For<WorkloadInstallationRecord>().Silent("the identity of the installation"),
         For<RetainedVolume>()
             .Group(
                 ConfigGroup.Deployments, e => e.ClaimedByWorkloadInstanceId, e => e.ReattachedAtUtc, e => e.PurgedAtUtc,
@@ -289,7 +249,6 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.Upkeep, e => e.CompletedAtUtc)
             .Unnamed(ChangeKind.Workload, e => e.Version),
         For<WorkloadUpdateIntentStep>().Unnamed(ChangeKind.Workload, e => e.UpdatedAtUtc),
-        For<WorkloadSessionDiagnostics>().Silent(Logs),
         For<WorkloadSettingsRow>()
             .Group(ConfigGroup.Workloads, e => e.Document)
             .Unnamed(ChangeKind.Setting, e => e.UpdatedUtc),
@@ -303,10 +262,8 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.Alerts, e => e.Mode, e => e.UntilUtc)
             .Unnamed(ChangeKind.Alert),
         For<AlertUserDismissalRow>().Owner(ChangeKind.Alert, e => e.AlertId),
-        For<AlertUserStateRow>().Silent(Sessions),
         For<AlertDeliveryOutboxRow>()
-            .Group(ConfigGroup.Deliveries, e => e.State)
-            .Silent(Outbox),
+            .Group(ConfigGroup.Deliveries, e => e.State),
         For<UserNotificationRow>()
             .Group(ConfigGroup.Deliveries)
             .Owner(ChangeKind.Notification, e => e.UserId),
@@ -326,17 +283,5 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.ObjectStorage, e => e.Name, e => e.Kind, e => e.Settings, e => e.SecretCiphertext)
             .Unnamed(ChangeKind.ObjectStorage),
         For<ObjectStorageMigrationEntity>().Own(ChangeKind.ObjectStorage, e => e.CopiedObjects),
-        For<ObjectStorageEntity>().Silent("the stored blobs"),
-
-        For<AuditEntry>().Silent(Logs),
-        For<BlockedEgressEvent>().Silent(Logs),
-        For<DeviceCommandLog>().Silent(Logs),
-        For<DeviceEventLog>().Silent(Telemetry),
-        For<DeviceStateEvent>().Silent(Telemetry),
-        For<TelemetrySample>().Silent(Telemetry),
-        For<DeviceTelemetryHourlyRow>().Silent(Telemetry),
-        For<MediaPlaneViewerNegotiation>().Silent(Logs),
-        For<DeviceModelEvent>().Silent(Logs),
-        For<DeviceModelJob>().Silent(RunState),
     ];
 }

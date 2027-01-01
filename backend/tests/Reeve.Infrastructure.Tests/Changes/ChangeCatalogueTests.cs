@@ -171,29 +171,6 @@ public sealed class ChangeCatalogueTests
         tracked.Changes.Should().BeEquivalentTo(Deleted(typeof(Scene)).Changes);
     }
 
-    [Fact]
-    public void Every_entity_of_the_product_is_in_the_catalogue_with_properties_it_has() =>
-        ChangeCatalogue.Product.Faults(Models).Should().BeEmpty();
-
-    [Fact]
-    public void An_entity_without_an_entry_is_named()
-    {
-        using var db = new Strangers(Options<Strangers>().Options);
-
-        ChangeCatalogue.Product.Faults([db.Model]).Should().ContainSingle()
-            .Which.Should().Contain(nameof(Stranger)).And.Contain(nameof(ChangeCatalogue));
-    }
-
-    [Fact]
-    public void An_entry_that_names_a_property_the_entity_lacks_is_named()
-    {
-        using var db = new Strangers(Options<Strangers>().Options);
-        var catalogue = new ChangeCatalogue(
-            [new CatalogueEntry(typeof(Stranger), [new GroupRule(ConfigGroup.Home, ["Missing"])], [], null)]);
-
-        catalogue.Faults([db.Model]).Should().ContainSingle().Which.Should().Contain("Stranger.Missing");
-    }
-
     private static ChangeSet Updated(Type entity, string[] properties)
     {
         var changes = new ChangeSet();
@@ -229,14 +206,4 @@ public sealed class ChangeCatalogueTests
     private static DbContextOptionsBuilder<TContext> Options<TContext>()
         where TContext : DbContext =>
         new DbContextOptionsBuilder<TContext>().UseNpgsql("Host=unused").EnableServiceProviderCaching(false);
-
-    private sealed class Stranger
-    {
-        public Guid Id { get; set; }
-    }
-
-    private sealed class Strangers(DbContextOptions<Strangers> options) : DbContext(options)
-    {
-        public DbSet<Stranger> Rows => Set<Stranger>();
-    }
 }

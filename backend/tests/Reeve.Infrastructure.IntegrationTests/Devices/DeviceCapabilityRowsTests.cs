@@ -4,8 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.Plugins;
-using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -13,8 +11,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Devices;
 public sealed class DeviceCapabilityRowsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
-
-    private static readonly DeviceIngestViewCache Views = IngestViewCaching.Standalone(new TestClock(Now));
 
     [Fact]
     public async Task An_upsert_that_rewrites_what_the_row_holds_counts_as_nothing_written()
@@ -62,7 +58,7 @@ public sealed class DeviceCapabilityRowsTests
             new DeviceCapability(Guid.NewGuid(), device.Id, "battery", "Battery", false, "%"));
         await db.SaveChangesAsync();
 
-        await DeviceCapabilityRows.SyncAsync(db, Views, device.Id, proxy.Id,
+        await DeviceCapabilityRows.SyncAsync(db, device.Id, proxy.Id,
             [new DeviceCapabilityDefinition("temperature", "Temperature", false, "°C", null)], CancellationToken.None);
 
         var rows = await db.DeviceCapabilities.AsNoTracking().Where(c => c.LogicalDeviceId == device.Id)
@@ -86,9 +82,9 @@ public sealed class DeviceCapabilityRowsTests
                 CapabilityDescriptorSerialization.Options)));
         await db.SaveChangesAsync();
 
-        await DeviceCapabilityRows.SyncAsync(db, Views, device.Id, fallback.Id,
+        await DeviceCapabilityRows.SyncAsync(db, device.Id, fallback.Id,
             [new DeviceCapabilityDefinition("setpoint", "Setpoint", true, "F", null)], CancellationToken.None);
-        await DeviceCapabilityRows.SyncAsync(db, Views, device.Id, preferred.Id,
+        await DeviceCapabilityRows.SyncAsync(db, device.Id, preferred.Id,
             [new DeviceCapabilityDefinition("setpoint", "Target", false, "C", null)], CancellationToken.None);
 
         var row = await db.DeviceCapabilities.AsNoTracking().SingleAsync(c => c.LogicalDeviceId == device.Id);
@@ -130,7 +126,7 @@ public sealed class DeviceCapabilityRowsTests
         async Task<int> WritesOfAsync(IReadOnlyCollection<DeviceCapabilityDefinition> capabilities)
         {
             var before = counter.Total;
-            await DeviceCapabilityRows.SyncAsync(db, Views, device.Id, source.Id, capabilities, CancellationToken.None);
+            await DeviceCapabilityRows.SyncAsync(db, device.Id, source.Id, capabilities, CancellationToken.None);
             return counter.Commands.Skip(before).Count(command => !command.TrimStart().StartsWith("SELECT", StringComparison.Ordinal));
         }
     }
@@ -155,7 +151,7 @@ public sealed class DeviceCapabilityRowsTests
         db.DeviceCapabilities.Add(mode);
         await db.SaveChangesAsync();
 
-        await DeviceCapabilityRows.SyncAsync(db, Views, device.Id, source.Id, [changed], CancellationToken.None);
+        await DeviceCapabilityRows.SyncAsync(db, device.Id, source.Id, [changed], CancellationToken.None);
 
         var row = await db.DeviceCapabilities.AsNoTracking().SingleAsync(c => c.LogicalDeviceId == device.Id);
         row.Id.Should().Be(mode.Id);

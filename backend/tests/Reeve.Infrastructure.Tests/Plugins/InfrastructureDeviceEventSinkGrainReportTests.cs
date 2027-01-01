@@ -526,7 +526,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                     viewLoads.AddOrUpdate(id, 1, (_, count) => count + 1);
                     return Task.FromResult(ViewOf(id));
                 },
-                systemClock, new FakeClusterBus(), new DeviceIngestViewPending(), new FakeDeviceView());
+                systemClock, new FakeDeviceView());
             services.AddSingleton(views);
             TypedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
             services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
@@ -562,7 +562,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                     var previousActiveSourceId = device.ActiveSourceId;
                     device.RecordSourceHealth(call.ArgAt<Guid>(1), (SourceHealth)health, T0);
                     await db.SaveChangesAsync();
-                    views.Invalidate([device.Id]);
+                    views.Evict([device.Id], []);
                     return ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId);
                 });
 

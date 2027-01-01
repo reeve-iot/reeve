@@ -52,8 +52,6 @@ internal static class HelperContexts
                 scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, cancellationToken);
         },
         clock,
-        new FakeClusterBus(),
-        new DeviceIngestViewPending(),
         devices);
 
     private sealed class StoredDeviceView(IServiceScopeFactory scopes) : IConfigView<DeviceState>

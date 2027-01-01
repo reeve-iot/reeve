@@ -181,7 +181,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
                 .Returns(call =>
                 {
                     _storedHealth = call.ArgAt<ContractSourceHealth>(2);
-                    _views.Invalidate([LogicalDeviceId]);
+                    _views.Evict([LogicalDeviceId], []);
                     return Task.FromResult(false);
                 });
 
@@ -201,8 +201,6 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
             _views = new DeviceIngestViewCache(
                 (_, _) => Task.FromResult<DeviceIngestView?>(CameraView()),
                 Clock,
-                new FakeClusterBus(),
-                new DeviceIngestViewPending(),
                 new FakeDeviceView());
             services.AddSingleton(_views);
             _provider = services.BuildServiceProvider();

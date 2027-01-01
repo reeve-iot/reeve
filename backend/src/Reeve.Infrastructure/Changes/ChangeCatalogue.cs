@@ -29,32 +29,6 @@ internal sealed partial class ChangeCatalogue
 
     public Type? EntityNamed(string name) => names[name].SingleOrDefault();
 
-    public IReadOnlyList<string> Faults(IEnumerable<IModel> models)
-    {
-        var faults = new List<string>();
-        foreach (var entity in models.SelectMany(model => model.GetEntityTypes()))
-        {
-            if (!entries.TryGetValue(entity.ClrType, out var entry))
-            {
-                faults.Add(
-                    $"The entity {entity.ClrType.Name} has no entry in the change catalogue; add one to {nameof(ChangeCatalogue)} with the "
-                    + "groups and kinds it announces, or mark it silent with the reason.");
-                continue;
-            }
-
-            var named = entry.Groups.SelectMany(rule => rule.Properties)
-                .Concat(entry.Kinds.SelectMany(rule => rule.Columns.Properties))
-                .Concat(entry.Kinds.Select(rule => rule.Id.Column).OfType<string>());
-            faults.AddRange(named.Distinct()
-                .Where(property => entity.FindProperty(property) is null && entity.FindComplexProperty(property) is null)
-                .Select(property =>
-                    $"The change catalogue names {entity.ClrType.Name}.{property}, which the entity does not have; "
-                    + $"correct its entry in {nameof(ChangeCatalogue)}."));
-        }
-
-        return faults;
-    }
-
     public void Collect(EntityEntry tracked, ChangeSet changes)
     {
         switch (tracked.State)

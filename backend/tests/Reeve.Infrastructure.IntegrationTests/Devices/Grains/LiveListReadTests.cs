@@ -211,7 +211,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
         await using var database = world.Database();
         var outage = new PluginInstanceOutage(
             database, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), world.Clock, notifier,
-            Substitute.For<IDeviceRealtimeNotifier>(), world.IngestViews(services),
+            Substitute.For<IDeviceRealtimeNotifier>(),
             Options.Create(new AutomationFreshnessOptions()), world.States, new RecordingSourceSwitches(), NullLogger<PluginInstanceOutage>.Instance);
 
         await outage.RecordAsync(device.PluginInstanceId, CancellationToken.None);

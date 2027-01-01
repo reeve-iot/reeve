@@ -58,8 +58,6 @@ public sealed class WorkflowRunDeviceWaitTests
         var views = new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(view),
             Substitute.For<ISystemClock>(),
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
         wait = new WorkflowRunDeviceWait(executionId, new DevicePropertyWaits(states, views, ownerDeviceView, logger), delivered.Add);
     }

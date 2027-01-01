@@ -191,7 +191,7 @@ public sealed class PluginDeviceEventSinkOwnershipMaintenanceTests
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((sp, options) =>
         {
-            options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp).AddChangeInterceptor(sp.GetRequiredService<ChangeInterceptor>());
+            options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp);
         });
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();

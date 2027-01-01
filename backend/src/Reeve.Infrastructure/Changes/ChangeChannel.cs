@@ -46,7 +46,14 @@ public sealed partial class ChangeChannel(
             }
         }
 
-        await sending.ConfigureAwait(false);
+        if (changes.Groups.Any(group => !NoWriterWaitsFor(group)))
+        {
+            await sending.ConfigureAwait(false);
+        }
+        else
+        {
+            _ = ReportUnsentAsync(sending, changes);
+        }
     }
 
     internal async Task ReceiveAsync(ChangeMessage message, CancellationToken ct)
@@ -91,6 +98,20 @@ public sealed partial class ChangeChannel(
         }
     }
 
+    private async Task ReportUnsentAsync(Task sending, ChangeSet changes)
+    {
+        try
+        {
+            await sending.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogSendFailed(
+                logger, exception, string.Join(", ", changes.Groups),
+                string.Join(", ", changes.Changes.Select(change => change.Kind).Distinct()));
+        }
+    }
+
     private async Task FollowAsync(object follower, Func<Task> follow)
     {
         try
@@ -119,6 +140,9 @@ public sealed partial class ChangeChannel(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The configuration group {Group} was saved, but this replica did not wait for its reload; the change applies here with the next load.")]
     private static partial void LogReloadMissed(ILogger logger, Exception exception, ConfigGroup group);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A change of the configuration groups [{Groups}] and of [{Kinds}] was saved, but the other replicas could not be told.")]
+    private static partial void LogSendFailed(ILogger logger, Exception exception, string groups, string kinds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Follower} could not follow a saved change.")]
     private static partial void LogFollowerFailed(ILogger logger, Exception exception, string follower);

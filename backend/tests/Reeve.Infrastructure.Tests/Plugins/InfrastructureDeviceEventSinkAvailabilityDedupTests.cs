@@ -47,8 +47,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         services.AddSingleton(new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(null),
             clock,
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView()));
         using var provider = services.BuildServiceProvider();
 
@@ -709,7 +707,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             {
                 cachedHealth = call.ArgAt<ContractSourceHealth>(2);
                 cachedByHost = false;
-                if (recordInvalidatesView) ingestViewCache?.Invalidate([logicalDeviceId]);
+                if (recordInvalidatesView) ingestViewCache?.Evict([logicalDeviceId], []);
                 return Task.FromResult(false);
             });
 
@@ -742,8 +740,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                     : AvailabilityView(logicalDeviceId, sourceId, sourceKey, cachedHealth, cachedByHost));
             },
             clock,
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
         services.AddSingleton(ingestViewCache);
         var provider = services.BuildServiceProvider();
@@ -772,7 +768,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             {
                 cachedHealth = health;
                 cachedByHost = byHost;
-                ingestViewCache.Invalidate([logicalDeviceId]);
+                ingestViewCache.Evict([logicalDeviceId], []);
             },
             other => otherViews[other.LogicalDeviceId] = AvailabilityView(
                 other.LogicalDeviceId, other.DeviceSourceId, other.ExternalId, ContractSourceHealth.Offline),
@@ -795,7 +791,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                 };
                 otherViews[moved.LogicalDeviceId] = AvailabilityView(
                     moved.LogicalDeviceId, moved.DeviceSourceId, sourceKey, ContractSourceHealth.Offline);
-                ingestViewCache.Invalidate([logicalDeviceId, moved.LogicalDeviceId]);
+                ingestViewCache.Evict([logicalDeviceId, moved.LogicalDeviceId], []);
             });
     }
 

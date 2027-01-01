@@ -62,8 +62,6 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
                     OutboundActiveDescriptor = null,
                 }),
                 clock,
-                new FakeClusterBus(),
-                new DeviceIngestViewPending(),
                 new FakeDeviceView());
             var provider = Substitute.For<IServiceProvider>();
             provider.GetService(typeof(IPluginDeviceRuntimeService)).Returns(runtime);

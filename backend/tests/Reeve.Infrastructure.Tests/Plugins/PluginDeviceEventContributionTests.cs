@@ -61,8 +61,6 @@ public sealed class PluginDeviceEventContributionTests
                     : null);
             },
             new TestClock(DateTimeOffset.UtcNow),
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
 
     private static DeviceEventOccurredEvent Detection(string type = DeviceEventTypeTokens.CameraObjectDetected) =>

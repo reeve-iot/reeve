@@ -2,9 +2,11 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Reeve.Application.Abstractions;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -15,22 +17,21 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class DeviceIngestViewInvalidationInterceptorTests : IDisposable
+public sealed class DeviceIngestViewChangeTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 2, 10, 0, 0, TimeSpan.Zero);
 
     private readonly FakeClusterBus _bus = new();
-    private readonly DeviceIngestViewPending _pending = new();
     private readonly FakeLiveDeviceStates _liveStates = new();
     private readonly Dictionary<Guid, DeviceIngestView> _rows = new();
     private readonly List<Guid> _reads = [];
     private readonly DeviceIngestViewCache _cache;
-    private readonly DeviceIngestViewInvalidationInterceptor _interceptor;
+    private readonly ChangeInterceptor _interceptor;
     private readonly ReeveDbContext _db = new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
         .Options);
 
-    public DeviceIngestViewInvalidationInterceptorTests()
+    public DeviceIngestViewChangeTests()
     {
         _cache = new DeviceIngestViewCache(
             (id, _) =>
@@ -39,10 +40,9 @@ public sealed class DeviceIngestViewInvalidationInterceptorTests : IDisposable
                 return Task.FromResult(_rows.GetValueOrDefault(id));
             },
             new TestClock(Now),
-            _bus,
-            _pending,
-new FakeDeviceView());
-        _interceptor = new DeviceIngestViewInvalidationInterceptor(_pending, () => _cache, () => _liveStates, NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance);
+            new FakeDeviceView());
+        var channel = ChannelOver(_cache, _bus);
+        _interceptor = new ChangeInterceptor(() => channel, NullLogger<ChangeInterceptor>.Instance);
     }
 
     [Fact]
@@ -140,8 +140,9 @@ new FakeDeviceView());
         await SaveAsync();
 
         _bus.Published.Should().ContainSingle()
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().Equal(device.Id);
+            .Which.Payload.Should().BeOfType<ChangeMessage>()
+            .Which.Changes.Should().ContainSingle(change => change.Kind == nameof(ChangeKind.Device))
+            .Which.Ids.Should().Equal(device.Id);
         await AssertRereadOnceAsync(device.Id);
     }
 
@@ -200,15 +201,12 @@ new FakeDeviceView());
     }
 
     [Fact]
-    public async Task A_save_that_changes_nothing_the_view_carries_keeps_it()
+    public async Task A_save_of_runtime_columns_keeps_the_view_and_tells_nobody()
     {
         var (device, source) = await TrackCachedAsync();
         var state = new DeviceCurrentState(source.Id, null, Now, Now);
         _db.Attach(state);
 
-        device.Rename("lamp two", Now.AddMinutes(1));
-        device.RenameSource(source.Id, "ceiling", Now.AddMinutes(2));
-        device.AssignRoom(Guid.NewGuid(), Now.AddMinutes(3));
         state.Update(JsonDocument.Parse("""{"on":true}"""), Now.AddMinutes(4), Now.AddMinutes(4));
         await SaveAsync();
         await _cache.GetAsync(device.Id, default);
@@ -218,23 +216,36 @@ new FakeDeviceView());
     }
 
     [Fact]
-    public async Task One_save_announces_every_changed_device_to_peers_in_one_hint()
+    public async Task Another_replica_drops_the_views_of_the_devices_one_save_changed()
     {
         var (first, firstSource) = await TrackCachedAsync();
         var (second, secondSource) = await TrackCachedAsync();
-        await TrackCachedAsync();
+        var read = new List<Guid>();
+        using var elsewhere = new DeviceIngestViewCache(
+            (id, _) =>
+            {
+                read.Add(id);
+                return Task.FromResult(_rows.GetValueOrDefault(id));
+            },
+            new TestClock(Now),
+            new FakeDeviceView());
+        await elsewhere.GetAsync(first.Id, default);
+        await elsewhere.GetAsync(second.Id, default);
+        read.Clear();
 
         first.RecordSourceHealth(firstSource.Id, SourceHealth.Offline, Now.AddMinutes(1));
         second.RecordSourceHealth(secondSource.Id, SourceHealth.Offline, Now.AddMinutes(1));
         await SaveAsync();
+        var message = (ChangeMessage)_bus.Published.Should().ContainSingle().Which.Payload!;
+        await ChannelOver(elsewhere, new FakeClusterBus()).ReceiveAsync(message, CancellationToken.None);
+        await elsewhere.GetAsync(first.Id, default);
+        await elsewhere.GetAsync(second.Id, default);
 
-        _bus.Published.Should().ContainSingle()
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().BeEquivalentTo(new[] { first.Id, second.Id });
+        read.Should().Equal(first.Id, second.Id);
     }
 
     [Fact]
-    public async Task A_structural_change_evicts_the_view_here_and_publishes_nothing()
+    public async Task A_structural_change_evicts_the_view()
     {
         var (device, source) = await TrackCachedAsync();
         var (moved, _) = await TrackCachedAsync();
@@ -250,11 +261,10 @@ new FakeDeviceView());
 
         await AssertRereadOnceAsync(device.Id);
         await AssertRereadOnceAsync(moved.Id);
-        _bus.Published.Should().BeEmpty("peers see a structure change through the device pass");
     }
 
     [Fact]
-    public async Task A_backup_source_moved_between_devices_evicts_both_here_and_publishes_nothing()
+    public async Task A_backup_source_moved_between_devices_evicts_both()
     {
         var (first, _) = await TrackCachedAsync();
         var (second, _) = await TrackCachedAsync();
@@ -268,87 +278,6 @@ new FakeDeviceView());
 
         await AssertRereadOnceAsync(first.Id);
         await AssertRereadOnceAsync(second.Id);
-        _bus.Published.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task An_active_source_moved_between_devices_evicts_both_here_and_publishes_the_device_that_switched()
-    {
-        var (first, moved) = await TrackCachedAsync();
-        var (second, _) = await TrackCachedAsync();
-
-        AttachNew(first, "spare", Now.AddMinutes(1));
-        first.DetachSource(moved.Id, Now.AddMinutes(2));
-        second.AttachSource(moved, Now.AddMinutes(2));
-        await SaveAsync();
-
-        await AssertRereadOnceAsync(first.Id);
-        await AssertRereadOnceAsync(second.Id);
-        _bus.Published.Should().ContainSingle()
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().Equal(first.Id);
-    }
-
-    [Fact]
-    public async Task A_health_or_last_active_change_publishes_the_device()
-    {
-        var (health, healthSource) = await TrackCachedAsync();
-        var (active, _) = await TrackCachedAsync();
-
-        health.RecordSourceHealth(healthSource.Id, SourceHealth.Offline, Now.AddMinutes(1));
-        _db.Entry(active).Property(d => d.LastActiveSourceId).CurrentValue = Guid.NewGuid();
-        await SaveAsync();
-
-        _bus.Published.Should().ContainSingle()
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().BeEquivalentTo(new[] { health.Id, active.Id });
-        await AssertRereadOnceAsync(health.Id);
-        await AssertRereadOnceAsync(active.Id);
-    }
-
-    [Fact]
-    public async Task A_channel_label_or_descriptor_change_still_publishes()
-    {
-        var (labelled, _) = await TrackCachedAsync();
-        var (described, source) = await TrackCachedAsync();
-
-        _db.DeviceChannelLabels.Add(new DeviceChannelLabel(Guid.NewGuid(), labelled.Id, "switch", 1, "Left"));
-        _db.DeviceCurrentStates.Add(new DeviceCurrentState(
-            source.Id, null, Now, Now, capabilityDescriptorJson: JsonDocument.Parse("""{"capabilities":[]}""")));
-        await SaveAsync();
-
-        _bus.Published.Should().ContainSingle()
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().BeEquivalentTo(new[] { labelled.Id, described.Id });
-    }
-
-    [Fact]
-    public async Task A_save_with_both_kinds_publishes_the_device()
-    {
-        var (device, source) = await TrackCachedAsync();
-
-        device.SetFreshnessTtlSecondsOverride(120, Now.AddMinutes(1));
-        device.RecordSourceHealth(source.Id, SourceHealth.Offline, Now.AddMinutes(1));
-        await SaveAsync();
-
-        _bus.Published.Should().ContainSingle()
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().Equal(device.Id);
-        await AssertRereadOnceAsync(device.Id);
-    }
-
-    [Fact]
-    public async Task A_source_row_changed_in_both_kinds_publishes_its_device()
-    {
-        var (device, source) = await TrackCachedAsync();
-
-        device.RecordSourceHealth(source.Id, SourceHealth.Offline, Now.AddMinutes(1));
-        _db.Entry(source).Property(s => s.Priority).CurrentValue = 4;
-        await SaveAsync();
-
-        _bus.Published.Should().ContainSingle()
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().Equal(device.Id);
     }
 
     [Fact]
@@ -357,54 +286,13 @@ new FakeDeviceView());
         var (device, _) = await TrackCachedAsync();
 
         device.SetFreshnessTtlSecondsOverride(120, Now.AddMinutes(1));
+        var evicted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _cache.Invalidated += _ => evicted.TrySetResult();
         await _interceptor.SavingChangesAsync(ContextData(), default);
         await _interceptor.SaveChangesFailedAsync(ErrorData());
+        await evicted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await AssertRereadOnceAsync(device.Id);
-    }
-
-    [Fact]
-    public async Task A_change_saved_inside_a_transaction_drops_the_view_only_when_it_ends()
-    {
-        var (device, _) = await TrackCachedAsync();
-
-        device.SetFreshnessTtlSecondsOverride(120, Now.AddMinutes(1));
-        await _interceptor.SavingChangesAsync(ContextData(), default);
-        _db.ChangeTracker.AcceptAllChanges();
-        await _cache.GetAsync(device.Id, default);
-        _reads.Should().BeEmpty();
-
-        await _interceptor.TransactionCommittedAsync(null!, TransactionEndData());
-
-        await AssertRereadOnceAsync(device.Id);
-    }
-
-    [Fact]
-    public async Task A_transaction_that_fails_to_commit_still_drops_the_view_because_its_outcome_is_unknown()
-    {
-        var (device, _) = await TrackCachedAsync();
-
-        device.SetFreshnessTtlSecondsOverride(120, Now.AddMinutes(1));
-        await _interceptor.SavingChangesAsync(ContextData(), default);
-        await _interceptor.TransactionFailedAsync(
-            null!,
-            new TransactionErrorEventData(null!, (_, _) => "", null!, _db, Guid.NewGuid(), Guid.NewGuid(), true, "Commit", new InvalidOperationException("connection lost"), Now, TimeSpan.Zero));
-
-        await AssertRereadOnceAsync(device.Id);
-    }
-
-    [Fact]
-    public async Task A_descriptor_push_names_its_device_when_the_source_is_tracked_so_peers_do_not_scan()
-    {
-        var (device, source) = await TrackCachedAsync();
-
-        _db.DeviceCurrentStates.Add(new DeviceCurrentState(
-            source.Id, null, Now, Now, capabilityDescriptorJson: JsonDocument.Parse("""{"capabilities":[]}""")));
-        await SaveAsync();
-
-        var hint = _bus.Published.Should().ContainSingle().Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>().Subject;
-        hint.LogicalDeviceIds.Should().Equal(device.Id);
-        hint.SourceIds.Should().BeEmpty();
     }
 
     [Fact]
@@ -417,18 +305,6 @@ new FakeDeviceView());
         _db.DeviceCurrentStates.Add(new DeviceCurrentState(
             source.Id, null, Now, Now, capabilityDescriptorJson: JsonDocument.Parse("""{"capabilities":[]}""")));
         await SaveAsync();
-
-        await AssertRereadOnceAsync(device.Id);
-    }
-
-    [Fact]
-    public async Task A_rolled_back_transaction_still_drops_the_view_because_its_outcome_is_unknown()
-    {
-        var (device, _) = await TrackCachedAsync();
-
-        device.SetFreshnessTtlSecondsOverride(120, Now.AddMinutes(1));
-        await _interceptor.SavingChangesAsync(ContextData(), default);
-        await _interceptor.TransactionRolledBackAsync(null!, TransactionEndData());
 
         await AssertRereadOnceAsync(device.Id);
     }
@@ -497,42 +373,6 @@ new FakeDeviceView());
     }
 
     [Fact]
-    public async Task A_reset_inside_a_transaction_waits_for_the_commit_and_names_every_device_at_once()
-    {
-        var (first, _) = await TrackCachedAsync();
-        var (second, _) = await TrackCachedAsync();
-
-        _db.LogicalDevices.Remove(first);
-        await _interceptor.SavingChangesAsync(ContextData(), default);
-        _db.ChangeTracker.AcceptAllChanges();
-        _db.LogicalDevices.Remove(second);
-        await _interceptor.SavingChangesAsync(ContextData(), default);
-        _liveStates.Resets.Should().BeEmpty();
-
-        await _interceptor.TransactionCommittedAsync(null!, TransactionEndData());
-
-        _liveStates.Resets.Should().ContainSingle().Which.Should().BeEquivalentTo(new[] { first.Id, second.Id });
-    }
-
-    [Fact]
-    public async Task A_rolled_back_or_failed_change_resets_nothing()
-    {
-        var (first, _) = await TrackCachedAsync();
-        var (second, _) = await TrackCachedAsync();
-
-        _db.LogicalDevices.Remove(first);
-        await _interceptor.SavingChangesAsync(ContextData(), default);
-        await _interceptor.TransactionRolledBackAsync(null!, TransactionEndData());
-        _db.ChangeTracker.AcceptAllChanges();
-        _db.LogicalDevices.Remove(second);
-        await _interceptor.SavingChangesAsync(ContextData(), default);
-        await _interceptor.SaveChangesFailedAsync(ErrorData());
-        await _interceptor.TransactionCommittedAsync(null!, TransactionEndData());
-
-        _liveStates.Resets.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task A_reset_that_fails_does_not_fail_the_save()
     {
         var (device, _) = await TrackCachedAsync();
@@ -584,8 +424,9 @@ new FakeDeviceView());
     private DbContextErrorEventData ErrorData() =>
         new(null!, (_, _) => "", _db, new DbUpdateException("save failed"));
 
-    private TransactionEndEventData TransactionEndData() =>
-        new(null!, (_, _) => "", null!, _db, Guid.NewGuid(), Guid.NewGuid(), true, Now, TimeSpan.Zero);
+    private ChangeChannel ChannelOver(DeviceIngestViewCache cache, FakeClusterBus bus) => new(
+        [], [new DeviceIngestViewFollower(() => cache)], [new DeviceGrainResetFollower(() => _liveStates)], bus, TimeProvider.System,
+        NullLogger<ChangeChannel>.Instance);
 
     public void Dispose()
     {

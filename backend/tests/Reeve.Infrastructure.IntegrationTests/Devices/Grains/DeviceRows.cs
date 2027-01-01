@@ -104,8 +104,6 @@ internal static class DeviceRows
                         scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, cancellationToken);
                 },
                 Substitute.For<ISystemClock>(),
-                new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
-                new DeviceIngestViewPending(),
                 new FakeDeviceView());
         });
     }

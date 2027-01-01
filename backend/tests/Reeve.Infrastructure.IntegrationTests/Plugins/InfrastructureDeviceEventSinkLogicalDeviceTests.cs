@@ -391,7 +391,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
                 scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
                 scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), clock, notifier,
                 scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>(),
-                scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>(),
                 Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions()),
                 new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
                 Substitute.For<ILogger<PluginInstanceOutage>>());

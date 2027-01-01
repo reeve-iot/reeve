@@ -18,8 +18,6 @@ public static class ClusterChannels
 
     public const string HubRelay = "hub_relay";
 
-    public const string DeviceIngestViewChanged = "device_ingest_view_changed";
-
     public const string PoolMembershipChanged = "pool_membership_changed";
 
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
@@ -35,7 +33,6 @@ public static class ClusterChannels
         WorkloadReconcileRequest,
         HubCredentialRevoked,
         HubRelay,
-        DeviceIngestViewChanged,
         PoolMembershipChanged,
         MatterBridgeButtonPress,
         Changes,

@@ -53,7 +53,7 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
         await using var home = await StartAsync(deviceCount);
         using var statements = new MarkedStatements();
         await home.Link.RebuildOnceAsync(CancellationToken.None);
-        home.Replica.Services.GetRequiredService<DeviceIngestViewCache>().InvalidateAll();
+        home.Replica.Services.GetRequiredService<DeviceIngestViewCache>().EvictAll();
 
         var sent = await statements.OfAsync(() => home.Link.RebuildOnceAsync(CancellationToken.None));
 

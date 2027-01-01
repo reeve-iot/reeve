@@ -132,8 +132,6 @@ public sealed class CameraMotionRepeatersTests
                         : null);
                 },
                 new TestClock(Start),
-                new FakeClusterBus(),
-                new DeviceIngestViewPending(),
                 new FakeDeviceView());
 
             Repeaters = new CameraMotionRepeaters(InstanceId, scopes, _views, (_, _, _) => Task.FromResult(StillMoves), Time, Log);
@@ -145,13 +143,13 @@ public sealed class CameraMotionRepeatersTests
         public void MoveSource(Guid? to)
         {
             Current = to;
-            _views.Invalidate([CameraA, CameraB]);
+            _views.Evict([CameraA, CameraB], []);
         }
 
         public void DeleteDevices()
         {
             DeviceTypes.Clear();
-            _views.Invalidate([CameraA, CameraB]);
+            _views.Evict([CameraA, CameraB], []);
         }
 
         public async Task WaitForGateCallsAsync(int count = 1)

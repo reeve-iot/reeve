@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
@@ -116,6 +117,22 @@ public sealed class ChangeChannelTests
 
         replica.Applied.Should().Equal(new Change(ChangeKind.Device, Device));
         bus.Published.Should().ContainSingle().Which.Item1.Should().Be(ClusterChannels.Changes);
+    }
+
+    [Fact]
+    public async Task A_writer_of_kinds_alone_or_of_groups_nobody_waits_for_does_not_wait_for_the_message()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = Substitute.For<IClusterBus>();
+        slow.PublishAsync(Arg.Any<string>(), Arg.Any<ChangeMessage>(), Arg.Any<CancellationToken>()).Returns(held.Task);
+        var waiting = new ChangeChannel(
+            [references.Snapshot(ConfigGroup.References, time)], [replica], [], slow, time, NullLogger<ChangeChannel>.Instance);
+
+        await waiting.PublishAsync(ChangeSet.Of(new Change(ChangeKind.Device, Device)), CancellationToken.None).Guarded();
+        await waiting.PublishAsync(ChangeSet.Of(ConfigGroup.References), CancellationToken.None).Guarded();
+
+        slow.ReceivedCalls().Should().HaveCount(2);
+        held.SetException(new InvalidOperationException("no bus"));
     }
 
     [Fact]

@@ -13,7 +13,6 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class DeviceIngestViewCacheTests : IDisposable
 {
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 10, 2, 10, 0, 0, TimeSpan.Zero));
-    private readonly FakeClusterBus _bus = new();
     private readonly Dictionary<Guid, DeviceIngestView> _rows = new();
     private readonly List<Guid> _reads = [];
     private readonly FakeDeviceView _devices = new();
@@ -28,8 +27,6 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
                 return Task.FromResult(_rows.GetValueOrDefault(id));
             },
             _clock,
-            _bus,
-            new DeviceIngestViewPending(),
             _devices);
     }
 
@@ -57,19 +54,16 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task A_local_invalidation_forces_exactly_one_reread_and_tells_peers()
+    public async Task An_eviction_forces_exactly_one_reread()
     {
         var id = Stored();
         await _cache.GetAsync(id, default);
 
-        _cache.Invalidate([id]);
+        _cache.Evict([id], []);
         await _cache.GetAsync(id, default);
         await _cache.GetAsync(id, default);
 
         _reads.Should().Equal(id, id);
-        _bus.Published.Should().ContainSingle(p => p.Channel == ClusterChannels.DeviceIngestViewChanged)
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
-            .Which.LogicalDeviceIds.Should().Equal(id);
     }
 
     [Fact]
@@ -81,7 +75,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         await _cache.GetAsync(untouched, default);
         _reads.Clear();
 
-        _cache.Invalidate([changed]);
+        _cache.Evict([changed], []);
         await _cache.GetAsync(changed, default);
         await _cache.GetAsync(untouched, default);
 
@@ -98,7 +92,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         await _cache.GetAsync(other, default);
         _reads.Clear();
 
-        _cache.Invalidate([], [sourceId]);
+        _cache.Evict([], [sourceId]);
         await _cache.GetAsync(holder, default);
         await _cache.GetAsync(other, default);
 
@@ -124,14 +118,6 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         _cache.RememberUnknownSource(instanceId, externalId, _cache.LookupToken);
         _clock.UtcNow += TimeSpan.FromSeconds(16);
         _cache.IsUnknownSource(instanceId, externalId).Should().BeFalse();
-    }
-
-    [Fact]
-    public void Invalidating_a_source_lookup_publishes_nothing()
-    {
-        _cache.InvalidateSourceLookup(Guid.NewGuid(), "source-1");
-
-        _bus.Published.Should().BeEmpty("peers learn an adopted source from the device configuration, not from a hint");
     }
 
     [Fact]
@@ -182,57 +168,12 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task A_hint_from_a_peer_forces_exactly_one_reread_and_is_not_echoed()
-    {
-        var id = Stored();
-        await _cache.GetAsync(id, default);
-
-        await _bus.DeliverAsync(
-            ClusterChannels.DeviceIngestViewChanged,
-            new DeviceIngestViewInvalidation([id], []));
-        await _cache.GetAsync(id, default);
-        await _cache.GetAsync(id, default);
-
-        _reads.Should().Equal(id, id);
-        _bus.Published.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_reconnect_drops_every_view_because_hints_may_have_been_missed()
-    {
-        var a = Stored();
-        var b = Stored();
-        await _cache.GetAsync(a, default);
-        await _cache.GetAsync(b, default);
-        _reads.Clear();
-
-        await _bus.TriggerReconcileAsync(ClusterChannels.DeviceIngestViewChanged);
-        await _cache.GetAsync(a, default);
-        await _cache.GetAsync(b, default);
-
-        _reads.Should().BeEquivalentTo(new[] { a, b });
-        _bus.Published.Should().ContainSingle(p => p.Channel == ClusterChannels.DeviceIngestViewChanged)
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>().Which.All.Should().BeTrue();
-    }
-
-    [Fact]
     public void Invalidate_all_clears_negative_source_lookups()
     {
         var instanceId = Guid.NewGuid();
         _cache.RememberUnknownSource(instanceId, "unadopted", _cache.LookupToken);
 
-        _cache.InvalidateAll();
-
-        _cache.IsUnknownSource(instanceId, "unadopted").Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_reconnect_clears_negative_source_lookups()
-    {
-        var instanceId = Guid.NewGuid();
-        _cache.RememberUnknownSource(instanceId, "unadopted", _cache.LookupToken);
-
-        await _bus.TriggerReconcileAsync(ClusterChannels.DeviceIngestViewChanged);
+        _cache.EvictAll();
 
         _cache.IsUnknownSource(instanceId, "unadopted").Should().BeFalse();
     }
@@ -249,7 +190,6 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         await _cache.GetAsync(id, default);
 
         _reads.Should().Equal(id, id);
-        _bus.Published.Should().BeEmpty("a change of the devices reaches every replica by itself");
     }
 
     [Fact]
@@ -275,7 +215,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         var reads = 0;
         using var cache = new DeviceIngestViewCache(
             (_, _) => ++reads == 1 ? gate.Task : Task.FromResult<DeviceIngestView?>(ViewOf(id)),
-            _clock, _bus, new DeviceIngestViewPending(), _devices);
+            _clock, _devices);
         var inFlight = cache.GetAsync(id, default).AsTask();
 
         Install(Changed(id));
@@ -302,55 +242,6 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task An_empty_peer_hint_does_not_cancel_an_in_flight_view_load()
-    {
-        var id = Guid.NewGuid();
-        var gate = new TaskCompletionSource<DeviceIngestView?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var reads = 0;
-        using var cache = new DeviceIngestViewCache(
-            (_, _) => { reads++; return gate.Task; }, _clock, _bus, new DeviceIngestViewPending(), new FakeDeviceView());
-        var pending = cache.GetAsync(id, default).AsTask();
-
-        await _bus.DeliverAsync(ClusterChannels.DeviceIngestViewChanged, new DeviceIngestViewInvalidation([], []));
-        gate.SetResult(ViewOf(id));
-        await pending;
-        await cache.GetAsync(id, default);
-
-        reads.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_clear_all_hint_from_a_peer_drops_every_view_without_an_echo()
-    {
-        var a = Stored();
-        var b = Stored();
-        await _cache.GetAsync(a, default);
-        await _cache.GetAsync(b, default);
-        _reads.Clear();
-
-        await _bus.DeliverAsync(ClusterChannels.DeviceIngestViewChanged, new DeviceIngestViewInvalidation([], [], All: true));
-        await _cache.GetAsync(a, default);
-        await _cache.GetAsync(b, default);
-
-        _reads.Should().BeEquivalentTo(new[] { a, b });
-        _bus.Published.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Invalidating_all_drops_every_view_here_and_tells_peers()
-    {
-        var id = Stored();
-        await _cache.GetAsync(id, default);
-
-        _cache.InvalidateAll();
-        await _cache.GetAsync(id, default);
-
-        _reads.Should().Equal(id, id);
-        _bus.Published.Should().ContainSingle(p => p.Channel == ClusterChannels.DeviceIngestViewChanged)
-            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>().Which.All.Should().BeTrue();
-    }
-
-    [Fact]
     public async Task A_batch_loads_a_view_once_even_when_the_cache_declines_to_keep_it()
     {
         var id = Guid.NewGuid();
@@ -360,12 +251,10 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
             (_, _) =>
             {
                 reads++;
-                cache!.Invalidate([Guid.NewGuid()]);
+                cache!.Evict([Guid.NewGuid()], []);
                 return Task.FromResult<DeviceIngestView?>(ViewOf(id));
             },
             _clock,
-            _bus,
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
         using var owned = cache;
         var batch = new DeviceIngestBatch(cache);
@@ -398,7 +287,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         await _cache.GetAsync(id, default);
 
         _rows.Remove(id);
-        _cache.Invalidate([id]);
+        _cache.Evict([id], []);
 
         (await _cache.GetAsync(id, default)).Should().BeNull();
         _cache.Count.Should().Be(0);
@@ -451,12 +340,10 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         using var cache = new DeviceIngestViewCache(
             (_, _) => ++reads == 1 ? gate.Task : Task.FromResult<DeviceIngestView?>(ViewOf(id)),
             _clock,
-            _bus,
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
 
         var inFlight = cache.GetAsync(id, default).AsTask();
-        cache.Invalidate([id]);
+        cache.Evict([id], []);
         gate.SetResult(ViewOf(id));
         await inFlight;
         await cache.GetAsync(id, default);
@@ -494,14 +381,12 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         using var cache = new DeviceIngestViewCache(
             (key, _) => Task.FromResult<DeviceIngestView?>(ViewOf(key)),
             _clock,
-            _bus,
-            new DeviceIngestViewPending(),
             new FakeDeviceView(),
             (_, _) => rows.Task);
         var dropped = await cache.GetAsync(id, default);
 
         var filling = cache.FillCapabilitiesAsync([dropped!], default);
-        cache.Invalidate([id]);
+        cache.EvictLocal(id);
         rows.SetResult(Capabilities((id, "Power")));
         await filling;
 
@@ -515,8 +400,6 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         Func<IReadOnlyCollection<Guid>, Task<ILookup<Guid, DeviceCapabilityResponse>>> load) => new(
         (_, _) => Task.FromResult<DeviceIngestView?>(null),
         _clock,
-        _bus,
-        new DeviceIngestViewPending(),
         new FakeDeviceView(),
         (ids, _) => load(ids));
 

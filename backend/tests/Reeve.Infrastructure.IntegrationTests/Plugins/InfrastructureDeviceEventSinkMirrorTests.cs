@@ -247,7 +247,7 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.Health, SourceHealth.Offline).SetProperty(p => p.OfflineByHost, true),
                 TestContext.Current.CancellationToken);
-        provider.GetRequiredService<DeviceIngestViewCache>().Invalidate([deviceId]);
+        provider.GetRequiredService<DeviceIngestViewCache>().Evict([deviceId], []);
 
         var pushed = new ConcurrentQueue<DeviceAvailabilityChangedEvent>();
         notifier.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(pushed.Enqueue), Arg.Any<CancellationToken>())

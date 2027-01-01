@@ -835,9 +835,10 @@ checked for a [repeated announcement](device-model.md#a-repeated-announcement-is
 would be checked again forever. A fill that finishes after its view was dropped stays on that view. The stored times
 the device state writer moves do not drop a view; the device grain holds the newer captured time.
 
-No configuration group reads `device_capabilities`, so a raw write of it
-[declares none](#configuration-writes-are-announced-from-the-statements-themselves). The cache sees only tracked saves
-of it by itself: a bulk or raw write that changed a row calls `InvalidateAfterCommit` of the cache.
+No configuration group reads `device_capabilities`; a write of it announces the device that holds the row. A raw or bulk
+write names that device in its declaration, and a move of rows names both devices. A declared raw command announces even
+when it changed no row, so the writer compares with the stored rows first and sends a statement only for those that
+differ.
 
 The read of one device and the bulk read answer from these views, the configuration and access state and the device
 grain, and query no device table of their own. A field added to that answer is held by one of them.

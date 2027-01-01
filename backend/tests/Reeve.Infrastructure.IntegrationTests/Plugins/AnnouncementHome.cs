@@ -105,8 +105,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((provider, options) => options
             .UseNpgsql(connectionString).UseTimescaleDb()
-            .WithIngestViewCaching(provider)
-            .AddChangeInterceptor(provider.GetRequiredService<ChangeInterceptor>()));
+            .WithIngestViewCaching(provider));
         services.AddSingleton<ISystemClock>(home.Clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
@@ -186,13 +185,10 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         other.Bus.Published.Clear();
         foreach (var (channel, payload) in published)
         {
+            await Bus.DeliverAsync(channel, payload);
             if (channel == ClusterChannels.Changes)
             {
                 await ReloadDevicesAsync();
-            }
-            else
-            {
-                await Bus.DeliverAsync(channel, payload);
             }
         }
     }

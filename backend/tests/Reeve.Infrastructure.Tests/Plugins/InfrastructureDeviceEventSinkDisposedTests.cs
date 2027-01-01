@@ -38,8 +38,6 @@ public sealed class InfrastructureDeviceEventSinkDisposedTests
             new DeviceIngestViewCache(
                 (_, _) => Task.FromResult<DeviceIngestView?>(null),
                 clock,
-                new FakeClusterBus(),
-                new DeviceIngestViewPending(),
                 new FakeDeviceView()),
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()),
             new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>()),

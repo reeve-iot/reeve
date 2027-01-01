@@ -583,7 +583,7 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             using var scope = provider.CreateScope();
             await scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>()
                 .RecordSourceHealthAsync(CamId, sourceId, ContractSourceHealth.Offline, At, cancellationToken: CancellationToken.None);
-            provider.GetRequiredService<DeviceIngestViewCache>().InvalidateAll();
+            provider.GetRequiredService<DeviceIngestViewCache>().EvictAll();
         }
 
         public IReadOnlyList<Beat> BeatsFor(Guid deviceId) => [.. gate.Beats.Skip(read).Where(b => b.DeviceId == deviceId)];

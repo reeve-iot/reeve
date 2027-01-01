@@ -292,7 +292,7 @@ public sealed class DeviceModelLockOrderTests
         var (gate, _) = Gate(db);
         return new PluginInstanceOutage(db, gate, clock,
             notifier ?? Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceRealtimeNotifier>(),
-            IngestViewCaching.Standalone(clock), Options.Create(new AutomationFreshnessOptions()),
+            Options.Create(new AutomationFreshnessOptions()),
             new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
             NullLogger<PluginInstanceOutage>.Instance);
     }
