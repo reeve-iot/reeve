@@ -114,8 +114,8 @@ public class LocationServicePresenceFreshnessTests
         state!.LastSeenAtUtc.Should().BeCloseTo(now.AddMinutes(30), TimeSpan.FromSeconds(1));
         state.RawPayloadJson!.RootElement.GetProperty("presence").GetString()
             .Should().Be("home", "a fix that cannot be classified must not erase the last classification");
-        state.CapturedAtUtc.Should().BeCloseTo(now, TimeSpan.FromSeconds(1),
-            "the payload was captured when the home still had coordinates — only the contact is new");
+        state.CapturedAtUtc.Should().BeCloseTo(now.AddMinutes(30), TimeSpan.FromSeconds(1),
+            "the held value was reported again, and silence counts from the last report");
     }
 
     [Fact]

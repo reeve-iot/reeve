@@ -212,6 +212,42 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
     unmount()
   })
 
+  it.each([true, false])('applies silent %s from an event older than the listed entry, and nothing else', async (silent) => {
+    const entry = {
+      id: 'dev-1',
+      deviceType: 'Sensor',
+      capturedAtUtc: '2026-06-04T12:00:00Z',
+      lastSeenAtUtc: '2026-06-04T12:00:00Z',
+      freshness: 'fresh',
+      silent: !silent,
+      canonicalState,
+    }
+    const detail = { ...entry, state: { state: 'ON' }, recentCommands: [] }
+    queryClient.setQueryData(queryKeys.typedDevices, [entry])
+    queryClient.setQueryData(queryKeys.typedDevice('dev-1'), detail)
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+    act(() => {
+      getStateChangedHandler()!({
+        deviceId: 'dev-1',
+        state: { state: 'OFF' },
+        capturedAtUtc: '2026-06-03T10:00:00Z',
+        lastSeenAtUtc: '2026-06-03T10:00:00Z',
+        freshness: 'stale',
+        silent,
+        canonicalState: {},
+      })
+    })
+
+    expect(queryClient.getQueryData(queryKeys.typedDevices)).toEqual([{ ...entry, silent }])
+    expect(queryClient.getQueryData(queryKeys.typedDevice('dev-1'))).toEqual(detail)
+    expect(invalidate).not.toHaveBeenCalled()
+    invalidate.mockRestore()
+    unmount()
+  })
+
   it('merges canonicalState into the cached per-device detail entry', async () => {
     queryClient.setQueryData(queryKeys.typedDevice('dev-2'), {
       id: 'dev-2',

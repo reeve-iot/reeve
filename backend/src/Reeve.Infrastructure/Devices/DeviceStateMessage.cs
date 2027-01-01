@@ -12,7 +12,8 @@ internal sealed record SpokenState(
     JsonElement? Raw,
     IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? Values,
     DateTimeOffset CapturedAtUtc,
-    DateTimeOffset? LastSeenAtUtc);
+    DateTimeOffset? LastSeenAtUtc,
+    DateTimeOffset? LastReportAtUtc);
 
 internal abstract record DeviceStateMessage
 {
@@ -43,7 +44,7 @@ internal abstract record DeviceStateMessage
             device.Id, spoken.Raw, spoken.CapturedAtUtc, lastSeen ?? now, label, device.DeviceType, spoken.Values)
         {
             DeviceSourceId = spoken.SourceId,
-            Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, lastSeen, now, options),
+            Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, spoken.LastReportAtUtc, now, options),
             SourceCanonicalState = spoken.Values,
             SourceState = spoken.Raw,
         });

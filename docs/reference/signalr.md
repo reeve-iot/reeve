@@ -113,6 +113,8 @@ A device's values and its definition are separate messages.
   (a null descriptor means there is none) and it has no capture time.
 
 `deviceStateChanged` gives the values, the freshness and the silence that a read of the device gives at that moment.
+For a device that can go silent, it is also sent without a report when the device goes silent, when that is taken back,
+and when its type, silence window or sources change. A client applies `silent` from it even when the message is older than what the client holds.
 `deviceSourceStateChanged` gives the values and the freshness that a read of that source gives. The
 [device model](../architecture/device-model.md#availability-health-and-freshness) lists where a message and a read
 differ.

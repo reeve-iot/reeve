@@ -108,7 +108,7 @@ internal sealed class HomeElectricityReader(
                 || string.Equals(device.Availability, nameof(DeviceAvailability.Orphaned), StringComparison.OrdinalIgnoreCase),
             device.DeviceType,
             device.FreshnessTtlSecondsOverride,
-            device.LastSeenAtUtc,
+            device.CapturedAtUtc,
             now,
             freshness);
 

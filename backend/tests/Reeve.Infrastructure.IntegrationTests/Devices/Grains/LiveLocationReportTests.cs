@@ -28,7 +28,7 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
     private const double AwayLatitude = 51;
 
     [Fact]
-    public async Task A_report_without_a_home_position_keeps_the_presence_the_grain_holds()
+    public async Task A_report_without_a_home_position_reports_the_presence_the_grain_holds_again()
     {
         var userId = await world.SeedMemberAsync();
         await using var database = world.Database();
@@ -60,7 +60,8 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
         await world.Writer.FlushAsync(CancellationToken.None);
         var kept = (await world.RowAsync(source.SourceId))!;
         Presence(kept.RawJson).Should().Be("away");
-        kept.CapturedAtUtc.Should().Be(before.CapturedAtUtc);
+        kept.CapturedAtUtc.Should().Be(later);
+        kept.Version.Should().BeGreaterThan(before.Version);
         (await LastSeenAsync(database, source.SourceId)).Should().Be(later);
 
         await world.ReportAsync(reporter, null, """{"presence":"home"}""");

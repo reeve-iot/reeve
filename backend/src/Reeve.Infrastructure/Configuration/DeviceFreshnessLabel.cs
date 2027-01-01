@@ -45,11 +45,13 @@ internal static class DeviceFreshnessLabel
             return false;
         }
 
-        var cadence = PresenceDeviceTypes.Contains(deviceType)
-            || BatteryCadenceDeviceTypes.Contains(deviceType)
-            || (overrideSeconds is > 0 && SafetySensorTypes.Contains(deviceType));
-        return cadence && now - observedAtUtc.Value > options.SilentAfter;
+        return CanBeSilent(deviceType, overrideSeconds) && now - observedAtUtc.Value > options.SilentAfter;
     }
+
+    public static bool CanBeSilent(string deviceType, int? overrideSeconds) =>
+        PresenceDeviceTypes.Contains(deviceType)
+        || BatteryCadenceDeviceTypes.Contains(deviceType)
+        || (overrideSeconds is > 0 && SafetySensorTypes.Contains(deviceType));
 
     public static string Compute(
         DeviceAvailability availability,

@@ -28,10 +28,10 @@ internal static class HomeElectricity
         bool offline,
         string? deviceType,
         int? silenceWindowSeconds,
-        DateTimeOffset? lastSeenAtUtc,
+        DateTimeOffset? lastReportAtUtc,
         DateTimeOffset now,
         AutomationFreshnessOptions freshness) =>
-        offline || DeviceFreshnessLabel.IsSilent(deviceType, silenceWindowSeconds, lastSeenAtUtc, now, freshness);
+        offline || DeviceFreshnessLabel.IsSilent(deviceType, silenceWindowSeconds, lastReportAtUtc, now, freshness);
 
     public static Task<List<Meter>> LoadMetersAsync(ReeveDbContext dbContext, CancellationToken ct) =>
         dbContext.UtilityMeters

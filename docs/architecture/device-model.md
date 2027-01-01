@@ -478,11 +478,12 @@ written as telemetry.
   count as ready for the [wait after a start](automation.md#one-clock-grain-serves-every-schedule). "Silent"
   (`SilentAfterSeconds`, default one day) is a separate verdict for a sensor or a presence reporter, and for a smoke,
   carbon monoxide or gas detector only when the device has its own window; the threshold is never the window. The Matter
-  bridge shows a silent device as unreachable. Clients read reachability from availability, not from this
+  bridge shows a silent device as unreachable. Silence counts from the last state report: a changed capability
+  declaration moves "last seen" and not this time. Clients read reachability from availability, not from this
   label ([constraints](constraints.md#reachability-is-read-from-availability-not-from-the-freshness-label)).
 - **A pushed state follows the same rules as a read.** The [state messages](../reference/signalr.md#device-state-and-device-definition)
-  take the label and "silent" from the time the source was last heard, not from the time the device claims for its
-  reading. They differ from a read in four ways:
+  take the label from the time the source was last heard and "silent" from its last state report, never from the time
+  the device claims for its reading. They differ from a read in five ways:
   - Only a switch of the active source asks about the adapter session. A read can answer "stale" for a lost session
     without any message.
   - After a switch, or a new declaration of the active source, the capture time is the time of that change, because
@@ -490,7 +491,14 @@ written as telemetry.
   - The last-heard time of a message is never empty. A source with no state carries the time of the message, with the
     label "unknown".
   - A location source sends a message only when the presence changes, so a repeated location report moves the
-    last-heard time in reads only.
+    last-heard time in reads only. It ends a silence through the message below.
+  - The message about a silence gives the last state report as the last-heard time. After a changed capability
+    declaration, the label on an open client can therefore step back until its next read.
+- **A silence is pushed.** A silent device sends nothing, so one [home singleton](constraints.md#exactly-one-in-the-home-is-a-home-singleton)
+  watches the devices that can go silent and sends the state message of the active source when the answer changes,
+  within a minute. Reports do not call it: each pass walks a list in memory and asks a device only when its day can have
+  passed, and every minute while it is silent. It reads the report times with one statement when it starts, then sends
+  every silent device once. A change of a device's type, window or sources sends the current message.
 - **The automation freshness gate suppresses only the side effect.** State is always persisted. A state change whose
   source-reported age exceeds `StaleTtlSeconds` (default 120; 0 disables) is dropped at the trigger seam, and so is the
   change of a helper [computed from it](automation.md#evaluation). A missing source

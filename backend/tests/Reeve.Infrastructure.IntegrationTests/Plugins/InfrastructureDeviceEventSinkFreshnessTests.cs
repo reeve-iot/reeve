@@ -257,7 +257,11 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
 
         clock.UtcNow = At.AddHours(25);
         captured.Clear();
-        await sink.DeviceCapabilitiesChangedAsync("gas-quiet", descriptor, CancellationToken.None);
+        var redeclared = CanonicalAvailability.For(DeviceType.GasDetector)
+            .Toggle("gasdetector.gasDetected", controllable: false)
+            .Toggle("gasdetector.faultDetected", controllable: false)
+            .Build();
+        await sink.DeviceCapabilitiesChangedAsync("gas-quiet", redeclared, CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
 
         captured.Should().Contain(e => e.DeviceId == deviceId)

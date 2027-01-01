@@ -758,7 +758,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var canonicalStateMap = canonicalState is null ? null : CanonicalDeviceStateMap.Build(canonicalState, descriptor);
         var spoken = new SpokenState(
             resolution.DeviceSourceId, reportedState, canonicalStateMap,
-            held is null || declaredByActive ? now : held.CapturedAtUtc, held?.LastSeenAtUtc);
+            held is null || declaredByActive ? now : held.CapturedAtUtc, held?.LastSeenAtUtc, held?.CapturedAtUtc);
         var push = PushOf(
             realtimeNotifier,
             DeviceStateMessage.Of(DeviceFacts.Of(logicalDevice), spoken, now, freshness),
@@ -1307,7 +1307,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _channelWarnings.LogUndeclaredStateChannels(applied.Resolution.DeviceSourceId,
             update.CanonicalState, applied.ReportingDescriptor);
         var spoken = new SpokenState(
-            applied.Resolution.DeviceSourceId, applied.Storable.StateElement, applied.ReportingCanonicalStateMap, now, now);
+            applied.Resolution.DeviceSourceId, applied.Storable.StateElement, applied.ReportingCanonicalStateMap, now, now, now);
         batch.Notifications.Add(PushOf(
             batch.RealtimeNotifier,
             DeviceStateMessage.Of(applied.Device, spoken, now, freshness),
