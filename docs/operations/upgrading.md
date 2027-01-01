@@ -58,6 +58,10 @@ After the upgrade:
 
 The backend applies pending migrations at boot, then runs the reference-data seeders, the bootstrap administrator and repository seeds. In a fleet, one replica takes the boot lock and initialises while the others wait for it. Nothing has to be run by hand.
 
+Utility meters are filled from the stored telemetry by the [background step](running-multiple-replicas.md) `meter-hours`,
+which first runs within a minute of the backend's start; until it has filled a meter, pages say that its history is being
+added up.
+
 **Migration order.** Under the boot lock, the migrators run in this order: the workflow library, the host, the workload engine.
 
 **Plugin type ids.** Every start checks, after the host and workload migrations, that every plugin type id stored for installations, instances, grants, auto-update subscriptions, workload modules and workload instances is lower case with no surrounding whitespace. Otherwise it refuses and names each table and id. An installation, instance or workload instance in another form comes from a plugin whose manifest declared upper case and that an earlier release installed, possibly an older replica still serving during a roll: delete its instances and uninstall the type with that release, then install a release that declares the lower-case id. Do not rewrite those values, because plugin secrets and workloads are keyed by them. A grant, an auto-update subscription or a workload module in another form can also come from an API call that spelled the id differently, or outlive an uninstall: rewrite it to the lower-case id the installed plugin declares, or delete it when no such plugin is installed.

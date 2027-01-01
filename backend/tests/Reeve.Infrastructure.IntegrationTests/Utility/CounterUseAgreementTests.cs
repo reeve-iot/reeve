@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.Utility.Hours;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Utility;
@@ -31,13 +33,15 @@ public sealed class CounterUseAgreementTests
     private sealed record Fixture(
         AnalyticsService Analytics,
         UtilityAggregationService Aggregation,
-        ConsumptionCalculationService Consumption,
+        MeterUseReader Reader,
+        TimeProvider Clock,
         UtilityMeter Meter,
         Guid UserId,
         Guid DeviceId,
         ReeveDbContext Db);
 
-    private static async Task<Fixture> SeedAsync(IEnumerable<(double Minute, double Value, string Unit)>? readings = null)
+    private static async Task<Fixture> SeedAsync(
+        IEnumerable<(double Minute, double Value, string Unit)>? readings = null, DateTimeOffset? now = null)
     {
         var db = TestDbContextFactory.Create(nameof(CounterUseAgreementTests) + Guid.NewGuid());
         var user = new User(Guid.NewGuid(), "u", "u", "u@example.com", UserStatus.Active, false);
@@ -50,14 +54,15 @@ public sealed class CounterUseAgreementTests
         var meter = new UtilityMeter(Guid.NewGuid(), "TV", Domain.Entities.UtilityType.Electricity, device.Id, "energy", "watt_hour",
             Domain.Entities.MeasurementKind.CumulativeCounter, null, null, true, null, From);
         db.UtilityMeters.Add(meter);
-        await db.SaveChangesAsync();
+        var clock = new FakeTimeProvider(now ?? From.AddDays(2));
+        await StoredHours.FillAsync(db, clock);
 
         var analytics = new AnalyticsService(db, TestAccessContexts.Create(db),
             new Reeve.Application.Analytics.AnalyticsSourceSelector(TimeSpan.FromDays(7)),
             new DeviceTelemetryHourlyQueries(db), TestAnalyticsMetrics.Create());
-        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-        var aggregation = new UtilityAggregationService(db, consumption, Substitute.For<ITariffEvaluationService>(), new PermissiveFilter(db), HomeConfigs.Default);
-        return new Fixture(analytics, aggregation, consumption, meter, user.Id, device.Id, db);
+        var reader = StoredHours.Reader(db, clock);
+        var aggregation = new UtilityAggregationService(db, reader, Substitute.For<ITariffEvaluationService>(), new PermissiveFilter(db), HomeConfigs.Default);
+        return new Fixture(analytics, aggregation, reader, clock, meter, user.Id, device.Id, db);
     }
 
     [Fact]
@@ -73,7 +78,7 @@ public sealed class CounterUseAgreementTests
         var stats = await f.Analytics.GetStatisticsAsync(f.UserId,
             new StatisticsRequest(From, To, [new AnalyticsSeriesConfig(f.DeviceId, "energy")], ["use"]));
 
-        var total = await f.Consumption.CalculateAsync(f.Meter, From, To, CancellationToken.None);
+        var total = await StoredHours.UseAsync(f.Db, f.Clock, f.Meter, From, To);
 
         var aggregation = await f.Aggregation.GetAggregationAsync(f.UserId,
             new UtilityAggregationRequest(["Electricity"], null, null, null, null, From, To, UtilityGranularity.Hour, UtilityGroupBy.Meter, false));
@@ -82,7 +87,7 @@ public sealed class CounterUseAgreementTests
         use.Should().Contain(p => p.Bucket == To.AddMinutes(-15) && Math.Abs(p.Value - 405) < 1e-9);
         use.Sum(p => p.Value).Should().BeApproximately(ExpectedWh, 1e-9);
         stats.Rows.Single().Use.Should().BeApproximately(ExpectedWh, 1e-9);
-        total.RawValue.Should().BeApproximately(ExpectedWh, 1e-9);
+        (total.NormalizedValue * 1000).Should().BeApproximately(ExpectedWh, 1e-9);
         aggregation.Rows.Single().Usage.Should().BeApproximately(ExpectedWh / 1000, 1e-9);
         aggregation.TimeSeries.Sum(p => p.Usage).Should().BeApproximately(ExpectedWh / 1000, 1e-9);
     }
@@ -93,19 +98,19 @@ public sealed class CounterUseAgreementTests
         var readings = Enumerable.Range(0, 10 * 24 * 4)
             .Select(i => ((double)(i * 15 + 10), 1000.0 + i * 3, "watt_hour"))
             .Append((10.0 * 24 * 60 + 20, 9000.0, "watt_hour"));
-        var f = await SeedAsync(readings);
+        var f = await SeedAsync(readings, From.AddDays(10).AddMinutes(45));
         await f.Db.Database.ExecuteSqlRawAsync("CALL refresh_continuous_aggregate('telemetry.device_telemetry_hourly', NULL, NULL);");
         var wideFrom = From.AddMinutes(20);
         var wideTo = From.AddDays(10).AddMinutes(30);
 
-        var total = await f.Consumption.CalculateAsync(f.Meter, wideFrom, wideTo, CancellationToken.None);
+        var total = await StoredHours.UseAsync(f.Db, f.Clock, f.Meter, wideFrom, wideTo);
         var stats = await f.Analytics.GetStatisticsAsync(f.UserId,
             new StatisticsRequest(wideFrom, wideTo, [new AnalyticsSeriesConfig(f.DeviceId, "energy")], ["use"]));
         var chart = await f.Analytics.GetChartDataAsync(f.UserId,
             new HistoricalChartRequest(wideFrom, wideTo, [new AnalyticsSeriesConfig(f.DeviceId, "energy")]));
 
         const double ExpectedWh = 9000 - 1000;
-        total.RawValue.Should().BeApproximately(ExpectedWh, 1e-6);
+        (total.NormalizedValue * 1000).Should().BeApproximately(ExpectedWh - 9 + 6, 1e-6, "the stored first hour is split by time");
         stats.Rows.Single().Use.Should().BeApproximately(ExpectedWh, 1e-6);
         chart.Series.Single().Use!.Sum(p => p.Value).Should().BeApproximately(ExpectedWh, 1e-6);
     }
@@ -135,9 +140,9 @@ public sealed class CounterUseAgreementTests
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Consumption Charge", TariffComponentType.PerUsage, "EnergyUsage", null, 0.15, "USD/kWh"));
         f.Db.TariffPlans.Add(plan);
         await f.Db.SaveChangesAsync();
-        var tariffs = new TariffEvaluationService(f.Consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
+        var tariffs = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TariffEvaluationService>.Instance);
-        var aggregation = new UtilityAggregationService(f.Db, f.Consumption, tariffs, new PermissiveFilter(f.Db), HomeConfigs.Default);
+        var aggregation = new UtilityAggregationService(f.Db, f.Reader, tariffs, new PermissiveFilter(f.Db), HomeConfigs.Default);
 
         async Task<UtilityAggregationRow> Row(DateTimeOffset from, DateTimeOffset to) => (await aggregation.GetAggregationAsync(f.UserId,
             new UtilityAggregationRequest(["Electricity"], [f.Meter.Id], null, null, plan.Id, from, to, "None", UtilityGroupBy.Meter, false))).Rows.Single();
@@ -159,7 +164,7 @@ public sealed class CounterUseAgreementTests
         async Task<double[]> Wh(Func<DateTimeOffset, DateTimeOffset, Task<double>> read) =>
             [await read(edges[0], edges[1]), await read(edges[1], edges[2]), await read(edges[2], edges[3]), await read(edges[0], edges[3])];
 
-        var consumption = await Wh(async (a, b) => (await f.Consumption.CalculateAsync(f.Meter, a, b, CancellationToken.None)).RawValue);
+        var consumption = await Wh(async (a, b) => (await StoredHours.UseAsync(f.Db, f.Clock, f.Meter, a, b)).NormalizedValue * 1000);
         var statistics = await Wh(async (a, b) => (await f.Analytics.GetStatisticsAsync(f.UserId,
             new StatisticsRequest(a, b, [new AnalyticsSeriesConfig(f.DeviceId, "energy")], ["use"]))).Rows.Single().Use ?? 0);
         var buckets = await Wh(async (a, b) => (await f.Aggregation.GetAggregationAsync(f.UserId,
@@ -215,9 +220,9 @@ public sealed class CounterUseAgreementTests
         plan.AddVariable(rate);
         f.Db.TariffPlans.Add(plan);
         await f.Db.SaveChangesAsync();
-        var tariffs = new TariffEvaluationService(f.Consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
+        var tariffs = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TariffEvaluationService>.Instance);
-        var aggregation = new UtilityAggregationService(f.Db, f.Consumption, tariffs, new PermissiveFilter(f.Db), HomeConfigs.Default);
+        var aggregation = new UtilityAggregationService(f.Db, f.Reader, tariffs, new PermissiveFilter(f.Db), HomeConfigs.Default);
 
         var utility = await aggregation.GetAggregationAsync(f.UserId, new UtilityAggregationRequest(
             ["Electricity"], null, null, null, plan.Id, From.AddHours(1), From.AddHours(12), UtilityGranularity.Hour, UtilityGroupBy.Meter, false));

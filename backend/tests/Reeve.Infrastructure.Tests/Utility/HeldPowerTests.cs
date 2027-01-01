@@ -3,7 +3,8 @@ using AwesomeAssertions;
 using Reeve.Application.Utility;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Tests.Utility.Hours;
+using Reeve.Infrastructure.Utility.Hours;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Utility;
@@ -32,7 +33,7 @@ public sealed class HeldPowerTests
     {
         var stored = Stored(watts, from: -48, until: DayEnd);
 
-        var result = Usage(SampleSlicingHelper.HoldUntil(stored, At(DayEnd)), 0, DayEnd);
+        var result = Usage(Held(stored, DayEnd), 0, DayEnd);
 
         result.NormalizedValue.Should().BeApproximately(expectedKwh, expectedKwh * 0.03, day);
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
@@ -43,14 +44,13 @@ public sealed class HeldPowerTests
     {
         var stored = Stored(h => h < 8 ? 0 : 2000, from: -48, until: DayEnd);
 
-        Usage(SampleSlicingHelper.HoldUntil(stored, At(DayEnd)), 0, 8).NormalizedValue.Should().Be(0);
+        Usage(Held(stored, DayEnd), 0, 8).NormalizedValue.Should().Be(0);
     }
 
     [Fact]
     public void Hours_and_tariff_windows_each_bill_what_was_drawn_in_them_and_add_up_to_the_day()
     {
-        var samples = SampleSlicingHelper.HoldUntil(
-            Stored(h => h is >= 20 and < 23 ? 1000 : 0, from: -48, until: DayEnd), At(DayEnd));
+        var samples = Held(Stored(h => h is >= 20 and < 23 ? 1000 : 0, from: -48, until: DayEnd), DayEnd);
 
         var hours = Enumerable.Range(0, 24).Select(hour => Usage(samples, hour, hour + 1).NormalizedValue).ToList();
 
@@ -66,7 +66,7 @@ public sealed class HeldPowerTests
         double[] readAt = [8.5, 12, 19.9, 20.1, 23];
 
         var totals = readAt
-            .Select(now => Usage(SampleSlicingHelper.HoldUntil(Stored(h => h is >= 8 and < 20 ? 1000 : 0, from: -48, until: now), At(now)), 0, DayEnd))
+            .Select(now => Usage(Held(Stored(h => h is >= 8 and < 20 ? 1000 : 0, from: -48, until: now), now), 0, DayEnd))
             .Select(usage => Math.Round(usage.NormalizedValue, 2));
 
         totals.Should().Equal(0.5, 4, 11.9, 12, 12);
@@ -75,7 +75,7 @@ public sealed class HeldPowerTests
     [Fact]
     public void The_last_value_ends_where_it_is_held_to()
     {
-        var samples = SampleSlicingHelper.HoldUntil(Stored(_ => 1000, from: 0, until: 6), At(6));
+        var samples = Held(Stored(_ => 1000, from: 0, until: 6), 6);
 
         Usage(samples, 0, DayEnd).NormalizedValue.Should().BeApproximately(6, 1e-9);
         Usage(samples, 7, 8).Flags.Should().Equal(UsageQualityFlag.MissingSamples);
@@ -83,22 +83,23 @@ public sealed class HeldPowerTests
 
     [Fact]
     public void Nothing_is_held_when_nothing_was_read() =>
-        SampleSlicingHelper.HoldUntil([], At(DayEnd)).Should().BeEmpty();
+        Usage(Held([], DayEnd), 0, DayEnd).Measured.Should().BeFalse();
 
     private static double Flicker(double hour) => (int)Math.Round(hour * 360) % 2 == 0 ? 0.4 : 0.5;
 
     private static DateTimeOffset At(double hours) => Midnight.AddTicks((long)Math.Round(hours * TimeSpan.TicksPerHour));
 
-    private static UsageResult Usage(IReadOnlyList<SamplePoint> samples, double from, double to) =>
-        ConsumptionCalculator.Calculate(
-            SampleSlicingHelper.Slice(samples, At(from), At(to), MeasurementKind.InstantaneousPower), MeasurementKind.InstantaneousPower, "W");
+    private static MeterUse Held(IReadOnlyList<(DateTimeOffset At, double Value)> readings, double until) =>
+        Profiles.Read(MeasurementKind.InstantaneousPower, "W", At(-48), At(48), At(until), readings);
 
-    private static List<SamplePoint> Stored(Func<double, double> watts, double from, double until)
+    private static UsageResult Usage(MeterUse use, double from, double to) => use.In(At(from), At(to));
+
+    private static List<(DateTimeOffset At, double Value)> Stored(Func<double, double> watts, double from, double until)
     {
         var last = new TelemetryLastValues();
         var series = new TelemetrySeriesKey(Guid.NewGuid(), "power");
         var device = Guid.NewGuid();
-        var stored = new List<SamplePoint>();
+        var stored = new List<(DateTimeOffset At, double Value)>();
         for (var second = (long)(from * 3600); second < until * 3600; second += 10)
         {
             var hour = second / 3600.0;
@@ -106,7 +107,7 @@ public sealed class HeldPowerTests
             var reading = new TelemetryReading(series, device, TelemetryValueKind.Number, value.ToString("R", CultureInfo.InvariantCulture),
                 value, null, null, "W", At(hour), null, ReportedByMessage: true);
             var plan = TelemetryAppendPlanner.Plan([reading], last, new HashSet<(Guid, string)>(), TimeSpan.FromMinutes(2));
-            stored.AddRange(plan.Rows.Select(row => new SamplePoint(row.Sample.RecordedAtUtc, row.Sample.NumericValue!.Value)));
+            stored.AddRange(plan.Rows.Select(row => (row.Sample.RecordedAtUtc, row.Sample.NumericValue!.Value)));
             last.Advance(plan.Advances);
         }
 

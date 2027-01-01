@@ -1,5 +1,7 @@
 using System.Collections.Frozen;
 using AwesomeAssertions;
+using Reeve.Infrastructure.IntegrationTests.Utility;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -158,8 +160,14 @@ public sealed class InfrastructureDeviceEventSinkDeltaUsageTests
         await sink.WaitForSinkFlushAsync();
     }
 
-    private static async Task<double> UsageAsync(Persistence.ReeveDbContext db, UtilityMeter meter) =>
-        (await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, At.AddMinutes(-1), At.AddMinutes(5), CancellationToken.None)).RawValue;
+    private static async Task<double> UsageAsync(Persistence.ReeveDbContext db, UtilityMeter meter)
+    {
+        var saved = await db.UtilityMeters.AsNoTracking()
+            .SingleAsync(m => m.SourceDeviceId == meter.SourceDeviceId && m.SourceProperty == meter.SourceProperty);
+        var clock = new FakeTimeProvider(At.AddMinutes(5));
+        await StoredHours.FillAsync(db, clock);
+        return (await StoredHours.UseAsync(db, clock, saved, At.AddMinutes(-1), At.AddMinutes(5))).NormalizedValue;
+    }
 
     private static Task<int> CountAsync(Persistence.ReeveDbContext db, Guid deviceId, string metric) =>
         db.TelemetrySamples.CountAsync(t => t.LogicalDeviceId == deviceId && t.MetricName == metric);

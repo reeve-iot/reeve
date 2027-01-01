@@ -74,7 +74,7 @@ internal static class ConfigTables
         Of<DeviceCurrentState>(ConfigGroup.Matter, e => e.CapabilityDescriptorJson),
 
         Of<EgressAllowlistEntry>(ConfigGroup.Egress, e => e.Kind, e => e.Pattern, e => e.Enabled),
-        Of<UtilityMeter>(ConfigGroup.UtilityMeters, e => e.SourceDeviceId, e => e.SourceProperty, e => e.MeasurementKind),
+        Of<UtilityMeter>(ConfigGroup.UtilityMeters, e => e.SourceDeviceId, e => e.SourceProperty, e => e.Unit, e => e.MeasurementKind),
         Of<Home>(
             ConfigGroup.Home, e => e.Name, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters, e => e.TimeZoneId, e => e.Locale,
             e => e.Currency),

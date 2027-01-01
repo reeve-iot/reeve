@@ -382,7 +382,10 @@ public sealed record UtilityAggregationResponse(
     IReadOnlyCollection<UtilityAggregationRow> Rows,
     UtilityScopeInfo Scope,
     IReadOnlyCollection<UtilityTimeSeriesPoint> TimeSeries,
-    double EstimatedTotalCost);
+    double EstimatedTotalCost)
+{
+    public bool HistoryPending { get; init; }
+}
 
 public sealed record UtilityAggregationRow(
     string GroupKey,

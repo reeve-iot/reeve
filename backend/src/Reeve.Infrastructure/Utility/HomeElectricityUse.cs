@@ -30,7 +30,7 @@ internal static class HomeElectricityUse
         UtilityDeviceAccessFilter accessFilter,
         Guid userId,
         IReadOnlyCollection<UtilityMeter> viewableMeters,
-        MeterReadings readings,
+        PeriodUse period,
         bool narrowedByToken,
         CancellationToken ct)
     {
@@ -42,10 +42,10 @@ internal static class HomeElectricityUse
             .ToDictionary(m => m.Id);
         var tree = HomeElectricity.TreeOf(nodes, devices.Visible);
 
-        var giving = await MeasureSuppliesAsync(tree, meters, readings);
+        var giving = meters.Keys.Where(id => Gives(period.Totals[id])).ToHashSet();
         var supply = HomeElectricity.SupplyOf(tree, meter => giving.Contains(meter.Id));
         var counted = supply.Basis == HomeElectricityBasis.AllDevices
-            ? await CountEveryDeviceAsync(tree, devices, meters, readings, giving)
+            ? await CountEveryDeviceAsync(tree, devices, meters, period, giving)
             : supply.Counted.Select(node => meters[node.Id]).ToList();
 
         var measuredDevices = counted.Where(m => giving.Contains(m.Id)).Select(m => m.SourceDeviceId).ToHashSet();
@@ -98,35 +98,7 @@ internal static class HomeElectricityUse
             nameable);
     }
 
-    private static async Task MeasureAsync(MeterReadings readings, UtilityMeter meter, HashSet<Guid> giving)
-    {
-        if ((await readings.MeasureAsync(meter)).Measured)
-        {
-            giving.Add(meter.Id);
-        }
-    }
-
-    private static async Task<HashSet<Guid>> MeasureSuppliesAsync(
-        HomeElectricity.Tree tree,
-        Dictionary<Guid, UtilityMeter> meters,
-        MeterReadings readings)
-    {
-        var giving = new HashSet<Guid>();
-        var behind = new Queue<HomeElectricity.Meter>(tree.Supplies);
-        while (behind.TryDequeue(out var node))
-        {
-            await MeasureAsync(readings, meters[node.Id], giving);
-            if (!giving.Contains(node.Id))
-            {
-                foreach (var child in tree.Behind[node.Id])
-                {
-                    behind.Enqueue(child);
-                }
-            }
-        }
-
-        return giving;
-    }
+    private static bool Gives(UsageResult usage) => usage.Measured || usage.HistoryPending;
 
     private static void CountByCounters(
         Devices devices,
@@ -154,7 +126,7 @@ internal static class HomeElectricityUse
         HomeElectricity.Tree tree,
         Devices devices,
         Dictionary<Guid, UtilityMeter> meters,
-        MeterReadings readings,
+        PeriodUse period,
         HashSet<Guid> giving)
     {
         var supplyReads = HomeElectricity.ReadBySupplies(tree);
@@ -180,11 +152,8 @@ internal static class HomeElectricityUse
             CountByCounters(devices, device, own, properties, counted, counters);
         }
 
-        await readings.MeasureCountersAsync(counters);
-        foreach (var meter in counted)
-        {
-            await MeasureAsync(readings, meter, giving);
-        }
+        await period.LoadCountersAsync(counters);
+        giving.UnionWith(counted.Where(m => Gives(period.Totals[m.Id])).Select(m => m.Id));
 
         if (counted.Any(m => giving.Contains(m.Id)))
         {

@@ -92,9 +92,11 @@ every test factory and the design-time factory included, registers the Timescale
 | `telemetry.media_plane_viewer_negotiations` | `StartedAt` | 62 days | none |
 | `automations.webhook_invocations` | `Timestamp` | 90 days | none |
 | `core.user_locations` | `RecordedAtUtc` | 30 days | none |
+| `utility.meter_hours` | `HourUtc` | 1825 days | none |
 
 The primary key of every hypertable the host declares starts with its time column, so none of them has a separate
-index on that column.
+index on that column. The exception is `utility.meter_hours`: its key is the meter and the hour, because every read
+names its meters.
 
 - Converting a populated table into a hypertable is irreversible in practice. Reversing it is a manual
   multi-step procedure (drop the foreign key, decompress chunks, de-register the hypertable, swap the
@@ -248,14 +250,15 @@ step series that changed twice inside one bucket keeps only the later report.
 
 ### Counters
 
-**The server computes a counter's use once, and every consumer reads it.** A series stored in an energy unit
-is a cumulative counter, in any spelling the meter unit table knows (`watt_hour`, `Wh`, `kilowatt_hour`,
-`kWh`). `ChartSeriesSemantics.WattHoursPerUnit` is the one test, and it gives the factor too: each reading is
-converted to watt-hours before the arithmetic, so a series that mixes spellings is read correctly and `use` is
-always in watt-hours. One function, `CounterUse`, holds the arithmetic, and its readings come from one feed,
-`CounterReadingFeed`, for every consumer: the chart's `use` per bucket, the statistics row's `use`, the
-consumption total behind the utility meters, the utility aggregation buckets and the usage that tariff
-evaluation prices. The SPA decides nothing.
+**One function, `CounterUse`, holds a counter's arithmetic**, for charts, statistics and utility meters. A series
+stored in an energy unit is a cumulative counter, in any spelling the meter unit table knows (`watt_hour`, `Wh`,
+`kilowatt_hour`, `kWh`). `ChartSeriesSemantics.WattHoursPerUnit` is the one test, and it gives the factor too: each
+reading is converted to watt-hours before the arithmetic, so a series that mixes spellings is read correctly and `use`
+is always in watt-hours. `CounterReadingFeed` supplies the readings of the chart's `use` per bucket, the statistics
+row's `use` and the device counters that have no meter but count in the home's use. Utility meters read their
+[stored hours](#stored-meter-hours). The SPA decides nothing.
+
+The rules below that name windows, baselines and the hourly aggregate describe the feed.
 
 - Steps. The series is read from its raw rows with the last reading at or before the window start as the
   baseline. Each step between consecutive readings belongs to the bucket of the later one, so the use of a
@@ -298,6 +301,24 @@ is a hash, so the use between them is not defined. A fall to just over half, fro
 counter's life, counts no use until the next rise. A utility meter follows its configured measurement kind,
 whatever the unit, while the chart and the statistics follow the unit. Chart buckets sit on the UTC epoch grid
 and utility buckets start at the request's `from`, so totals over one window agree and per-day bars need not.
+
+### Stored meter hours
+
+Utility pages add up consumption stored per meter and UTC hour;
+[utility resources](../reference/utility-resources.md#stored-hours) describes what an hour holds.
+
+| Table | Holds |
+|---|---|
+| `utility.meter_hours` | One amount and its marks per meter and hour |
+| `utility.meter_ledgers` | Per meter: the source the hours were computed from, the time up to which they are stored, and the last reading counted |
+
+Only the maintenance step `meter-hours` writes them. It moves each ledger forward and fills a meter that has no ledger
+or whose source changed. One statement updates the ledgers whose stored time and source are still the ones the pass
+read and inserts the hours of those meters only, so a pass that overlaps another, or is cut off, counts no hour twice.
+A fill claims the ledger and replaces the hours in one transaction.
+
+A read takes the ledgers first and then only the hours before the time each of them stated. Hours a pass stores in
+between are left out there and computed from raw readings with the rest, so nothing is counted twice or lost.
 
 ## Retention
 
@@ -514,7 +535,7 @@ authentication handlers write then re-read inside the same request, so a per-req
 |---|---|
 | analytics and hourly aggregate queries | everything else |
 | device and location history, automation execution history | every get-by-id and detail read |
-| utility aggregation and preview | every list of configuration: devices, scenes, rooms, dashboards, automations, meters, tariffs |
+| utility aggregation and preview, stored meter hours | every list of configuration: devices, scenes, rooms, dashboards, automations, meters, tariffs |
 
 **Read-only is not replica-safe.** Token revocation, one-time-code replay protection and session role sync are
 read-only, but a stale answer is a security defect, not a stale read; authentication, authorization, security and

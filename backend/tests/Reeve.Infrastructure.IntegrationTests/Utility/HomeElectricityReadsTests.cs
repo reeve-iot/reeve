@@ -18,6 +18,8 @@ public sealed class HomeElectricityReadsTests
 {
     private static readonly DateTimeOffset Day = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
 
+    private static readonly FakeTimeProvider Clock = new(Day.AddDays(2));
+
     [Theory]
     [InlineData(DeviceAvailability.Online, HomeElectricityBasis.MainMeters, "")]
     [InlineData(DeviceAvailability.Offline, HomeElectricityBasis.SubMeters, "Garage")]
@@ -31,7 +33,7 @@ public sealed class HomeElectricityReadsTests
         home.Reads(house, 60, 1010);
         home.Reads(home.Meter("Garage", MeasurementKind.CumulativeCounter, "kWh", garage, marked: true), -60, 500);
         var plan = home.Plan();
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var use = await home.Aggregation().GetHomeUseAsync(Guid.NewGuid(), Day, Day.AddDays(1));
         var widget = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(), Widget(Day, Day.AddDays(1)));
@@ -61,9 +63,10 @@ public sealed class HomeElectricityReadsTests
         home.Reads(house, -60, 100);
         home.Reads(plug, -60, 1);
         home.Reads(plug, 60, 3);
-        await db.SaveChangesAsync();
+        var clock = new FakeTimeProvider(Day.AddDays(1));
+        await StoredHours.FillAsync(db, clock);
 
-        var use = await home.Aggregation(new FakeTimeProvider(Day.AddDays(1))).GetHomeUseAsync(Guid.NewGuid(), Day, Day.AddDays(1));
+        var use = await home.Aggregation(clock).GetHomeUseAsync(Guid.NewGuid(), Day, Day.AddDays(1));
 
         use.Basis.Should().Be(basis);
         use.KilowattHours.Should().Be(expected);
@@ -84,7 +87,7 @@ public sealed class HomeElectricityReadsTests
         home.Reads(middle, -60, 50);
         home.Reads(plug, -60, 1);
         home.Reads(plug, 60, 3);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var widget = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(), Widget(Day, Day.AddDays(1)));
 
@@ -101,7 +104,7 @@ public sealed class HomeElectricityReadsTests
         var home = new Home(db);
         var house = home.Meter("House", MeasurementKind.InstantaneousPower, "W", availability, marked: true);
         home.Reads(house, -60, 1000);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var use = await home.Aggregation().GetHomeUseAsync(Guid.NewGuid(), Day, Day.AddDays(1));
 
@@ -189,20 +192,14 @@ public sealed class HomeElectricityReadsTests
             return plan;
         }
 
-        public UtilityAggregationService Aggregation(TimeProvider? time = null)
-        {
-            var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-            return new UtilityAggregationService(db, consumption, Evaluator(consumption), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default, timeProvider: time);
-        }
+        public UtilityAggregationService Aggregation(TimeProvider? time = null) =>
+            new(db, StoredHours.Reader(db, time ?? Clock), Evaluator(time ?? Clock), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
-        public UtilityPreviewService Preview()
-        {
-            var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-            return new UtilityPreviewService(db, Evaluator(consumption), consumption, new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
-        }
+        public UtilityPreviewService Preview() =>
+            new(db, Evaluator(Clock), StoredHours.Reader(db, Clock), new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
 
-        private static TariffEvaluationService Evaluator(ConsumptionCalculationService consumption) =>
-            new(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
+        private static TariffEvaluationService Evaluator(TimeProvider time) =>
+            new(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, time, NullLogger<TariffEvaluationService>.Instance);
     }
 
     private sealed class StatementCounter : DbCommandInterceptor

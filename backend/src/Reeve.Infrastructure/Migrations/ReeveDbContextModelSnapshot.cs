@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231231355_AddAutomationHolds";
+    public override string LastMigrationId => "20270101101214_StoreMeterHours";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2100,6 +2100,67 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("IX_merge_suggestions_pair_kind");
 
                 b.ToTable("merge_suggestions", "core");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.MeterHour", b =>
+            {
+                b.Property<Guid>("MeterId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("HourUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<short>("Marks")
+                    .HasColumnType("smallint");
+
+                b.Property<double>("Use")
+                    .HasColumnType("double precision");
+
+                b.HasKey("MeterId", "HourUtc");
+
+                b.ToTable("meter_hours", "utility");
+
+                b
+                    .HasAnnotation("TimescaleDB:ChunkTimeInterval", "90 days")
+                    .HasAnnotation("TimescaleDB:HasRetentionPolicy", true)
+                    .HasAnnotation("TimescaleDB:IsHypertable", true)
+                    .HasAnnotation("TimescaleDB:RetentionPolicy:DropAfter", "1825 days")
+                    .HasAnnotation("TimescaleDB:TimeColumnName", "HourUtc");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.MeterLedger", b =>
+            {
+                b.Property<Guid>("MeterId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("ClosedUntilUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("LastReadingAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<double?>("LastValue")
+                    .HasColumnType("double precision");
+
+                b.Property<int>("MeasurementKind")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("SourceDeviceId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("SourceProperty")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Unit")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.HasKey("MeterId");
+
+                b.ToTable("meter_ledgers", "utility");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.NodeHardwareInventoryItem", b =>
@@ -6068,6 +6129,24 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Reeve.Domain.Entities.LogicalDevice", null)
                     .WithMany()
                     .HasForeignKey("RightLogicalDeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.MeterHour", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.UtilityMeter", null)
+                    .WithMany()
+                    .HasForeignKey("MeterId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.MeterLedger", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.UtilityMeter", null)
+                    .WithOne()
+                    .HasForeignKey("Reeve.Domain.Entities.MeterLedger", "MeterId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
