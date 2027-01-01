@@ -17,7 +17,8 @@ public sealed class PluginOperation
         string? toVersion,
         Guid actorUserId,
         string replicaId,
-        DateTimeOffset startedUtc)
+        DateTimeOffset startedUtc,
+        bool isSubscriptionAttempt = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(replicaId);
         Kind = kind;
@@ -29,6 +30,7 @@ public sealed class PluginOperation
         ReplicaId = replicaId;
         StartedUtc = startedUtc;
         ChangedUtc = startedUtc;
+        IsSubscriptionAttempt = isSubscriptionAttempt;
     }
 
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -59,40 +61,134 @@ public sealed class PluginOperation
 
     public DateTimeOffset? FinishedUtc { get; private set; }
 
-    public Guid? WorkloadUpdateIntentId { get; private set; }
+    public Guid[] WorkloadUpdateIntentIds { get; private set; } = [];
 
-    public void EnterPool(DateTimeOffset now) => Enter(PluginOperationPhase.CheckingInPool, now);
+    public Guid? WorkloadUpdateIntentId => WorkloadUpdateIntentIds.Length > 0 ? WorkloadUpdateIntentIds[0] : null;
 
-    public void AwaitContainers(Guid? workloadUpdateIntentId, DateTimeOffset now)
+    public PluginOperationCandidate? Candidate { get; private set; }
+
+    public DateTimeOffset? CommittedUtc { get; private set; }
+
+    public DateTimeOffset? AbandonRequestedUtc { get; private set; }
+
+    public bool IsSubscriptionAttempt { get; private set; }
+
+    public PluginOperationOutcome? Outcome { get; private set; }
+
+    public bool HasMovedSince(PluginOperation seen)
     {
-        Enter(PluginOperationPhase.UpdatingContainers, now);
-        WorkloadUpdateIntentId = workloadUpdateIntentId;
+        ArgumentNullException.ThrowIfNull(seen);
+        return Phase != seen.Phase
+            || CommittedUtc != seen.CommittedUtc
+            || AbandonRequestedUtc != seen.AbandonRequestedUtc
+            || !WorkloadUpdateIntentIds.SequenceEqual(seen.WorkloadUpdateIntentIds);
     }
 
-    public void Finish(DateTimeOffset now)
+    public void EnterPool(DateTimeOffset now)
     {
-        Enter(PluginOperationPhase.Done, now);
-        FinishedUtc = now;
+        Require(CommittedUtc is null && Phase is PluginOperationPhase.Installing or PluginOperationPhase.CheckingInPool, "enter the pool check");
+        Move(PluginOperationPhase.CheckingInPool, now);
     }
 
-    public void Fail(string reasonCode, string reason, DateTimeOffset now)
+    public void StartContainerUpdate(PluginOperationCandidate candidate, IReadOnlyList<Guid> intentIds, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(intentIds);
+        if (intentIds.Count == 0 || intentIds.Distinct().Count() != intentIds.Count || intentIds.Contains(Guid.Empty))
+        {
+            throw new ArgumentException("A container update needs distinct intent ids.", nameof(intentIds));
+        }
+
+        Require(CommittedUtc is null && Phase == PluginOperationPhase.CheckingInPool, "start a container update");
+        Candidate = candidate;
+        WorkloadUpdateIntentIds = [.. intentIds];
+        Move(PluginOperationPhase.UpdatingContainers, now);
+    }
+
+    public void Commit(DateTimeOffset now)
+    {
+        Require(
+            CommittedUtc is null && Phase switch
+            {
+                PluginOperationPhase.CheckingInPool => true,
+                PluginOperationPhase.UpdatingContainers => Candidate is not null,
+                _ => false,
+            },
+            "commit");
+        CommittedUtc = now;
+        ChangedUtc = now;
+    }
+
+    public void RequestAbandon(DateTimeOffset now)
+    {
+        Require(Phase == PluginOperationPhase.UpdatingContainers, "record an abandon request");
+        AbandonRequestedUtc ??= now;
+        ChangedUtc = now;
+    }
+
+    public void Conclude(PluginOperationOutcome outcome, string? reasonCode, string? reason, DateTimeOffset now)
+    {
+        var containers = Phase == PluginOperationPhase.UpdatingContainers;
+        var committed = CommittedUtc is not null;
+        Require(
+            outcome switch
+            {
+                PluginOperationOutcome.Completed => committed || !containers,
+                PluginOperationOutcome.LastStepFailed => committed && containers,
+                PluginOperationOutcome.RolledBack or PluginOperationOutcome.RollbackFailed => !committed && containers,
+                PluginOperationOutcome.Abandoned => !committed && AbandonRequestedUtc is not null,
+                PluginOperationOutcome.Interrupted or PluginOperationOutcome.Failed => !committed,
+                _ => false,
+            },
+            $"end as {outcome}");
+        if (outcome == PluginOperationOutcome.Completed)
+        {
+            Close(PluginOperationPhase.Done, outcome, now);
+            return;
+        }
+
+        RequireNamed(reasonCode, reason);
+        Close(PluginOperationPhase.Failed, outcome, now);
+        Explain(reasonCode!, reason!);
+    }
+
+    private static void RequireNamed(string? reasonCode, string? reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reasonCode);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        Enter(PluginOperationPhase.Failed, now);
+    }
+
+    private void Explain(string reasonCode, string reason)
+    {
         ReasonCode = reasonCode;
         Reason = BoundedText.Cap(reason, ReasonLength);
+    }
+
+    private void Close(PluginOperationPhase phase, PluginOperationOutcome outcome, DateTimeOffset now)
+    {
+        Move(phase, now);
+        Outcome = outcome;
+        Candidate = null;
         FinishedUtc = now;
     }
 
-    private void Enter(PluginOperationPhase phase, DateTimeOffset now)
+    private void Move(PluginOperationPhase phase, DateTimeOffset now)
+    {
+        Phase = phase;
+        ChangedUtc = now;
+    }
+
+    private void Require(bool legal, string transition)
     {
         if (FinishedUtc is not null)
         {
             throw new InvalidOperationException($"The operation {Id} of plugin '{PluginTypeId}' has ended.");
         }
 
-        Phase = phase;
-        ChangedUtc = now;
+        if (!legal)
+        {
+            throw new InvalidOperationException(
+                $"The operation {Id} of plugin '{PluginTypeId}' cannot {transition} while it is {Phase}.");
+        }
     }
 }

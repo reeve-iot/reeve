@@ -196,6 +196,7 @@ public sealed class PluginRepositoriesController(
                 PluginInstallFailedException.NoPluginPoolReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolRequiredReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolDiffersReason => StatusCodes.Status409Conflict,
+                PluginInstallFailedException.ContainerSourceDiffersReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.PoolPythonUnfitReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolNotAnsweringReason => StatusCodes.Status503ServiceUnavailable,
                 PluginInstallFailedException.InstallTimedOutReason => StatusCodes.Status503ServiceUnavailable,

@@ -50,7 +50,6 @@ public sealed class PluginMarketplaceSignatureStatusTests : IDisposable
             new FixedClock(DateTimeOffset.UnixEpoch),
             Substitute.For<IPluginRepositoryService>(),
             NullLogger<PluginMarketplaceService>.Instance,
-            Substitute.For<IActivePluginUpdates>(),
             workloadUpdateReview: null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
     }
 

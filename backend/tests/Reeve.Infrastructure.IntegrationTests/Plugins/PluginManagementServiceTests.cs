@@ -1549,32 +1549,6 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task GetInstancesAsync_ReturnsInstalledVersion_FromLatestUpdatedInstallation_WhenMultipleRepositoriesInstalledSameType()
-    {
-        var factory = CreateFactory("acme.multi");
-        var factories = new Dictionary<string, IPluginFactory> { ["acme.multi"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(GetInstancesAsync_ReturnsInstalledVersion_FromLatestUpdatedInstallation_WhenMultipleRepositoriesInstalledSameType), factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "acme.multi", "Multi", true, systemClock.UtcNow));
-
-        dbContext.PluginInstallations.Add(new PluginInstallation(
-            Guid.NewGuid(), "acme.multi", "1.0.0", Guid.NewGuid(), systemClock.UtcNow.AddMinutes(10)));
-        dbContext.PluginInstallations.Add(new PluginInstallation(
-            Guid.NewGuid(), "acme.multi", "9.0.0", Guid.NewGuid(), systemClock.UtcNow.AddMinutes(1)));
-
-        await dbContext.SaveAllAsync();
-
-        var result = await service.GetInstancesAsync(actorUserId, CancellationToken.None);
-
-        var mapped = result.Should().ContainSingle(i => i.Id == instanceId).Subject;
-        mapped.InstalledVersion.Should().Be("1.0.0",
-            because: "the installation with the LATER UpdatedAtUtc must win the tie-break, even though it was " +
-                     "inserted first and sorts lower alphabetically than the other installation's version");
-    }
-
-    [Fact]
     public async Task GetInstancesAsync_ReturnsNullInstalledVersion_WhenNoInstallationRecord()
     {
         var factory = CreateFactory("acme.bar");

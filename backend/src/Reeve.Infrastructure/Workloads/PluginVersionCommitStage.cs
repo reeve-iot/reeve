@@ -1,14 +1,19 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Operations;
+using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Update;
+using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Workloads;
 
@@ -38,77 +43,133 @@ public sealed class PluginVersionCommitStage(
         }
 
         var pluginTypeId = context.GroupId;
-        if (!Guid.TryParse(context.SourceKey, out var repositoryId))
+        switch (await CommitAsync(context.IntentId, pluginTypeId, cancellationToken).ConfigureAwait(false))
         {
-            throw new InvalidOperationException(
-                $"Plugin '{pluginTypeId}' is recorded under source key '{context.SourceKey}', which is not a repository id; nothing was committed.");
+            case Commit.Recorded(var repositoryId):
+                _ = Task.Run(
+                    () => artifactRetention.ReclaimAsync(repositoryId, pluginTypeId, context.ToVersion, context.FromVersion, CancellationToken.None),
+                    CancellationToken.None);
+                return StageOutcome.Done;
+            case Commit.Refused(var reason):
+                logger.LogError("The update of plugin '{PluginTypeId}' was not recorded: {Reason}", pluginTypeId, reason);
+                return StageOutcome.Failed(reason);
+            default:
+                throw new InvalidOperationException($"{StageId} reached an unknown commit result.");
         }
-
-        await CommitAsync(repositoryId, pluginTypeId, context.ToVersion, cancellationToken).ConfigureAwait(false);
-        _ = Task.Run(
-            () => artifactRetention.ReclaimAsync(repositoryId, pluginTypeId, context.ToVersion, context.FromVersion, CancellationToken.None),
-            CancellationToken.None);
-        return StageOutcome.Done;
     }
 
     public ValueTask<StageOutcome> DownAsync(WorkloadUpdateStageContext context, CancellationToken cancellationToken)
         => ValueTask.FromResult(StageOutcome.Failed(
             $"{StageId} cannot be undone: the new plugin version is committed and may already have migrated its data."));
 
-    private async Task CommitAsync(
-        Guid repositoryId, string pluginTypeId, string targetVersion, CancellationToken cancellationToken)
+    private async Task<Commit> CommitAsync(Guid intentId, string pluginTypeId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<ReeveDbContext>();
+        await using var transaction = await PluginGrantWrites.LockAsync(db, pluginTypeId, cancellationToken).ConfigureAwait(false);
 
+        var operation = await db.PluginOperations
+            .Where(row => row.PluginTypeId == pluginTypeId)
+            .OwningIntentAsync(intentId, cancellationToken)
+            .ConfigureAwait(false);
+        return operation switch
+        {
+            null => new Commit.Refused(
+                $"No open operation of plugin '{pluginTypeId}' owns the container update {intentId}. The containers run the new "
+                + "version, but the installation, its permissions and its consent stay at the old one. Install the version again."),
+            { RepositoryId: null } => new Commit.Refused(
+                $"The operation {operation.Id} of plugin '{pluginTypeId}' names no repository. Install the version again."),
+            { CommittedUtc: not null, RepositoryId: { } committed } => new Commit.Recorded(committed),
+            { Candidate: null } => new Commit.Refused(
+                $"The operation {operation.Id} of plugin '{pluginTypeId}' holds no candidate. Install the version again."),
+            { RepositoryId: { } repository, Candidate: { } candidate } =>
+                await RecordAsync(services, db, transaction, operation, repository, candidate, cancellationToken).ConfigureAwait(false),
+        };
+    }
+
+    private async Task<Commit> RecordAsync(
+        IServiceProvider services, ReeveDbContext db, IDbContextTransaction? transaction, PluginOperation operation,
+        Guid repositoryId, PluginOperationCandidate candidate, CancellationToken cancellationToken)
+    {
+        var pluginTypeId = operation.PluginTypeId;
+        var audit = services.GetService<IAuditWriter>();
+        var grant = await RecordGrantAsync(db, repositoryId, pluginTypeId, candidate, cancellationToken).ConfigureAwait(false);
+        await PluginInstallationWriter.UpsertAsync(
+            db, repositoryId, grant.PluginTypeId, candidate.Version, operation.ActorUserId, clock.UtcNow, cancellationToken,
+            candidate.SignatureStatus, candidate.VerifyingPublicKey, candidate.ArtifactSha256, candidate.ArtifactManifestJson, audit)
+            .ConfigureAwait(false);
+        await PluginInstallationWriter.RetireOtherGrantsAsync(db, repositoryId, grant.PluginTypeId, cancellationToken)
+            .ConfigureAwait(false);
+        operation.Commit(clock.UtcNow);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await PluginGrantWrites.CommitAsync(transaction, cancellationToken).ConfigureAwait(false);
+        await AnnounceAsync(services, audit, operation, grant, candidate).ConfigureAwait(false);
+        return new Commit.Recorded(repositoryId);
+    }
+
+    private async Task<PluginGrant> RecordGrantAsync(
+        ReeveDbContext db, Guid repositoryId, string pluginTypeId, PluginOperationCandidate candidate,
+        CancellationToken cancellationToken)
+    {
         var grant = DeploymentGrantPrecedence.ForSource(
-            await db.PluginGrants.Where(row => row.RepositoryId == repositoryId).ToListAsync(cancellationToken).ConfigureAwait(false),
+            await db.PluginGrants.Where(row => row.RepositoryId == repositoryId && row.PluginTypeId == pluginTypeId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false),
             repositoryId, pluginTypeId);
         if (grant is null)
         {
-            logger.LogWarning(
-                "Plugin version commit: no grant for '{PluginTypeId}' from repository {RepositoryId}; {TargetVersion} is committed without recording it on the grant.",
-                pluginTypeId, repositoryId, targetVersion);
+            grant = new PluginGrant(
+                repositoryId, pluginTypeId, candidate.GrantedCodes, candidate.GrantedDeviceTypes, candidate.GrantedHosts, clock.UtcNow);
+            db.PluginGrants.Add(grant);
         }
-
-        var installation = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.Where(row => row.RepositoryId == repositoryId)
-                .ToListAsync(cancellationToken).ConfigureAwait(false),
-            pluginTypeId);
-        if (string.Equals(installation?.InstalledVersion, targetVersion, StringComparison.Ordinal)
-            && (grant is null || string.Equals(grant.InstalledVersion, targetVersion, StringComparison.Ordinal)))
+        else
         {
-            return;
+            grant.SetGrants(candidate.GrantedCodes, candidate.GrantedDeviceTypes, candidate.GrantedHosts, clock.UtcNow);
         }
 
-        if (installation is null
-            && grant is null
-            && await PluginInstallationWriter.HoldsOtherSourceAsync(db, repositoryId, pluginTypeId, cancellationToken).ConfigureAwait(false))
+        grant.SetConsentedProfile(
+            candidate.ConsentJson is { } consent ? ConsentColumnJson.DeserializeProfile(consent) : null, clock.UtcNow);
+        grant.SetInstalledVersion(candidate.Version, clock.UtcNow);
+        return grant;
+    }
+
+    private async Task AnnounceAsync(
+        IServiceProvider services, IAuditWriter? audit, PluginOperation operation, PluginGrant grant,
+        PluginOperationCandidate candidate)
+    {
+        try
         {
-            logger.LogWarning(
-                "Plugin version commit: '{PluginTypeId}' is installed from another repository now; {TargetVersion} from repository {RepositoryId} is not recorded.",
-                pluginTypeId, targetVersion, repositoryId);
-            return;
-        }
+            if (audit is not null)
+            {
+                await audit.WriteAsync(
+                    new AuditEntry(operation.ActorUserId, "plugin.permissions.granted", "PluginGrant", grant.Id, new
+                    {
+                        grant.PluginTypeId,
+                        candidate.Version,
+                        grantedCodes = candidate.GrantedCodes,
+                        grantedDeviceTypes = candidate.GrantedDeviceTypes,
+                        grantedHosts = candidate.GrantedHosts,
+                    }),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
 
-        var release = await db.PluginRepositoryReleases.AsNoTracking()
-            .FirstOrDefaultAsync(row => row.RepositoryId == repositoryId && row.Version == targetVersion, cancellationToken)
-            .ConfigureAwait(false);
-        if (release is null || !PluginArtifactStore.TryNormalizeDigest(release.Sha256, out _))
+            if (services.GetService<IClusterBus>() is { } bus)
+            {
+                await bus.PublishConsentChangedAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception)
         {
-            throw new InvalidOperationException(
-                $"Plugin '{pluginTypeId}' version {targetVersion} has no release with an artifact digest in repository {repositoryId}; nothing was committed.");
+            logger.LogWarning(exception,
+                "Plugin '{PluginTypeId}' was committed, but its audit entry or the request to reconcile its workloads was lost.",
+                grant.PluginTypeId);
         }
+    }
 
-        var recordedTypeId = grant?.PluginTypeId ?? pluginTypeId;
-        grant?.SetInstalledVersion(targetVersion, clock.UtcNow);
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, recordedTypeId, targetVersion, Guid.Empty, clock.UtcNow,
-            cancellationToken, artifactSha256: release.Sha256, artifactManifestJson: release.ManifestJson,
-            audit: scope.ServiceProvider.GetService<IAuditWriter>())
-            .ConfigureAwait(false);
-        await PluginInstallationWriter.RetireOtherSourcesAsync(db, repositoryId, recordedTypeId, cancellationToken)
-            .ConfigureAwait(false);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    private abstract record Commit
+    {
+        public sealed record Recorded(Guid RepositoryId) : Commit;
+
+        public sealed record Refused(string Reason) : Commit;
     }
 }

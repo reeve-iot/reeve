@@ -69,7 +69,6 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
             new FixedClock(DateTimeOffset.UnixEpoch),
             Substitute.For<IPluginRepositoryService>(),
             NullLogger<PluginMarketplaceService>.Instance,
-            Substitute.For<IActivePluginUpdates>(),
             workloadUpdateReview: null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: capabilities ?? Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
     }
 
@@ -556,33 +555,6 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
         persisted.Mode.Should().Be(PluginAutoUpdateMode.None,
             "an ARMED subscription must always be disarmable: resolving a source the mode change never uses " +
             "would let a vanished record or a pruned repository trap auto-update in the on position");
-    }
-
-    [Fact]
-    public async Task SetAutoUpdateModeAsync_picks_the_precedence_winner_when_two_records_name_a_version()
-    {
-        const string pluginTypeId = "acme.twice";
-        var instanceId = Guid.NewGuid();
-        db.PluginInstances.Add(new PluginInstance(instanceId, pluginTypeId, "Twice", true, DateTimeOffset.UnixEpoch));
-
-        var staleRepoId = Guid.NewGuid();
-        db.PluginInstallations.Add(new PluginInstallation(
-            staleRepoId, pluginTypeId, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
-        var currentRepoId = Guid.NewGuid();
-        SeedRepository(currentRepoId);
-        db.PluginInstallations.Add(new PluginInstallation(
-            currentRepoId, pluginTypeId, "2.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch.AddYears(1)));
-        await db.SaveChangesAsync();
-
-        var dto = await Service().SetAutoUpdateModeAsync(
-            actorId, pluginTypeId, nameof(PluginAutoUpdateMode.FollowLatestPatch), default);
-
-        dto.BaselineVersion.Should().Be("2.0.0");
-        var persisted = await db.PluginAutoUpdateSubscriptions.SingleAsync(s => s.PluginTypeId == pluginTypeId);
-        persisted.RepositoryId.Should().Be(currentRepoId,
-            "two records naming a version must be resolved by PluginInstallationPrecedence — the most recently " +
-            "updated one — never by the order the rows happen to come back in");
-        persisted.RepositoryId.Should().NotBe(staleRepoId);
     }
 
     [Fact]

@@ -19,6 +19,7 @@ export const ANOMALY_CODE_LABELS: Record<string, string> = {
   update_rollback_failed: 'Update rollback failed',
   target_framework_unsupported: 'Needs a newer .NET runtime',
   pool_python_unfit: 'No fitting Python in the pool',
+  container_source_differs: 'Containers run from another repository',
   runtime_identifier_unsupported: 'Not built for the platform of this host',
   sdk_too_old: 'Needs a newer Reeve backend',
   sdk_major_mismatch: 'Built for another Reeve SDK generation',

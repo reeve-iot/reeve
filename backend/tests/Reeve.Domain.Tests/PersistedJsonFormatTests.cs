@@ -84,56 +84,6 @@ public sealed class PersistedJsonFormatTests
     }
 
     [Fact]
-    public void A_restore_point_is_stored_with_pascal_case_names_and_read_back_whole()
-    {
-        var grant = new PluginGrant(Guid.NewGuid(), "acme.agent",
-            new[] { "http.outbound" }, new[] { "Light" }, new[] { "*" }, T0, installedVersion: "1.0.0");
-
-        grant.SetGrantsForUpdate(["cache"], ["Switch"], ["api.example.com"], "2.0.0", T0.AddHours(1));
-        grant.NoteUpdateConsent("prior", "staged");
-
-        grant.UpdateRestorePointJson.Should().Be(
-            """{"ToVersion":"2.0.0","FromVersion":"1.0.0","TakenAtUtc":"2026-06-19T13:00:00+00:00","PriorCodes":["http.outbound"],"PriorDeviceTypes":["Light"],"PriorHosts":["*"],"StagedCodes":["cache"],"StagedDeviceTypes":["Switch"],"StagedHosts":["api.example.com"],"PriorConsent":"prior","StagedConsent":"staged"}""");
-        grant.UpdateRestorePoint().Should().BeEquivalentTo(new PluginGrantUpdateRestorePoint(
-            "2.0.0", "1.0.0", T0.AddHours(1), ["http.outbound"], ["Light"], ["*"], ["cache"], ["Switch"], ["api.example.com"])
-        {
-            PriorConsent = "prior",
-            StagedConsent = "staged",
-        });
-    }
-
-    [Fact]
-    public void A_restore_point_stored_before_consent_was_noted_is_still_read()
-    {
-        var grant = new PluginGrant(Guid.NewGuid(), "acme.agent", ["a"], [], [], T0, installedVersion: "1.0.0");
-        SetRestorePointJson(grant,
-            """{"ToVersion":"2.0.0","FromVersion":null,"TakenAtUtc":"2026-06-19T13:00:00+00:00","PriorCodes":["a"],"PriorDeviceTypes":[],"PriorHosts":[],"StagedCodes":["b"],"StagedDeviceTypes":[],"StagedHosts":[]}""");
-
-        var point = grant.UpdateRestorePoint();
-
-        point.Should().NotBeNull();
-        point!.ToVersion.Should().Be("2.0.0");
-        point.FromVersion.Should().BeNull();
-        point.TakenAtUtc.Should().Be(T0.AddHours(1));
-        point.StagedCodes.Should().Equal("b");
-        point.PriorConsent.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("not json")]
-    [InlineData("[]")]
-    [InlineData("{}")]
-    [InlineData("""{"ToVersion":"2.0.0"}""")]
-    [InlineData("""{"tOversion":"2.0.0","PriorCodes":[],"PriorDeviceTypes":[],"PriorHosts":[],"StagedCodes":[],"StagedDeviceTypes":[],"StagedHosts":[]}""")]
-    public void A_restore_point_that_is_not_whole_is_ignored(string json)
-    {
-        var grant = new PluginGrant(Guid.NewGuid(), "acme.agent", ["a"], [], [], T0, installedVersion: "1.0.0");
-        SetRestorePointJson(grant, json);
-
-        grant.UpdateRestorePoint().Should().BeNull();
-    }
-
-    [Fact]
     public void A_token_scope_over_named_permissions_and_devices_is_stored_in_camel_case_without_nulls()
     {
         var deviceId = Guid.Parse("11111111-2222-3333-4444-555555555555");
@@ -201,7 +151,4 @@ public sealed class PersistedJsonFormatTests
 
     private static UserWebAuthnCredential Credential(IReadOnlyList<string> transports) =>
         UserWebAuthnCredential.Create(Guid.NewGuid(), Guid.NewGuid(), [1], [2], 0, null, transports, "key", "none", true, T0);
-
-    private static void SetRestorePointJson(PluginGrant grant, string json) =>
-        typeof(PluginGrant).GetProperty(nameof(PluginGrant.UpdateRestorePointJson))!.SetValue(grant, json);
 }

@@ -113,7 +113,6 @@ internal static class ConfigTables
         Of<User>(ConfigGroup.Deliveries),
 
         Of<PluginOperation>(ConfigGroup.Upkeep, e => e.FinishedUtc),
-        Of<PluginGrant>(ConfigGroup.Upkeep, e => e.UpdateRestorePointJson),
         Of<WorkloadUpdateIntent>(ConfigGroup.Upkeep, e => e.CompletedAtUtc),
         Of<OnboardingSession>(ConfigGroup.Upkeep, e => e.Status),
         Of<TrustedSigningKey>(

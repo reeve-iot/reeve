@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
@@ -53,32 +54,38 @@ public sealed class PluginVersionCommitStageTests : IDisposable
     }
 
     [Fact]
-    public async Task The_stage_records_the_version_once_and_a_repeated_call_changes_nothing()
+    public async Task The_stage_commits_the_candidate_once_and_a_repeated_call_changes_nothing()
     {
         var repository = await SeedInstalledAsync("1.0.0");
-        await ReleaseAsync(repository, "1.1.0");
+        var intent = await OpenRolloutAsync(repository, "1.1.0");
 
-        var first = await UpAsync(repository.ToString("D"), "1.1.0");
+        var first = await UpAsync(intent, "1.1.0");
         var committed = (await RowsAsync()).Should().ContainSingle().Subject;
         _clock.UtcNow.Returns(Now.AddMinutes(1));
-        var second = await UpAsync(repository.ToString("D"), "1.1.0");
+        var second = await UpAsync(intent, "1.1.0");
 
         first.Kind.Should().Be(StageOutcomeKind.Done);
         second.Kind.Should().Be(StageOutcomeKind.Done);
         committed.InstalledVersion.Should().Be("1.1.0");
+        committed.SignatureStatus.Should().Be(SignatureStatus.Verified);
+        committed.VerifyingPublicKeyMlDsa65.Should().Be("key-b");
         committed.ArtifactSha256.Should().Be(new string('1', 64));
         committed.ArtifactManifestJson.Should().Be("{}");
         var grant = (await GrantsAsync()).Should().ContainSingle().Subject;
         grant.InstalledVersion.Should().Be("1.1.0");
-        grant.UpdatedAtUtc.Should().Be(Now, "the second call finds the version recorded");
-        (await RowsAsync()).Should().ContainSingle().Which.UpdatedAtUtc.Should().Be(Now);
+        grant.GrantedCodes().Should().Equal("http.outbound");
+        grant.GrantedHosts().Should().Equal("api.example.com");
+        grant.UpdatedAtUtc.Should().Be(Now, "the second call finds the operation committed");
+        var operation = await OperationAsync();
+        operation.CommittedUtc.Should().Be(Now);
+        operation.FinishedUtc.Should().BeNull();
     }
 
     [Fact]
     public async Task A_committed_version_starts_the_reclaim_of_the_versions_before_the_replaced_one()
     {
         var repository = await SeedInstalledAsync("1.0.0");
-        await ReleaseAsync(repository, "1.1.0");
+        var intent = await OpenRolloutAsync(repository, "1.1.0");
         var reclaimed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _retention.ReclaimAsync(repository, TypeId, "1.1.0", "1.0.0", CancellationToken.None).Returns(_ =>
         {
@@ -86,7 +93,7 @@ public sealed class PluginVersionCommitStageTests : IDisposable
             return Task.CompletedTask;
         });
 
-        await UpAsync(repository.ToString("D"), "1.1.0");
+        await UpAsync(intent, "1.1.0");
 
         await reclaimed.Task.WaitAsync(Bound);
     }
@@ -94,7 +101,7 @@ public sealed class PluginVersionCommitStageTests : IDisposable
     [Fact]
     public async Task An_application_update_passes_without_recording_a_plugin()
     {
-        var outcome = await UpAsync(ApplicationManifestSource.SourceKey, "1.1.0");
+        var outcome = await UpAsync(Guid.NewGuid(), "1.1.0", ApplicationManifestSource.SourceKey);
 
         outcome.Kind.Should().Be(StageOutcomeKind.Done);
         (await RowsAsync()).Should().BeEmpty();
@@ -102,45 +109,40 @@ public sealed class PluginVersionCommitStageTests : IDisposable
     }
 
     [Fact]
-    public async Task A_source_key_that_is_not_a_repository_id_is_refused()
-    {
-        var act = () => UpAsync("bundled", "1.1.0");
-
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not a repository id*");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("not-a-digest")]
-    public async Task Without_a_release_that_names_the_artifact_nothing_is_written_and_the_stage_throws(string? digest)
+    public async Task An_update_no_open_operation_owns_fails_and_writes_nothing()
     {
         var repository = await SeedInstalledAsync("1.0.0");
-        if (digest is not null)
-        {
-            await ReleaseAsync(repository, "1.1.0", digest);
-        }
+        await OpenRolloutAsync(repository, "1.1.0");
 
-        var act = () => UpAsync(repository.ToString("D"), "1.1.0");
+        var outcome = await UpAsync(Guid.NewGuid(), "1.1.0");
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no release with an artifact digest*");
+        outcome.Kind.Should().Be(StageOutcomeKind.Failed);
         (await RowsAsync()).Should().ContainSingle().Which.InstalledVersion.Should().Be("1.0.0");
         (await GrantsAsync()).Should().ContainSingle().Which.InstalledVersion.Should().Be("1.0.0");
         _retention.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
-    public async Task An_update_from_another_repository_retires_the_old_source_and_a_late_one_from_it_is_not_recorded()
+    public async Task An_operation_that_names_no_repository_fails_the_stage_and_writes_nothing()
     {
-        var oldRepository = await SeedInstalledAsync("1.0.0");
+        await SeedInstalledAsync("1.0.0");
+        var intent = await OpenRolloutAsync(null, "1.1.0");
+
+        var outcome = await UpAsync(intent, "1.1.0");
+
+        outcome.Kind.Should().Be(StageOutcomeKind.Failed);
+        (await RowsAsync()).Should().ContainSingle().Which.InstalledVersion.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task An_update_to_another_repository_records_the_candidate_there_and_retires_the_old_source()
+    {
+        await SeedInstalledAsync("1.0.0");
         var newRepository = Guid.NewGuid();
-        await SeedAsync(db => db.PluginGrants.Add(new PluginGrant(newRepository, TypeId, [], [], [], Now)));
-        await ReleaseAsync(newRepository, "2.0.0");
-        await ReleaseAsync(oldRepository, "1.1.0");
+        var intent = await OpenRolloutAsync(newRepository, "2.0.0");
 
-        await UpAsync(newRepository.ToString("D"), "2.0.0");
-        var late = await UpAsync(oldRepository.ToString("D"), "1.1.0");
+        await UpAsync(intent, "2.0.0");
 
-        late.Kind.Should().Be(StageOutcomeKind.Done);
         (await GrantsAsync()).Should().ContainSingle().Which.RepositoryId.Should().Be(newRepository);
         (await RowsAsync()).Should().ContainSingle().Which.Should().Match<PluginInstallation>(
             row => row.RepositoryId == newRepository && row.InstalledVersion == "2.0.0");
@@ -149,13 +151,13 @@ public sealed class PluginVersionCommitStageTests : IDisposable
     private PluginVersionCommitStage Stage() => new(
         _root.GetRequiredService<IServiceScopeFactory>(), _retention, _clock, NullLogger<PluginVersionCommitStage>.Instance);
 
-    private async Task<StageOutcome> UpAsync(string sourceKey, string version) => await Stage().UpAsync(
+    private async Task<StageOutcome> UpAsync(Guid intentId, string version, string? sourceKey = null) => await Stage().UpAsync(
         new WorkloadUpdateStageContext
         {
-            IntentId = Guid.NewGuid(),
+            IntentId = intentId,
             GroupInstanceId = Guid.NewGuid(),
             GroupId = TypeId,
-            SourceKey = sourceKey,
+            SourceKey = sourceKey ?? Guid.NewGuid().ToString("D"),
             FromVersion = "1.0.0",
             ToVersion = version,
             Workloads = [],
@@ -173,10 +175,26 @@ public sealed class PluginVersionCommitStageTests : IDisposable
         return repository;
     }
 
-    private Task ReleaseAsync(Guid repository, string version, string? digest = null) =>
-        SeedAsync(db => db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repository, version, Now, "{}", "registry.example/zwave:" + version,
-            digest ?? new string('1', 64), isYanked: false, Now)));
+    private async Task<Guid> OpenRolloutAsync(Guid? repository, string version)
+    {
+        var intent = Guid.NewGuid();
+        var operation = new PluginOperation(
+            PluginOperationKind.Update, TypeId, repository, "1.0.0", version, Guid.NewGuid(), "replica-1", Now);
+        operation.EnterPool(Now);
+        operation.StartContainerUpdate(
+            new PluginOperationCandidate(
+                version, SignatureStatus.Verified, "key-b", new string('1', 64), "{}",
+                ["http.outbound"], [], ["api.example.com"], null),
+            [intent], Now);
+        await SeedAsync(db => db.PluginOperations.Add(operation));
+        return intent;
+    }
+
+    private async Task<PluginOperation> OperationAsync()
+    {
+        await using var scope = _root.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginOperations.AsNoTracking().SingleAsync();
+    }
 
     private async Task SeedAsync(Action<ReeveDbContext> seed)
     {

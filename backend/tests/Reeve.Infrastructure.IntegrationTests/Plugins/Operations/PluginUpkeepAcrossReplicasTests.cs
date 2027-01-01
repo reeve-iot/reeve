@@ -90,6 +90,7 @@ public sealed class PluginUpkeepAcrossReplicasTests : IAsyncLifetime
             .AddSingleton(Substitute.For<IPluginBuilds>())
             .AddSingleton(Substitute.For<IPluginSystemUserResolver>())
             .AddSingleton<IHostRuntimeVersion>(HostRuntimeVersion.Current)
+            .AddSingleton<ISystemClock>(new Reeve.Infrastructure.Authentication.SystemClock())
             .AddSingleton<PluginPoolFollower>()
             .AddPluginOperations()
             .AddPluginUpkeep();

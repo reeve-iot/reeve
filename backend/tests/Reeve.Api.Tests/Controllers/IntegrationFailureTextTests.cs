@@ -27,7 +27,7 @@ public sealed class IntegrationFailureTextTests
     {
         var operation = new PluginOperation(
             PluginOperationKind.Install, "acme", null, null, "1.0.0", Guid.NewGuid(), "replica", DateTimeOffset.UnixEpoch);
-        operation.Fail("install_failed", Failure, DateTimeOffset.UnixEpoch);
+        operation.Conclude(PluginOperationOutcome.Failed, "install_failed", Failure, DateTimeOffset.UnixEpoch);
         var operations = Substitute.For<IPluginOperations>();
         operations.LatestPerTypeAsync(Arg.Any<CancellationToken>()).Returns([operation]);
 

@@ -59,30 +59,10 @@ public sealed class GrantDeploymentConsentStore(ReeveDbContext db) : IDeployment
             return false;
         }
 
-        var recorded = grant.ConsentedProfile?.Workloads;
-        var merged = new Dictionary<string, WorkloadPrivilegeRequirements>(
-            recorded ?? new Dictionary<string, WorkloadPrivilegeRequirements>(), StringComparer.Ordinal);
-        var widened = false;
-        foreach (var (workloadId, requirements) in required)
+        var widened = ConsentProfileMerge.Widen(grant.ConsentedProfile, required);
+        if (!ReferenceEquals(widened, grant.ConsentedProfile))
         {
-            if (recorded is not null
-                && recorded.TryGetValue(workloadId, out var consented)
-                && consented.Covers(requirements, out _))
-            {
-                continue;
-            }
-
-            merged[workloadId] = requirements;
-            widened = true;
-        }
-
-        if (widened)
-        {
-            grant.SetConsentedProfile(
-                grant.ConsentedProfile is { } recordedProfile
-                    ? recordedProfile with { Workloads = merged }
-                    : new ConsentedDeploymentProfile(merged),
-                updatedAtUtc);
+            grant.SetConsentedProfile(widened, updatedAtUtc);
         }
 
         return true;
@@ -99,31 +79,14 @@ public sealed class GrantDeploymentConsentStore(ReeveDbContext db) : IDeployment
             return false;
         }
 
-        var merged = new Dictionary<string, IReadOnlyList<string>>(profile.AttachmentNames, StringComparer.Ordinal);
-        foreach (var (workloadId, names) in attachmentNames)
+        var named = ConsentProfileMerge.WithAttachmentNames(profile, attachmentNames);
+        if (!ReferenceEquals(named, profile))
         {
-            if (names.Count == 0)
-            {
-                merged.Remove(workloadId);
-            }
-            else
-            {
-                merged[workloadId] = names;
-            }
-        }
-
-        if (!SameAttachmentNames(profile.AttachmentNames, merged))
-        {
-            grant.SetConsentedProfile(profile with { AttachmentNames = merged }, updatedAtUtc);
+            grant.SetConsentedProfile(named, updatedAtUtc);
         }
 
         return true;
     }
-
-    private static bool SameAttachmentNames(
-        IReadOnlyDictionary<string, IReadOnlyList<string>> left, IReadOnlyDictionary<string, IReadOnlyList<string>> right)
-        => left.Count == right.Count
-            && left.All(entry => right.TryGetValue(entry.Key, out var names) && names.SequenceEqual(entry.Value, StringComparer.Ordinal));
 
     public async Task RemoveAsync(string moduleId, CancellationToken cancellationToken)
     {
@@ -146,10 +109,23 @@ public sealed class GrantDeploymentConsentStore(ReeveDbContext db) : IDeployment
             return null;
         }
 
+        var update = await db.PluginOperations.AsNoTracking()
+            .SingleOrDefaultAsync(
+                operation => operation.PluginTypeId == moduleId && operation.FinishedUtc == null
+                    && operation.CommittedUtc == null && operation.Candidate != null,
+                cancellationToken)
+            .ConfigureAwait(false);
         var stored = await db.PluginGrants.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        var precedence = DeploymentGrantPrecedence.OrderForConsent(stored, moduleId);
-        return precedence.Count > 0 ? precedence[0] : null;
+        return update is { Candidate: { } candidate } && candidate.GrantedCodes.Contains(DeploymentGrantPrecedence.DeployCode, StringComparer.Ordinal)
+            ? DeploymentGrantPrecedence.Order(stored, moduleId) is [var running, ..]
+                ? DuringUpdate(running, update.RepositoryId ?? running.RepositoryId, candidate)
+                : null
+            : DeploymentGrantPrecedence.OrderForConsent(stored, moduleId) is [var permitted, ..] ? permitted : null;
     }
+
+    private static PluginGrant DuringUpdate(PluginGrant running, Guid repositoryId, PluginOperationCandidate candidate) =>
+        running.WithConsentOf(
+            repositoryId, candidate.ConsentJson is { } consent ? ConsentColumnJson.DeserializeProfile(consent) : null);
 
     private async Task<PluginGrant?> ForSourceAsync(
         Guid sourceId, string moduleId, bool tracked, CancellationToken cancellationToken)

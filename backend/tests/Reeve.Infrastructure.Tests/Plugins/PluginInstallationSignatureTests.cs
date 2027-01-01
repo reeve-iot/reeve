@@ -8,8 +8,6 @@ public sealed class PluginInstallationSignatureTests
 {
     private static readonly Guid Repo = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
-    private static readonly Guid LosingRepo = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
-    private static readonly Guid WinningRepo = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
 
     private static PluginInstallation Installation() =>
         new(Repo, "acme.thermostat", "1.0.0", Guid.Empty, DateTimeOffset.UnixEpoch);
@@ -50,7 +48,7 @@ public sealed class PluginInstallationSignatureTests
     }
 
     [Fact]
-    public void Recording_a_verdict_leaves_the_precedence_stamp_untouched()
+    public void Recording_a_verdict_leaves_the_update_stamp_untouched()
     {
         var installation = Installation();
         var before = installation.UpdatedAtUtc;
@@ -58,21 +56,5 @@ public sealed class PluginInstallationSignatureTests
         installation.SetSignature(SignatureStatus.Verified, "key-a");
 
         installation.UpdatedAtUtc.Should().Be(before);
-    }
-
-    [Fact]
-    public void Recording_a_verdict_on_a_losing_row_does_not_change_which_row_speaks_for_the_type()
-    {
-        var losing = new PluginInstallation(LosingRepo, "acme.thermostat", "1.0.0", Guid.Empty,
-            DateTimeOffset.UnixEpoch);
-        var winning = new PluginInstallation(WinningRepo, "acme.thermostat", "2.0.0", Guid.Empty,
-            DateTimeOffset.UnixEpoch.AddHours(1));
-        var rows = new[] { losing, winning };
-        PluginInstallationPrecedence.Pick(rows, "acme.thermostat").Should().BeSameAs(winning);
-
-        losing.SetSignature(SignatureStatus.Verified, "key-a");
-
-        PluginInstallationPrecedence.Pick(rows, "acme.thermostat").Should().BeSameAs(winning,
-            "a signature verdict is not an installation event and must not reorder the rows");
     }
 }

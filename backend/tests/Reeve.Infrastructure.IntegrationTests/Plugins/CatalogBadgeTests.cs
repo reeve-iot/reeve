@@ -192,22 +192,6 @@ public sealed class CatalogBadgeTests
         second.Verified.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task The_newest_record_decides_the_badge_not_a_stale_rival()
-    {
-        var f = StubFactory("badge.rival-rows");
-        var (svc, db) = NewService(nameof(The_newest_record_decides_the_badge_not_a_stale_rival),
-            f, trusted: new[] { KeyAlpha });
-        AddInstalled(db, "badge.rival-rows", SignatureStatus.Verified, KeyAlpha, clock.UtcNow);
-        AddInstalled(db, "badge.rival-rows", SignatureStatus.Unsigned, null, clock.UtcNow.AddDays(1));
-        await db.SaveAllAsync();
-
-        var dto = (await svc.GetPluginTypesAsync(actor, CancellationToken.None))
-            .Single(t => t.PluginTypeId == "badge.rival-rows");
-        dto.Verified.Should().BeFalse(
-            because: "the newest install is unsigned, and a stale verified row must not vouch for it");
-    }
-
     private (PluginManagementService Service, Infrastructure.Persistence.ReeveDbContext Db) NewService(
         string testName, IPluginFactory factory, string[]? trusted = null)
         => NewService(testName, factory, new MutableMonitor(new PluginsOptions
@@ -248,11 +232,9 @@ public sealed class CatalogBadgeTests
         Infrastructure.Persistence.ReeveDbContext db,
         string pluginTypeId,
         SignatureStatus status,
-        string? verifyingKey,
-        DateTimeOffset? stamp = null)
+        string? verifyingKey)
     {
-        var at = stamp ?? clock.UtcNow;
-        var installation = new PluginInstallation(Guid.NewGuid(), pluginTypeId, "1.0.0", Guid.NewGuid(), at);
+        var installation = new PluginInstallation(Guid.NewGuid(), pluginTypeId, "1.0.0", Guid.NewGuid(), clock.UtcNow);
         installation.SetSignature(status, verifyingKey);
         db.PluginInstallations.Add(installation);
     }

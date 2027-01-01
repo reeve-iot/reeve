@@ -197,9 +197,20 @@ Changed:
 - **Camera pictures and device commands read the database less.** A picture of a camera a replica already knows no
   longer reads the device, a command reads a few columns instead of its stored states, and a "set property" block reads
   the device once instead of twice.
+- **A plugin update changes nothing until it is committed.** An update of a plugin with containers keeps the new version,
+  its permissions and its consent apart from the installed ones until the new containers are healthy, and one that fails
+  or is abandoned leaves them as they were
+  ([the states of an install and an update](docs/reference/plugin-installs.md#the-states-of-an-install-and-an-update)).
+  Changes of a plugin type's permissions and consent are now refused with 409 while it is being installed or updated.
+  The upgrade has a database migration, for which every replica has to be stopped. An update that is running during the
+  upgrade is carried over. A plugin type that had installation records from two repositories keeps the newest one.
 
 Fixed:
 
+- **A plugin with containers no longer pretends to switch its repository.** An update from another repository ran the
+  containers of the old one. While a plugin has containers, installing it from another repository, whatever the version,
+  is now refused with `container_source_differs`: delete the plugin's instances, uninstall it and install it
+  from the other repository.
 - **The Android favourites widget keeps your favourites when the server cannot be reached.** It asked to sign in, or
   said "No favourites yet", although you were signed in. It now shows the favourites it last read, muted and with the time
   of that read, and says "Can't reach Reeve" when nothing is saved. A sign-out still clears it

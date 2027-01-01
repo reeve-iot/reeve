@@ -58,6 +58,8 @@ internal sealed class PluginInstallAttempt(
 
     public bool InterceptForWorkloadUpdate { get; set; }
 
+    public IReadOnlyList<Guid> IntentIds { get; set; } = [];
+
     public WorkloadSecretBindingPolicy.WorkloadChange[] WorkloadBindingChanges { get; set; } = [];
 
     public IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> WorkloadCandidates { get; set; } =
@@ -95,5 +97,3 @@ internal sealed class PluginInstallAttempt(
 }
 
 internal sealed record StagedPluginArtifact(string StagedPath, byte[]? OciLayerBlob, SignatureVerificationResult Signature);
-
-internal sealed record CommittedPluginGrant(PluginGrant Grant, PluginGrantBeforeStagedUpdate? BeforeStagedUpdate);

@@ -92,10 +92,11 @@ A build the pool refuses fails the operation with the pool's code and text. A po
 and lets a first install continue. A release whose manifest names no build for this runtime is not asked about.
 
 After the check, one database commit writes the submitted settings, the grant, the pool placement, the consent and the
-installation record. Until then nothing has changed, and an operation that was closed in the meantime makes the commit
-fail (`operation_ended`). The steps before the commit have 10 minutes and do not stop when the browser goes away. After
-the commit nothing stops the rest: this replica refreshes its types, judges the installed version and cleans up [older
-versions](#version-retention).
+installation record, and marks the operation as committed. Until then nothing has changed, and an operation that was
+closed in the meantime makes the commit fail (`operation_ended`). An update that changes containers commits later ([the
+states of an install and an update](#the-states-of-an-install-and-an-update)). The steps before the commit have 10
+minutes and do not stop when the browser goes away. After the commit nothing stops the rest: this replica refreshes its
+types, judges the installed version and cleans up [older versions](#version-retention).
 
 What the install answers when this backend cannot offer the version it just installed is in [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
@@ -116,39 +117,82 @@ seconds while it is open, so every browser and every replica shows the same stat
 While an operation is open, the install, update, version and uninstall buttons of the type are disabled with the title
 "An install, update or removal of this plugin is running."
 
-### An interrupted operation
+### The states of an install and an update
 
-An operation belongs to the replica that began it. When that replica stops or crashes before the operation ends, the
-[plugin upkeep](#the-plugin-upkeep) closes it as failed with the code `interrupted`: "This operation was interrupted before it
-ended. Nothing is half installed. Start it again." That happens within about a minute and a half after the cluster
-drops the replica, or within about half a minute after the replica runs again, whichever is sooner. Nothing is resumed,
-because the version is written in one commit: either it is installed or the previous one still is. An update that had
-reached its containers is not interrupted: another replica goes on with it.
+| State | Who moves it on | What is stored | When the replica that moves it stops |
+|---|---|---|---|
+| `Installing`, `CheckingInPool` | The replica that serves the install | The operation | The operation ends `Interrupted`. Nothing changed |
+| Committed, no containers | The same replica | The installation record, grant, consent, pool placement, settings and the commit time on the operation, in one commit | The operation ends `Completed` |
+| `UpdatingContainers`, no workload update yet | The same replica | On the operation: the candidate and the ids of the workload updates it is about to start. Also the submitted settings and the pool placement. The installation record, grant and consent are the old ones | The operation ends `Interrupted` and the candidate is dropped. It also does so 10 minutes after the candidate was stored while no workload update with one of its ids exists |
+| `UpdatingContainers`, workload update running | The workload engine, on the replica that leads it | The same, and the workload updates | Another replica goes on with the update |
+| `UpdatingContainers`, committed | The workload engine | The new installation record, grant and consent, and the commit time on the operation | Another replica finishes the update |
+| Ended | The [plugin upkeep](#the-plugin-upkeep), or the replica that served an install it finished or refused | The outcome and the reason; the candidate is removed | Nothing more happens |
 
-An interrupted uninstall says "If the plugin is still listed, uninstall it again." When the uninstall had already removed
-the records, the type is gone from the list and only its stored artifact can stay behind in object storage.
+The upkeep takes a replica as stopped when it is not among the active ones, or runs since a later time than the
+operation, at two looks in a row. That happens within about a minute and a half after the cluster drops the replica, or
+within about half a minute after the replica runs again, whichever is sooner. Nothing is resumed before the commit: the
+version is written in one commit, so either it is installed or the previous one still is.
+
+An operation that ends has an outcome. Each outcome except `Completed` has a reason code and a text, which the plugin's
+card shows:
+
+| Outcome | Reason code | What happened |
+|---|---|---|
+| `Completed` | none | The version is installed, or the type is removed |
+| `Failed` | the code of the refusal ([why an install is refused](#why-an-install-is-refused)) | The install was refused or failed. The previous version stays |
+| `Interrupted` | `interrupted` | The replica that ran the operation went away, or no workload update it waited for exists. Start it again |
+| `RolledBack` | `update_rolled_back` | The new containers did not become healthy. The version before the update runs again |
+| `RollbackFailed` | `update_rollback_failed` | The new containers failed and the previous ones could not be put back. Open the update's page and repair the deployment |
+| `Abandoned` | `update_abandoned` | An operator asked to abandon the update and it ended without committing |
+| `LastStepFailed` | `update_last_step_failed` | The new version is installed and a later step of the update failed. Open the update's page and check the deployment |
+
+An interrupted install says "This operation was interrupted before it ended. Nothing is half installed. Start it
+again." An interrupted uninstall says "If the plugin is still listed, uninstall it again." When the uninstall had already
+removed the records, the type is gone from the list and only its stored artifact can stay behind in object storage.
+
+While an install or update of a type is open and not committed, every change of the type's permissions and consent is
+refused with 409, because the commit would overwrite it: saving the permissions, consenting again, a deployment
+parameter edit and an instance create that adds a grant. Make the change after the operation has ended.
 
 ## Updates that change containers
 
-An update of a plugin whose instances have containers does not install the version at once. The install stages a
-workload update, the operation moves to `UpdatingContainers`, and the request answers 201 with the id of the update
-(`workloadUpdateIntentId`). The [workload update](../architecture/workloads.md#updates) replaces the containers, waits
-for their health, and then commits the version. From that commit on there is no way back; every replica loads the
-version from the database by itself. The operation is `Done` when the update has ended.
+An update of a plugin whose instances have containers does not install the version at once. The operation moves to
+`UpdatingContainers`, the install starts a [workload update](../architecture/workloads.md#updates), and the request
+answers 201 with its id (`workloadUpdateIntentId`). The workload update replaces the containers, waits for their health,
+and then commits the version. From that commit on there is no way back; every replica loads the version from the
+database by itself. The operation ends when the update has ended, with one of the [outcomes
+above](#the-states-of-an-install-and-an-update). An error after the containers' update has started does not end the
+operation: the request answers with the error, and the upkeep ends the operation with the result of the update.
 
-An update that does not get that far puts the previous version back, and the operation fails:
+### The candidate
 
-| Code | What happened |
-|---|---|
-| `update_rolled_back` | The new containers did not become healthy. The version before the update runs again |
-| `update_rollback_failed` | The new containers failed and the previous ones could not be put back. Open the update's page and repair the deployment |
-| `update_abandoned` | An operator abandoned the update |
+Until the commit, what the update is going to install is the operation's candidate: the version, the signature verdict
+and key, the artifact digest and manifest, the granted permission codes, device types and hosts, and the consented
+deployment profile the type will have afterwards. The candidate is judged and stored before the containers are touched,
+and nothing is judged again at the commit.
 
-When the new version is installed and only the last step of the update failed, the operation fails with the code
-`update_last_step_failed`: the new version runs. Open the update's page and check the deployment.
+The installation record, the grant and the consent stay those of the running version, and so do the permissions the
+permissions page shows and the plugin works with. Only the workloads see the candidate's consented profile and
+repository, when the candidate is granted `workloads.deploy`: the consent enforcer, the workload boot step, the
+self-discovery and self-configuration of sidecars and their calls to the backend are judged by it while the new
+containers roll.
 
-An error after the containers' update has started does not end the operation. The request answers with the error, and the
-[plugin upkeep](#the-plugin-upkeep) ends the operation with the result of the update.
+The commit writes the installation record with the candidate's version, signature verdict, digest and manifest, writes
+the candidate's grant and consented profile, deletes the grants of other repositories for the type, moves the
+auto-update subscription, and marks the operation as committed, all in one database commit. An update that ends without
+committing writes none of it: the candidate is dropped and the consent of the running version is enforced again.
+
+Abandoning records the request on the operation and then asks the workload engine. The request stays recorded when the
+engine refuses it, so an update that ends without committing is then `Abandoned`.
+
+While instances of a type have containers, the type cannot be installed from another repository than the one they run
+from, whatever version it names and whether or not the release declares containers: it is refused with
+`container_source_differs`. Delete the instances of the type, uninstall it and install it from the other repository.
+
+When the workload update reaches the commit and no open operation owns it, which happens when the operation was ended as
+`Interrupted` while the replica that started the update was still running, nothing is recorded. The update ends with an
+error that says so: the containers run the new version, while the installation record, grant and consent stay at the
+old one. Install the version again.
 
 When more than one instance of the type has containers, one update covers all of them. The selected instance is first
 and receives the submitted parameters; the others keep their stored parameters. The instances are updated and checked
@@ -164,57 +208,15 @@ itself is open answers `install_in_progress` before any of this.
 
 | Recorded version (this repository) | Running workload update | Request | Answer |
 |---|---|---|---|
-| not the requested one | none | any | a new update is staged |
+| not the requested one | none | any | a new update is started |
 | any | one, to the requested version | parameters equal | the request joins it and returns its id |
 | any | one, to the requested version | parameters differ | refused, `update_already_in_progress` (422) |
 | any | one, to another version | any | refused, `install_in_progress` (409): try again once it has ended |
-| the requested one | none | the version alone, or parameters the workloads already hold | 201 with no update id; nothing is staged |
+| the requested one | none | the version alone, or parameters the workloads already hold | 201 with no update id; nothing is started |
 | the requested one | none | other parameters, or adopted resources | refused, `install_in_progress` (409): the retry applies them in place |
-| the requested one, but from another repository | none | any | a new update is staged (a source switch, which the operator acknowledges as `source_repository_changed` first) |
 
-### How the signature verdict survives a container update
-
-The version commits later than the install, and from whichever replica leads the workloads by then. That replica
-verified nothing, so it has no verdict of its own to record.
-
-The install that downloads and verifies the artifact therefore stages its verdict on the installation record against the
-exact version it describes (`StagedSignatureVersion`). The commit adopts it only when it lands on that version, and
-records `Unknown` otherwise. A verdict is never carried across a version move.
-
-The verdict is more than a badge. The update anomaly detector reads it as the previous install's signature state, so a
-record stuck at `Unknown` would disable the critical `signature_dropped` and `signing_key_changed` anomalies for the
-plugins that take this path.
-
-### A staged update holds its grant until it commits
-
-An update that changes containers writes the new grant when it stages the workload update, because the update's consent
-checks read it, but the version moves only at the commit. The grant row therefore keeps a restore point
-(`update_restore_point_json`) next to the grant: the installed version it was taken under, the version being staged,
-when it was staged, the grant and the consented deployment profile in force before it, and what the staging wrote. While
-the installed version is unchanged, a new staging keeps the grant from before the first staging as the one to restore,
-and moves the staging time, so only updates of the new attempt are judged. Reading the grant of the installed release
-(an approve, an unattended auto-update) takes that prior grant while a restore point is pending, not the staged one.
-
-A restore point applies only while the version it was taken under is still the installed one and the staged version is
-not; any other installed version drops it. It is settled in one of these ways:
-
-- Committed. The commit records the version on the grant and drops the restore point; the new grant stays.
-- Never started. When the install wrote the grant but no update was started, the install puts the grant and the previous
-  restore point back before it returns, and audits `plugin.permissions.restored` with outcome `not_staged`.
-- Ended without committing. The [plugin upkeep](#the-plugin-upkeep) looks at every restore point every 15 seconds. While
-  any workload update of the type is open, the restore point waits. After an update that was rolled back, abandoned or
-  whose rollback failed, the grant from before the update comes back, audited as `plugin.permissions.restored` with the
-  outcome, and the workload consent is enforced again. A restore point with no update found is restored the same way,
-  with outcome `NotObserved`: when the upkeep ends the operation that staged it, or after an hour when no operation of
-  the type is open.
-
-The settle locks the grant row and decides on what it reads under the lock. When the grant no longer holds what the
-staging wrote, the restore point is dropped and the grant kept; an owner's edit drops the restore point outright. The
-consented deployment profile of an update of a single instance goes back on the same condition: only while it is still
-what the staging wrote.
-
-A rolled-back approved auto-update is restored like any other. The next pass retries the release from the restored grant
-and parks it again for the same anomalies, so it needs a new approval.
+The recorded version of another repository does not count, and while instances of the type have containers the request is
+refused with `container_source_differs`.
 
 ## Auto-update and permissions belong to the type
 
@@ -272,23 +274,21 @@ a failed audit row (`update_stalled`), and takes no candidate behind it. The tim
 not a point at which the update ends. It is compared on the sweeping replica's clock, so a clock skew moves the warning
 by the skew.
 
-An update that changes containers is counted as an attempt when it is staged, and as applied only when its version
-commits. The sweep saves the attempt on the subscription (`AutoUpdateAttemptVersion`, `AutoUpdateAttempts`,
-`AutoUpdateAttemptStartedUtc`) after the install call returned with a running update, or after it failed and the update
-had started all the same. The start time is the one from before the call. A later pass reads how every update of the
-type's instances to that version ended, whoever started it. An approve begins the same attempt with a fresh budget. The instances settle
-together: a running one keeps the attempt open; then a failed rollback outweighs an operator's abandon, which outweighs
-a rollback; and the update took only when every instance committed.
+An update that changes containers is booked on the subscription when its operation ends, in the same commit that ends
+it. The operation records whether it is an auto-update's attempt, made by the sweep or by an approval of a parked
+update.
 
-| Outcome | What the sweep does |
+| Outcome of the operation | What happens to the subscription |
 |---|---|
-| Committed (every instance) | `plugin.autoupdate.applied` with `success: true` and the replaced version as `oldVersion`; the attempt is cleared |
-| Rolled back by the health gate (any instance) | `success: false`, reason `update_rolled_back`; the candidate is staged again on a later pass until `Plugins:AutoUpdateMaxAttempts` (default 3) attempts at it are spent. When another instance had already committed, the baseline has reached the version: the failure is audited once, the attempt is cleared and the version is not retried |
-| Rollback failed (`update_rollback_failed`) | the whole budget is spent at once; this includes an abandon pressed during a rollback, which leaves the deployment unrestored, and an abandon whose own rollback then fails |
+| `Completed`, an attempt | `plugin.autoupdate.applied` with `success: true` and the replaced version as `oldVersion`; the attempts are cleared |
+| `RolledBack`, an attempt | one attempt is counted and `success: false` is audited with the reason `update_rolled_back`; the candidate is tried again on a later pass until `Plugins:AutoUpdateMaxAttempts` (default 3) attempts at it are spent |
+| `RollbackFailed` or `LastStepFailed`, an attempt | the whole budget is spent at once, with the code `update_rollback_failed` |
 | Budget spent | the candidate is parked for approval with that code, announced once; the sweep then skips it silently |
-| Abandoned by an operator, on any instance, whoever started the update, and its rollback finished | a decision, not a failure: the baseline moves past the version without installing it (`plugin.autoupdate.abandoned`; a park or attempts for another version stay) and it is not retried |
+| `Abandoned`, whoever started the update | a decision, not a failure: the baseline moves past the version without installing it (`plugin.autoupdate.abandoned`; a park or attempts for another version stay) and it is not retried |
+| `Interrupted` or `Failed` | no attempt is counted |
 | Failure for a version the baseline already reached | audited, the attempt cleared, nothing parked |
 | Refused by the workload library before it starts (`workload_update_refused`, for example a disabled or consent-held instance of the type) | the candidate is parked with that code and the library's reason, announced once; the sweep then skips it until it is approved, rejected or superseded |
+| The type has containers that run from another repository (`container_source_differs`) | the candidate is parked with that code and what to do, announced once; the sweep then skips it until it is approved, rejected or superseded |
 
 A candidate written in Python that does not fit the Python of the type's pool is held with `pool_python_unfit` and the
 reason, announced once. Every pass judges it again, and it installs by itself once the pool fits. The plugin's page
@@ -299,16 +299,10 @@ review holds it back, it is parked with the review's reasons (refreshed when a l
 sweep stages nothing, writes no grant and counts no install for it; it goes ahead on the first pass the review clears
 it.
 
-The abandon endpoint tells the subscription whether the abandon requested a rollback. The subscription then waits for
-that rollback and declines the version when it has finished, so a rollback that fails is parked, never declined. The
-endpoint answers success even when that write fails; the sweep recognises the abandon by the library's reason text.
-Repeating it changes nothing.
-
 Spent attempts are always parked. Whoever finds a version with a spent budget and no park, for instance after a mode
 change cleared the park, creates the park again with one audit, so a version is never skipped without the operator being
-told. A newer candidate has its own budget and retires the older park; approve or reject also resets it. An install that
-fails before staging is not counted, but an update the install had already started is adopted so that a repeating fault
-cannot stage a new one on every pass. A fault while settling one subscription skips only that subscription for the pass.
+told. A newer candidate has its own budget and retires the older park; approve or reject also resets it. A fault while
+settling one subscription skips only that subscription for the pass.
 
 ## Why an install is refused
 
@@ -323,6 +317,7 @@ shows the same code and text. A refused install changes nothing: the version bef
 |---|---|---|---|
 | `repository_not_found`, `release_not_found` | 404 | The repository does not exist, or it lists no release of that version | Sync the repository and choose a listed version |
 | `install_in_progress` | 409 | An install, update or uninstall of the type is running. Also: another install of the type committed first, the instances of the type changed while the update was prepared, the running update has another target, or an update just finished and the submitted parameters were not applied | Wait until it ends, then install again |
+| `container_source_differs` | 409 | The type has containers that run from another repository | Delete the instances of the type, uninstall it and install it from the repository you want, or update it from the one they run from. When that repository was removed, only the first is possible |
 | `operation_ended` | 409 | The operation was closed while it ran, for example after a restart of the backend | Read the installed version, then install again if it did not change |
 | `install_timed_out` | 503 | "The install did not finish within 10 minutes and was stopped. Nothing was changed. Try again." | Check the plugin's repository and object storage, then install again |
 | `plugin_directory_not_writable` | 409 | The replica that served the request cannot write to its temporary directory, which the detail names together with the system's error. Nothing was installed | Free space on the disk that holds the directory, or make it writable for the user the backend runs as, then install again |
@@ -340,7 +335,7 @@ shows the same code and text. A refused install changes nothing: the version bef
 | `required_permissions_missing` | 422 | The grant withholds permissions the plugin requires; the answer lists them (`missingRequiredCodes`) | Grant them |
 | `install_failed` | 500, or the status of the error itself | An error that has no code of its own, such as a download the provider answered with an error. Only the operation carries this code | Read the text and the backend's log |
 | `uninstall_failed` | 500, or the status of the error itself | An uninstall ended with an error that has no code of its own. Only the operation carries this code | Read the text, then uninstall again |
-| `interrupted` | none | [The replica that ran the operation went away](#an-interrupted-operation), or no update of the containers it waited for was found. Only the operation carries it | Start it again |
+| `interrupted` | none | [The replica that ran the operation went away](#the-states-of-an-install-and-an-update), or no update of the containers it waited for was found. Only the operation carries it | Start it again |
 
 Only for `approve` and `reject`:
 
@@ -350,7 +345,7 @@ Only for `approve` and `reject`:
 | `nothing_pending` | 409 | No version is parked | Nothing |
 | `pending_version_changed` | 409 | Another version is parked now | Review that version, then decide |
 | `new_required_parameters` | 422 | The version needs a configuration value that an approval cannot supply | Update from the update dialog |
-| `approval_outdated` | 422 | The version requires a permission that the grant no longer holds and the approval did not list | Grant it on the permissions page, or update by hand |
+| `approval_outdated` | 422 | The version requires a permission that the grant no longer holds and the approval did not list, or the permissions changed while the approval was applied | Review the update again, grant the permission on the permissions page, or update by hand |
 | `device_types_need_choice` | 422 | The plugin's device types cannot be carried over | Update by hand and choose the device types |
 
 ### Containers of the plugin
@@ -364,7 +359,7 @@ Only for `approve` and `reject`:
 | `workload_deployment_infeasible` | The workload provider cannot run the deployment | Read the text; change the provider's settings or the parameters |
 | `secret_binding_requires_operator` | An automatic update would change which secrets the containers use | Install the version by hand, with the permission `secrets.bind` |
 | `update_already_in_progress` | An update of the type is running with other parameters, or without the named instance | Wait until it ends, or abandon it before its version commits |
-| `workload_update_refused` | The workload library does not start the update, for example because an instance is disabled or its consent is held | Read the text |
+| `workload_update_refused` | The workload library does not start the update, for example because an instance is disabled or its consent is held, or the release runs containers and `workloads.deploy` is not granted | Read the text |
 
 These answer 422.
 
@@ -444,22 +439,13 @@ is something to do.
 
 | Work | Every | What it does |
 |---|---|---|
-| Plugin operations | 15 seconds | Ends the open operations that no replica ends anymore, and settles the restore points of staged updates |
+| Plugin operations | 15 seconds | Ends the open operations that no replica ends anymore and those whose workload update ended, and books the auto-update subscription |
 | Consents after updates | 15 seconds | Enforces the workload consent of a type or an application once after each update that ended within the last hour |
 | Installed signatures | 15 seconds | Checks the installed builds again when the trusted or revoked keys differ from those of the last check |
 | Held consents | Minute | Retries the workload consent of held plugin instances |
 | Plugin pools | Minute | Starts the pools' update when it widens nothing ([updating the pools](../operations/plugin-pools.md#updating-the-pools)) |
 
-An open operation ends in one of these ways:
-
-- **Its replica is gone or restarted.** The replica that began it is not among the active ones, or runs since a later
-  time than the operation, at two looks in a row. A staged grant goes back and the operation fails with the code
-  `interrupted`. The type can be installed again at once. An operation of a replica that still runs is left to that
-  replica, unless the update of its containers has started.
-- **Its containers' update started.** While the update runs, the operation stays open. When it ended, the operation is
-  done, or it fails with the update's own detail and the code `update_rolled_back`, `update_rollback_failed` or
-  `update_abandoned`. A failed rollback with the new version installed fails it as `update_last_step_failed`. An operation
-  that waits for its containers while no update of them exists ends as `interrupted`.
+When and how it ends an operation is in [the states of an install and an update](#the-states-of-an-install-and-an-update).
 
 The signature check opens each installed build and records the new verdict on its installation. A build that cannot be
 opened keeps its verdict, is named in the log and is checked again after 15 minutes; a changed list of keys is checked
@@ -502,14 +488,9 @@ assembly, but an OCI artifact is addressed by its *layer's* digest, which appear
 Removing a repository does not strand what it installed. Its release rows go and the installation records stay, so every
 replica goes on with the stored object and the manifest on the record.
 
-A sync never rewrites an installed release. When a repository republishes a version that is installed (or that a staged
-update is moving to) with a different manifest or digest, the sync keeps the release row as it was and logs a warning
+A sync never rewrites an installed release. When a repository republishes a version that is installed (or that an open
+operation is moving to) with a different manifest or digest, the sync keeps the release row as it was and logs a warning
 (once per version and digest on each replica, at debug level after that); a version nobody runs takes the new content.
-
-A container update whose release row is missing when the version commits, or whose row holds no digest, writes nothing.
-The update reports it as its `walkFault` (`Plugin '…' version … has no release with an artifact digest …`) and tries
-again until the row is back (sync the repository) or the update is abandoned; an abandoned update leaves every replica
-on the previous version.
 
 ## Uninstall
 

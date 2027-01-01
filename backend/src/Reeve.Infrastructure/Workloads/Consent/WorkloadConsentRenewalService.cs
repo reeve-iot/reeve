@@ -91,6 +91,17 @@ public sealed class WorkloadConsentRenewalService(
             capabilities.Ensure(CapabilitySwitches.PrivilegedInstall, CapabilityCaller.Actor, "Consenting to a privileged workload is refused.");
         }
 
+        await using var transaction = await PluginGrantWrites.LockUnlessUpdatingAsync(db, pluginTypeId, cancellationToken)
+            .ConfigureAwait(false);
+        judged = await JudgeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
+        if (judged.Uncovered.Count == 0 || !judged.Renewable
+            || !string.Equals(requirementsFingerprint, judged.Fingerprint, StringComparison.Ordinal))
+        {
+            throw new WorkloadConsentRenewalRefusedException(
+                WorkloadConsentRenewalRefusedException.RequirementsChanged,
+                "What the workloads require changed since it was reviewed. Review it again.");
+        }
+
         var grant = judged.Grant!;
         var toRecord = judged.Uncovered.ToDictionary(entry => entry.WorkloadId, entry => entry.ToRecord!, StringComparer.Ordinal);
         var recorded = await consentStore.WidenProfileAsync(grant.RepositoryId, grant.PluginTypeId, toRecord, clock.UtcNow, cancellationToken)
@@ -101,6 +112,7 @@ public sealed class WorkloadConsentRenewalService(
         }
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await PluginGrantWrites.CommitAsync(transaction, cancellationToken).ConfigureAwait(false);
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "plugin.workload_consent.renewed", "PluginGrant", grant.Id, new
             {
@@ -124,10 +136,7 @@ public sealed class WorkloadConsentRenewalService(
             logger.LogWarning(exception, "Enforcing workload consent after renewing it for '{PluginTypeId}' failed.", grant.PluginTypeId);
         }
 
-        await clusterBus.PublishAsync(
-            ClusterChannels.WorkloadReconcileRequest,
-            new WorkloadReconcileRequestMessage(InstanceId: null, Reason: "ConsentChanged"),
-            cancellationToken).ConfigureAwait(false);
+        await clusterBus.PublishConsentChangedAsync(cancellationToken).ConfigureAwait(false);
 
         return Response(pluginTypeId, await JudgeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false));
     }

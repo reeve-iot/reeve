@@ -8,11 +8,14 @@ public interface IPluginOperations
 
     Task EnterPoolAsync(Guid operationId, CancellationToken cancellationToken);
 
-    Task AwaitContainersAsync(Guid operationId, Guid? workloadUpdateIntentId, CancellationToken cancellationToken);
+    Task RequestAbandonAsync(Guid intentId, CancellationToken cancellationToken);
+
+    Task<bool> ConcludeAsync(
+        PluginOperation judged, PluginOperationOutcome outcome, string? reasonCode, string? reason, CancellationToken cancellationToken);
 
     Task DoneAsync(Guid operationId, CancellationToken cancellationToken);
 
-    Task FailAsync(Guid operationId, string reasonCode, string reason, CancellationToken cancellationToken);
+    Task<bool> FailAsync(Guid operationId, string reasonCode, string reason, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<PluginOperation>> OpenAsync(CancellationToken cancellationToken);
 
