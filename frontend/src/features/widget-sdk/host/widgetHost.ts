@@ -1,18 +1,16 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { DeviceRef, ViewOf } from '../contract/refs'
-import type { Snapshot, Stop } from '../contract/sdk'
-import { createWatchers } from './watchers'
+import { createWatchers, type Watch } from './watchers'
 
-export interface DeviceWatchHost {
-  watch: (ref: DeviceRef, listener: (snapshot: Snapshot<ViewOf<DeviceRef>>) => void) => Stop
+export interface WatchHost {
+  watch: Watch
 }
 
-const hosts = new WeakMap<QueryClient, DeviceWatchHost>()
+const hosts = new WeakMap<QueryClient, WatchHost>()
 
-export function widgetHostFor(client: QueryClient): DeviceWatchHost {
+export function widgetHostFor(client: QueryClient): WatchHost {
   const existing = hosts.get(client)
   if (existing) return existing
-  const host: DeviceWatchHost = { watch: createWatchers(client) }
+  const host: WatchHost = { watch: createWatchers(client) }
   hosts.set(client, host)
   return host
 }

@@ -65,7 +65,7 @@ export interface CameraMotionView {
   active: boolean
 }
 
-interface HostViews {
+export interface HostViews {
   device: HostDeviceView
   roomDevices: RoomDeviceView[]
   rooms: RoomView[]

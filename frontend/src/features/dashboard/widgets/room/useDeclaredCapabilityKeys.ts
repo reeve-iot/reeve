@@ -4,7 +4,8 @@ import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContra
 import { apiClient } from '../../../../lib/api'
 import { queryKeys } from '../../../../lib/queryKeys'
 import { BASIC_AVAILABILITY_REFETCH_MS } from '../../../devices/typedDevicesQuery'
-import { isUndescribedSensor, type DeclaredCapabilityKeys } from './roomAggregates'
+import { isUndescribedSensor } from '../../../devices/undescribedSensor'
+import type { DeclaredCapabilityKeys } from './roomAggregates'
 
 export function useDeclaredCapabilityKeys(devices: readonly TypedDeviceSummary[]): DeclaredCapabilityKeys {
   const deviceIds = devices.filter(isUndescribedSensor).map((device) => device.id)

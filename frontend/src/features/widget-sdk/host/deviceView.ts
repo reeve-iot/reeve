@@ -1,6 +1,7 @@
 import type { CanonicalCapabilityStateValue } from '../../../contracts/capabilityAvailability'
-import type { TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
-import type { HostDeviceView } from '../contract/refs'
+import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
+import { isSilentDevice, silenceListing } from '../../devices/sensorSilence'
+import type { DeviceView, HostDeviceView, RoomDeviceView } from '../contract/refs'
 
 function valueOf(entry: CanonicalCapabilityStateValue): unknown {
   switch (entry.kind) {
@@ -19,7 +20,7 @@ function valueOf(entry: CanonicalCapabilityStateValue): unknown {
   }
 }
 
-function valuesOf(device: TypedDeviceDetail): Record<string, unknown> {
+function valuesOf(device: TypedDeviceSummary | TypedDeviceDetail): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(device.canonicalState ?? {}).flatMap(([key, entry]) => {
       const value = entry === null ? undefined : valueOf(entry)
@@ -28,7 +29,7 @@ function valuesOf(device: TypedDeviceDetail): Record<string, unknown> {
   )
 }
 
-function deviceView(device: TypedDeviceDetail, silent: boolean): HostDeviceView {
+function commonView(device: TypedDeviceSummary | TypedDeviceDetail, silent: boolean): DeviceView {
   return {
     id: device.id,
     name: device.friendlyName,
@@ -41,8 +42,16 @@ function deviceView(device: TypedDeviceDetail, silent: boolean): HostDeviceView 
     canControl: device.effectiveAccess.canControl,
     descriptor: device.availabilityDescriptor ?? null,
     values: valuesOf(device),
-    model: { ...device, silent },
   }
+}
+
+function deviceView(device: TypedDeviceDetail, silent: boolean): HostDeviceView {
+  return { ...commonView(device, silent), model: { ...device, silent } }
+}
+
+export function roomDeviceView(device: TypedDeviceSummary, declaredKeys: readonly string[] | null): RoomDeviceView {
+  const silent = isSilentDevice(device.deviceType, silenceListing([device], device.id))
+  return { ...commonView(device, silent), model: device, declaredKeys }
 }
 
 export function createDeviceViewMemo(): (device: TypedDeviceDetail, silent: boolean) => HostDeviceView {

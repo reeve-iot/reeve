@@ -1,18 +1,29 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { currentSessionGeneration, isSessionGenerationStale } from '../../../lib/queryClient'
+import { useAuthStore } from '../../auth/authStore'
 import { useRealtimeConnectionStore } from '../../devices/realtimeConnectionStore'
-import type { DeviceRef, HostDeviceView } from '../contract/refs'
+import type { HostViews } from '../contract/refs'
 import type { Snapshot, Stop } from '../contract/sdk'
-import { openReading, type Reading } from './readers'
+import { readers, refKey, type ServedKind, type ServedRefs } from './readers'
+import type { Reading } from './reading'
 
-type Listener = (snapshot: Snapshot<HostDeviceView>) => void
+export type Watch = <K extends ServedKind>(
+  ref: ServedRefs[K] & { kind: K },
+  listener: (snapshot: Snapshot<HostViews[K]>) => void,
+) => Stop
 
-interface Watcher {
+interface LiveWatcher {
   generation: number
-  listeners: Set<{ listener: Listener }>
-  reading: Reading<HostDeviceView> | null
-  snapshot: Snapshot<HostDeviceView>
+  reading: () => Pick<Reading<unknown>, 'observes' | 'reopen' | 'permissionsChanged'> | null
+  refresh: () => void
+  retire: () => void
 }
+
+interface Watcher<V> extends LiveWatcher {
+  add: (listener: (snapshot: Snapshot<V>) => void) => Stop
+}
+
+type WatchersByKind = { [K in ServedKind]: Map<string, Watcher<HostViews[K]>> }
 
 function isStale(): boolean {
   return useRealtimeConnectionStore.getState().upToDateUntil !== null
@@ -29,69 +40,112 @@ function sameSnapshot<T>(left: Snapshot<T>, right: Snapshot<T>): boolean {
   }
 }
 
-export function createWatchers(client: QueryClient) {
-  const watchers = new Map<string, Watcher>()
+function createWatcher<V>(open: (changed: () => void) => Reading<V>, retired: () => void): Watcher<V> {
+  const listeners = new Set<{ listener: (snapshot: Snapshot<V>) => void }>()
+  let reading: Reading<V> | null = null
+  let snapshot: Snapshot<V> = { status: 'loading' }
+
+  const refresh = () => {
+    if (!reading) return
+    const next = reading.snapshot(isStale())
+    if (sameSnapshot(snapshot, next)) return
+    snapshot = next
+    for (const entry of [...listeners]) {
+      if (listeners.has(entry)) entry.listener(snapshot)
+    }
+  }
+
+  const retire = () => {
+    if (!reading) return
+    retired()
+    reading.close()
+    reading = null
+  }
+
+  reading = open(refresh)
+  snapshot = reading.snapshot(isStale())
+
+  return {
+    generation: currentSessionGeneration(),
+    reading: () => reading,
+    refresh,
+    retire,
+    add: (listener) => {
+      const entry = { listener }
+      listeners.add(entry)
+      listener(snapshot)
+      return () => {
+        if (listeners.delete(entry) && listeners.size === 0) retire()
+      }
+    },
+  }
+}
+
+export function createWatchers(client: QueryClient): Watch {
+  const byKind: WatchersByKind = {
+    device: new Map(),
+    roomDevices: new Map(),
+    rooms: new Map(),
+    helper: new Map(),
+    scenes: new Map(),
+    home: new Map(),
+  }
+  const live = new Set<LiveWatcher>()
   let release: Stop | null = null
 
-  const refresh = (watcher: Watcher) => {
-    if (!watcher.reading) return
-    const next = watcher.reading.snapshot(isStale())
-    if (sameSnapshot(watcher.snapshot, next)) return
-    watcher.snapshot = next
-    for (const entry of [...watcher.listeners]) {
-      if (watcher.listeners.has(entry)) entry.listener(watcher.snapshot)
-    }
-  }
-
-  const retire = (key: string, watcher: Watcher) => {
-    if (watchers.get(key) !== watcher) return
-    watchers.delete(key)
-    watcher.reading?.close()
-    watcher.reading = null
-    if (watchers.size === 0) {
-      release?.()
-      release = null
-    }
-  }
-
   const connect = (): Stop => {
-    const stopStale = useRealtimeConnectionStore.subscribe(() => watchers.forEach(refresh))
+    const stopStale = useRealtimeConnectionStore.subscribe(() => live.forEach((watcher) => watcher.refresh()))
+    const stopPermissions = useAuthStore.subscribe(() => {
+      for (const watcher of [...live]) {
+        if (isSessionGenerationStale(watcher.generation)) {
+          watcher.retire()
+          continue
+        }
+        watcher.reading()?.permissionsChanged?.()
+        watcher.refresh()
+      }
+    })
     const stopRemovals = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'removed') return
-      for (const [key, watcher] of [...watchers]) {
-        if (!watcher.reading?.observes(event.query)) continue
-        if (isSessionGenerationStale(watcher.generation)) retire(key, watcher)
-        else watcher.reading.reopen(event.query)
+      for (const watcher of [...live]) {
+        const reading = watcher.reading()
+        if (!reading?.observes(event.query)) continue
+        if (isSessionGenerationStale(watcher.generation)) watcher.retire()
+        else reading.reopen(event.query)
       }
     })
     return () => {
       stopStale()
+      stopPermissions()
       stopRemovals()
     }
   }
 
-  const open = (key: string, ref: DeviceRef): Watcher => {
-    const watcher: Watcher = {
-      generation: currentSessionGeneration(),
-      listeners: new Set(),
-      reading: null,
-      snapshot: { status: 'loading' },
-    }
+  const open = <K extends ServedKind>(kind: K, ref: ServedRefs[K], key: string): Watcher<HostViews[K]> => {
     release ??= connect()
+    const watchers: Map<string, Watcher<HostViews[K]>> = byKind[kind]
+    const watcher: Watcher<HostViews[K]> = createWatcher(
+      (changed) => readers[kind](client, changed, ref),
+      () => {
+        watchers.delete(key)
+        live.delete(watcher)
+        if (live.size > 0) return
+        release?.()
+        release = null
+      },
+    )
     watchers.set(key, watcher)
-    watcher.reading = openReading(client, ref, () => refresh(watcher))
-    watcher.snapshot = watcher.reading.snapshot(isStale())
+    live.add(watcher)
     return watcher
   }
 
-  return (ref: DeviceRef, listener: Listener): Stop => {
-    const key = `${ref.kind}:${ref.id}`
-    const watcher = watchers.get(key) ?? open(key, ref)
-    const entry = { listener }
-    watcher.listeners.add(entry)
-    listener(watcher.snapshot)
-    return () => {
-      if (watcher.listeners.delete(entry) && watcher.listeners.size === 0) retire(key, watcher)
-    }
+  return <K extends ServedKind>(
+    ref: ServedRefs[K] & { kind: K },
+    listener: (snapshot: Snapshot<HostViews[K]>) => void,
+  ): Stop => {
+    const kind: K = ref.kind
+    const key = refKey(ref)
+    const watchers: Map<string, Watcher<HostViews[K]>> = byKind[kind]
+    return (watchers.get(key) ?? open(kind, ref, key)).add(listener)
   }
 }
