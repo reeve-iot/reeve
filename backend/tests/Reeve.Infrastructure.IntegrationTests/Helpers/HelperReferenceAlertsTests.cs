@@ -224,7 +224,7 @@ public sealed class HelperReferenceAlertsTests
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
         return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
             new NoOpLogicalDeviceRealtimeNotifier(), NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), new FakeLiveDeviceStates(),
+            Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), new FakeLiveDeviceStates(),
             new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
     }
 }

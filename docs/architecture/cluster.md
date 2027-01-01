@@ -1193,6 +1193,27 @@ service marks nothing.
 Writes that change nothing anybody follows announce nothing, for example a device state a plugin reported without a
 change of its capability descriptor.
 
+## Business events
+
+A business event tells other domains what an operation did ([when to raise one](constraints.md#what-follows-in-another-domain-is-a-business-event)).
+A stored event is a row of `core.business_events`, written in the transaction of the operation.
+`core.business_event_receipts` holds one row per event and domain that has handled it, written in the transaction of
+that domain, so a second delivery writes nothing. Each domain is one grain, which handles one event at a time.
+
+One [home singleton](constraints.md#exactly-one-in-the-home-is-a-home-singleton), the dispatcher, delivers the stored
+events in the order they were raised and deletes an event once every following domain has a receipt. It does not poll.
+It reads the table when it starts, when the replica that committed an event wakes it, when the set of replicas changes
+and when the pause of a failed event ends. A wake that is not accepted is repeated.
+
+An event a domain cannot handle is tried again after 1, 5, 15 and 60 seconds and then every 5 minutes, without end.
+Later events are delivered meanwhile. After the third failure the alert
+[`events.not_delivered`](../reference/alerts.md) names the event, the domain and the error.
+
+When a replica dies, nothing stored is lost. The transaction of a domain that had not committed rolls back with its
+receipt, and the dispatcher, on a remaining replica, delivers the event to the domains still missing. Actions waiting
+for a commit are lost with the replica. A direct event has no row and no receipt; what does not arrive is logged and
+not sent again.
+
 ## Requests between replicas
 
 A request to another replica goes through `IReplicaRequests`, a call between the silos of the

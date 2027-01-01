@@ -2,7 +2,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.BusinessEvents;
 
-internal interface IBusinessEvents
+public interface IBusinessEvents
 {
     void Raise<TEvent>(ReeveDbContext db, TEvent happened)
         where TEvent : class;

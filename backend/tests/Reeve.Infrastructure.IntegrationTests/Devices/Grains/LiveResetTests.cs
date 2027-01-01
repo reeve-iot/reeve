@@ -170,7 +170,7 @@ public sealed class LiveResetTests(LiveDeviceWorld world) : IClassFixture<LiveDe
             NullLogger<LogicalDeviceService>.Instance,
             accessor,
             authorization,
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
+            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
             world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>()), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>()));

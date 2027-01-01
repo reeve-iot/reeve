@@ -278,6 +278,7 @@ public sealed class InfrastructureDeviceEventSinkCameraPtzTests
             services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+            services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<ICameraPtzQuietWindow>(window);

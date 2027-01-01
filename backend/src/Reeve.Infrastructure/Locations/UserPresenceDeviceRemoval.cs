@@ -1,10 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Locations;
 using Reeve.Application.Utility;
 using Reeve.Contracts.Devices;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 
@@ -14,7 +14,7 @@ public sealed class UserPresenceDeviceRemoval(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
     ILogicalDeviceRealtimeNotifier notifier,
-    IDeviceModelAlerts deviceAlerts,
+    IBusinessEvents events,
     IDeviceViewerSnapshotProvider viewerSnapshots) : IUserPresenceDeviceRemoval
 {
     public async Task<IReadOnlyList<RemovedPresenceDevice>> RemoveInTransactionAsync(Guid userId, CancellationToken cancellationToken)
@@ -41,23 +41,16 @@ public sealed class UserPresenceDeviceRemoval(
             .Where(device => ids.Contains(device.Id))
             .ToListAsync(cancellationToken);
         var removed = devices.Select(device => new RemovedPresenceDevice(device.Id, viewerSnapshots.TryGetViewers(device.Id))).ToList();
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, devices, cancellationToken);
+        await LogicalDeviceRemoval.RemoveAsync(dbContext, events, devices, cancellationToken);
         return removed;
     }
 
     public async Task AnnounceRemovedAsync(IReadOnlyList<RemovedPresenceDevice> devices, CancellationToken cancellationToken)
     {
-        if (devices.Count == 0)
-        {
-            return;
-        }
-
         foreach (var device in devices)
         {
             await notifier.NotifyLogicalDeviceRemovedAsync(
                 new LogicalDeviceRemovedEvent(device.LogicalDeviceId), device.Viewers, cancellationToken);
         }
-
-        await deviceAlerts.SyncDevicesAsync(devices.Select(device => device.LogicalDeviceId), cancellationToken);
     }
 }

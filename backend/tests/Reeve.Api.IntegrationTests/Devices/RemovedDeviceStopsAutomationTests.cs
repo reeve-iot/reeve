@@ -121,7 +121,7 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             await using var transaction = await db.Database.BeginTransactionAsync();
             var device = await db.LogicalDevices.Include(row => row.Sources).SingleAsync(row => row.Id == deviceId);
-            await LogicalDeviceRemoval.RemoveRowsAsync(db, device, CancellationToken.None);
+            await LogicalDeviceRemoval.RemoveRowsAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), device, CancellationToken.None);
             (await db.LogicalDevices.AsNoTracking().AnyAsync(row => row.Id == deviceId)).Should().BeFalse();
             await RunFollowUpsAsync();
             await transaction.RollbackAsync();

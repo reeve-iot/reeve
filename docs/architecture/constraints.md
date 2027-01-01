@@ -796,6 +796,20 @@ commits its own transaction, happens after the owning transaction commits. Where
 with a later save, wrap both in one explicit transaction. A conflict pre-check is taken inside the transaction
 that acts on it.
 
+### What follows in another domain is a business event
+
+A change that is all there is to do is one write in one transaction. When another domain has to follow it, the operation
+raises a business event and that domain writes its own data in a transaction of its own. The event is stored when a
+lost one would leave two tables disagreeing. It is direct (published after the commit, never repeated) when only
+something like a screen or a trigger would miss it.
+
+- An event says what happened and to which objects, once for all objects of one operation.
+- The operation calls `IBusinessEvents.Raise` with its own context, inside its transaction, and saves it with
+  `SaveChanges`. The event then exists exactly when the change does.
+- A handler writes only the data of its own domain, through the context it is given, and never commits. What must wait
+  for the commit goes to `AfterCommit` and may be lost. A handler that fails is run again, so it catches nothing.
+- The name of an event and the name of a domain are stored. Neither is renamed.
+
 ### Security-sensitive reads stay on the primary
 
 The read-only context bound to a lagging replica is injected only into services classified replica-safe:

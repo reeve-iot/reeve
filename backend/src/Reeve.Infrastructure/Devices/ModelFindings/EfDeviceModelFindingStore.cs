@@ -16,6 +16,23 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
     private const int AlertFindingSample = 50;
     private const int MaximumLabelLength = 256;
 
+    public async Task<IAsyncDisposable> HoldDeviceAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR KEY SHARE", cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await transaction.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return transaction;
+    }
+
     public async Task<DeviceAlertSummary?> ReadDeviceAlertSummaryAsync(Guid deviceId, CancellationToken cancellationToken)
     {
         var device = await db.LogicalDevices.AsNoTracking().Where(item => item.Id == deviceId)

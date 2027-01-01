@@ -5,6 +5,7 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 
@@ -15,7 +16,7 @@ public sealed class RetiredDevicePurger(
     IDeviceModelGate modelGate,
     IEnumerable<IDeviceReferenceSource> referenceSources,
     ILogicalDeviceRealtimeNotifier notifier,
-    IDeviceModelAlerts deviceAlerts,
+    IBusinessEvents events,
     IDeviceViewerSnapshotProvider viewerSnapshots,
     ILogger<RetiredDevicePurger> logger)
 {
@@ -86,10 +87,9 @@ public sealed class RetiredDevicePurger(
             logger.LogWarning("Retired device {DeviceId} is purged together with {Count} attached helper(s) a collapse left on it: {Helpers}.",
                 id, leftHelpers.Count, string.Join(", ", leftHelpers));
         var viewers = viewerSnapshots.TryGetViewers(id);
-        await LogicalDeviceRemoval.RemoveRowsAsync(db, device, cancellationToken);
+        await LogicalDeviceRemoval.RemoveRowsAsync(db, events, device, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), viewers, cancellationToken);
-        await deviceAlerts.SyncDevicesAsync([id], cancellationToken);
         return true;
     }
 

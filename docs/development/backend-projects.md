@@ -109,6 +109,27 @@ way:
 binds a value from a JSON section and from an environment variable into each options type through the real
 registration. A new options type gets a row there.
 
+## Business events
+
+An event is a record registered under a name; a domain follows it with a handler on the domain's grain
+([the rules](../architecture/constraints.md#what-follows-in-another-domain-is-a-business-event)).
+
+```csharp
+internal sealed record DeviceRemoved(IReadOnlyList<Guid> DeviceIds);
+
+services.AddBusinessEvent<DeviceRemoved>("devices.removed");
+services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
+
+events.Raise(db, new DeviceRemoved(ids));
+await db.SaveChangesAsync(cancellationToken);
+
+[GrainType("alerts")]
+internal sealed class AlertsDomainGrain(BusinessEventInbox inbox) : FollowerGrain(inbox);
+```
+
+The handler implements `IFollow<DeviceRemoved>` and writes through `context.Database`. `AddDirectBusinessEvent`
+registers an event that is not stored.
+
 ## Test projects
 
 | Project | Tier | Needs |

@@ -23,6 +23,9 @@ public sealed class DeviceModelAlerts(
     private const string RehomedKind = "device.rehomed";
     private const string ExposureKind = "device.exposure_changed";
 
+    internal static AlertFingerprint FingerprintOfDevice(Guid deviceId) =>
+        AlertFingerprint.Create(AlertKindCatalog.All[DeviceKind], new Dictionary<string, string?> { ["deviceId"] = deviceId.ToString("D") });
+
     public Task SyncDevicesAsync(IEnumerable<Guid> deviceIds, CancellationToken cancellationToken) =>
         SyncEachAsync(deviceIds, cancellationToken);
 
@@ -241,7 +244,8 @@ public sealed class DeviceModelAlerts(
     private async Task SyncDeviceAsync(Guid deviceId, CancellationToken cancellationToken)
     {
         var kind = AlertKindCatalog.All[DeviceKind];
-        var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["deviceId"] = deviceId.ToString("D") });
+        var fingerprint = FingerprintOfDevice(deviceId);
+        await using var held = await store.HoldDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
         var summary = await store.ReadDeviceAlertSummaryAsync(deviceId, cancellationToken).ConfigureAwait(false);
         if (summary is null || summary.OpenErrorObjectCount == 0)
         {

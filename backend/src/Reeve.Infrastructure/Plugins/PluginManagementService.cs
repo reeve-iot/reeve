@@ -55,7 +55,7 @@ public sealed partial class PluginManagementService(
     IActivePluginUpdates activeUpdates,
     Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
     Reeve.Infrastructure.Cluster.IReplicaIdentity replicaIdentity,
-    Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts deviceAlerts,
+    Reeve.Infrastructure.BusinessEvents.IBusinessEvents businessEvents,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
     IPluginArtifactStore artifactStore,
     IPluginTypeView pluginTypes,
@@ -956,7 +956,6 @@ public sealed partial class PluginManagementService(
 
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
-        await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
@@ -966,7 +965,7 @@ public sealed partial class PluginManagementService(
     {
         internal bool Locked { get; set; }
 
-        internal List<Guid> RemovedDeviceIds { get; } = new();
+        internal List<LogicalDevice> EmptiedDevices { get; } = new();
 
         internal bool ModelRemovalRecorded { get; set; }
 
@@ -999,6 +998,8 @@ public sealed partial class PluginManagementService(
             await RemoveInstanceSourcesFromDeviceAsync(logicalDevice, instanceId, progress, afterTeardown);
         }
 
+        await LogicalDeviceRemoval.RemoveAsync(dbContext, businessEvents, progress.EmptiedDevices, afterTeardown);
+
         var integrationStatus = await dbContext.IntegrationStatuses
             .FirstOrDefaultAsync(s => s.PluginInstanceId == instanceId, afterTeardown);
         if (integrationStatus is not null)
@@ -1006,7 +1007,8 @@ public sealed partial class PluginManagementService(
             dbContext.IntegrationStatuses.Remove(integrationStatus);
         }
 
-        await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
+        await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(
+            dbContext, instanceId, [.. progress.EmptiedDevices.Select(device => device.Id)], systemClock.UtcNow, afterTeardown);
 
         await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
         await dbContext.PluginCacheEntries.Where(entry => entry.InstanceId == instanceId).ExecuteDeleteAsync(afterTeardown);
@@ -1045,8 +1047,7 @@ public sealed partial class PluginManagementService(
             dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
             dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
 
-            await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, afterTeardown);
-            progress.RemovedDeviceIds.Add(logicalDevice.Id);
+            progress.EmptiedDevices.Add(logicalDevice);
         }
         else
         {

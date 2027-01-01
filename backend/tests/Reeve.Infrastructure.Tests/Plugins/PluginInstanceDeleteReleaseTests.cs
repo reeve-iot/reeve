@@ -210,7 +210,7 @@ public sealed class PluginInstanceDeleteReleaseTests : IAsyncDisposable
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null,
             replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
-            deviceAlerts: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
+            businessEvents: NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(protection),
             artifactStore: Substitute.For<IPluginArtifactStore>(),
             pluginTypes: Substitute.For<IPluginTypeView>(),

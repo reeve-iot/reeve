@@ -740,8 +740,8 @@ public sealed class WorkflowServiceTests
         var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", null);
         (await db.Automations.SingleAsync(row => row.Id == automationId)).SetEnabled(switchedOn, _now);
         await db.SaveChangesAsync();
-        var alerts = new DeviceModelAlerts(new EfDeviceModelFindingStore(db), new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()),
-            Substitute.For<IAuditWriter>(), _clock, NullLogger<DeviceModelAlerts>.Instance);
+        var alerts = new DeviceModelAlerts(new EfDeviceModelFindingStore(db), new EfAlertRegistry(TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}", ensureFresh: false),
+            Substitute.For<IAlertChangeNotifier>()), Substitute.For<IAuditWriter>(), _clock, NullLogger<DeviceModelAlerts>.Instance);
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
             Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
         await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, [], CancellationToken.None);

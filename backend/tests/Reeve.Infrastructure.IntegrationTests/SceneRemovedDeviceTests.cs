@@ -75,7 +75,7 @@ public sealed class SceneRemovedDeviceTests
         await db.SaveChangesAsync();
 
         var device = await db.LogicalDevices.SingleAsync(row => row.Id == deviceId);
-        await LogicalDeviceRemoval.RemoveRowsAsync(db, device, CancellationToken.None);
+        await LogicalDeviceRemoval.RemoveRowsAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), device, CancellationToken.None);
         db.ChangeTracker.Clear();
 
         (await db.SceneDeviceActions.AsNoTracking().SingleAsync(action => action.SceneId == scene.Id)).LogicalDeviceId.Should().Be(deviceId);

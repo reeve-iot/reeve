@@ -118,7 +118,7 @@ public sealed class HelperGrainResetInterceptorTests : IAsyncLifetime
         await using var database = Open();
 
         await LogicalDeviceRemoval.RemoveAsync(
-            database, await database.LogicalDevices.SingleAsync(row => row.Id == device.Id), CancellationToken.None);
+            database, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), await database.LogicalDevices.SingleAsync(row => row.Id == device.Id), CancellationToken.None);
         await database.SaveChangesAsync();
 
         values.Resets.Should().ContainSingle().Which.Should().Equal(id);
