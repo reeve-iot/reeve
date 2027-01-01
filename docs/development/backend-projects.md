@@ -131,16 +131,6 @@ without a pool deletes the pool rows first.
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
 Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
 
-`IdleHomeTests` keeps the number of SQL statements of an idle home down. It runs three backends and a pool of two silos
-and the default pool with one, with the production periods, except for a discovery scan every 15 seconds that
-finds the same ten unknown devices, lets them settle for a minute, and then reads for three
-minutes from `pg_stat_statements` how often each statement ran. A statement that ran more than once and is not in
-`IdleStatements`, or that ran more often than its entry there allows, fails the test and is named. A statement that is
-not in the list and ran only once in those three minutes passes. Before you add an entry for a new poll, look for the
-event it can wait for; the entry says why there is none. The test does not see the workload engine, which has no
-container provider in this suite, nor a poll with a period of more than about 1.5 minutes. The PostgreSQL server of the
-suite loads `pg_stat_statements` in `shared_preload_libraries`.
-
 A test of a grain or of several replicas uses `BackendTestCluster`
 (`backend/tests/Reeve.Infrastructure.IntegrationTests/BackendCluster/`), which starts real silos over a throwaway
 database. A test names the number of silos and the services of each replica's main container:
@@ -176,7 +166,7 @@ certificate authority: a host holds the authority it read for as long as it runs
 trust its silo.
 
 The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
-hangs fails the run after five minutes and aborts the rest of its assembly. The job of the idle home allows 15 minutes.
+hangs fails the run after five minutes and aborts the rest of its assembly.
 
 The unit-test job builds the unit-test projects once and stops the build servers. It then runs every unit-test project
 except `Reeve.Infrastructure.Tests` in one `dotnet test --no-build` step, and runs `Reeve.Infrastructure.Tests` alone in
@@ -249,9 +239,9 @@ below them for the fault site. Native frames carry a module and an offset: resol
 the runtime build in the report's `configuration.version`, and those of another library against the runner image or package
 that library comes from.
 
-CI runs `Reeve.Api.IntegrationTests` as seven parallel jobs, each with its own database, split by
+CI runs `Reeve.Api.IntegrationTests` as six parallel jobs, each with its own database, split by
 `--filter` on the start of the test's full name: three jobs share the `ClusterAcceptance` classes, two take the
-other classes whose names after `Reeve.Api.IntegrationTests.` start with A, M or P, and with B, H or W, one runs `IdleHome`, and the last
+other classes whose names after `Reeve.Api.IntegrationTests.` start with A, M or P, and with B, H or W, and the last
 runs every test the others do not name. A new class therefore always runs somewhere. No job should run much over 20
 minutes; when one does, move a prefix from its filter to another job's and keep the last job's exclusions in step.
 The `integration` job in `.github/workflows/ci.yml` holds the filters, and each job uploads its JUnit report as
