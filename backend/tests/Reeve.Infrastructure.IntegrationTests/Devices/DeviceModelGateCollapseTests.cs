@@ -8,7 +8,6 @@ using NSubstitute;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Locks;
 using Reeve.Tests.Shared;
@@ -1034,7 +1033,7 @@ public sealed class DeviceModelGateCollapseTests
             CancellationToken.None);
         await WaitUntilSomeoneWaitsOnALockAsync(connectionString);
 
-        await holder.ArrangeByHandAsync(() => holder.Database.ExecuteSqlAsync($"UPDATE automation.helpers SET \"DisplayName\" = 'Held' WHERE \"Id\" = {higher}")).WaitAsync(Bound);
+        await holder.Database.ExecuteSqlAsync($"UPDATE automation.helpers SET \"DisplayName\" = 'Held' WHERE \"Id\" = {higher}").WaitAsync(Bound);
         await hold.CommitAsync();
         await collapse.WaitAsync(Bound);
 

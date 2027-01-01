@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Persistence;
 
@@ -23,10 +22,10 @@ public sealed class BackgroundWorkMigrationTests
         string[] kept = ["pending", "copying", "done", "failed"];
         foreach (var status in removed.Concat(kept))
         {
-            await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlRawAsync(
+            await db.Database.ExecuteSqlRawAsync(
                 "INSERT INTO core.object_storage_migration (id, source_backend, target_backend, target_config, status, started_utc) "
                 + "VALUES (gen_random_uuid(), {0}, 'fs', '{{}}', {0}, now())",
-                status));
+                status);
         }
 
         await db.Database.MigrateAsync();

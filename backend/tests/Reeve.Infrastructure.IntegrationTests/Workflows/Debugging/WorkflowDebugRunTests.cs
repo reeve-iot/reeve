@@ -7,7 +7,6 @@ using Orleans.Runtime.Placement;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
@@ -510,8 +509,8 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
         var policy = $"{{\"maxAttempts\":2,\"backoffStrategy\":\"fixed\",\"initialDelayMs\":{initialDelayMs}}}";
-        await database.ArrangeByHandAsync(() => database.Database.ExecuteSqlAsync(
-            $"UPDATE automation.workflows SET retry_policy_json = {policy} WHERE id = {world.WorkflowId}"));
+        await database.Database.ExecuteSqlAsync(
+            $"UPDATE automation.workflows SET retry_policy_json = {policy} WHERE id = {world.WorkflowId}");
     }
 
     private sealed class DeletingStarts(IWorkflowStarts inner) : IWorkflowStarts

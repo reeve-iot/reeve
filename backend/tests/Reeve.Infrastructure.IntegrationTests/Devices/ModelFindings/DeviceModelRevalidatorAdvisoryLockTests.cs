@@ -10,7 +10,6 @@ using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Devices.ModelFindings;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
@@ -163,7 +162,7 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
     public async Task A_switched_off_automation_is_held_silently_and_stays_off_once_the_cause_is_gone()
     {
         await using var stage = await ArrangeAsync(nameof(A_switched_off_automation_is_held_silently_and_stays_off_once_the_cause_is_gone));
-        await stage.Seed.ArrangeByHandAsync(() => stage.Seed.Database.ExecuteSqlRawAsync("""UPDATE automation.automations SET "IsEnabled" = FALSE"""));
+        await stage.Seed.Database.ExecuteSqlRawAsync("""UPDATE automation.automations SET "IsEnabled" = FALSE""");
         await using var db = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
 
         var raised = await ScanAsync(db, stage.DeviceA, stage.Automation.Id, broken: true);

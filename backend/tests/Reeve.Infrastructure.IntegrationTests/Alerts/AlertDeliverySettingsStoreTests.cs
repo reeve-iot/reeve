@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts.Delivery;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 
@@ -40,10 +39,10 @@ public sealed class AlertDeliverySettingsStoreTests
     public async Task A_stored_setting_delivery_cannot_use_turns_delivery_off_instead_of_failing_the_reader(string json)
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.runtime_settings (category, key, value, sensitive, updated_utc)
             VALUES ('alerts', 'delivery', {json}::jsonb, false, now())
-            """));
+            """);
 
         var settings = await AlertDeliverySettings.ReadAsync(db);
 
@@ -153,11 +152,11 @@ public sealed class AlertDeliverySettingsStoreTests
 
     private static async Task StoreAsync(ReeveDbContext db, string key, string json, string category = "alerts")
     {
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.runtime_settings (category, key, value, sensitive, updated_utc)
             VALUES ({category}, {key}, {json}::jsonb, false, '2026-11-01T08:00:00Z')
             ON CONFLICT (category, key) DO UPDATE SET value = EXCLUDED.value
-            """));
+            """);
     }
 
     private static RuntimeSettingsStore Store(ReeveDbContext db) =>

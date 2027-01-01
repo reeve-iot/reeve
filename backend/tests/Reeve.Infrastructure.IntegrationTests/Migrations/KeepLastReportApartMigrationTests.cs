@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 
@@ -32,14 +31,14 @@ public sealed class KeepLastReportApartMigrationTests
         await db.SaveChangesAsync(cancellation);
         var seen = Captured.AddMinutes(5);
         var observed = Captured.AddSeconds(-3);
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+        await db.Database.ExecuteSqlAsync(
             $$"""
             INSERT INTO core.device_current_states
                 (device_source_id, typed_state_json, "CapturedAtUtc", "LastSeenAtUtc", source_observed_at_utc, state_version)
             VALUES ({{reported.Id}}, '{"on": true}', {{Captured}}, {{seen}}, {{observed}}, 7),
                 ({{described.Id}}, NULL, {{Captured}}, {{Captured}}, NULL, 0)
             """,
-            cancellation));
+            cancellation);
 
         await db.Database.MigrateAsync(cancellation);
 

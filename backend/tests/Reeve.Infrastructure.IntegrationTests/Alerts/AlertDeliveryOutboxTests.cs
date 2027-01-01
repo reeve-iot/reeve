@@ -6,7 +6,6 @@ using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 
@@ -224,16 +223,16 @@ public sealed class AlertDeliveryOutboxTests
         var request = Issue(instance, "code", IssueSeverity.Warning, T0);
         await Registry(db).RaiseAsync(request);
         await Registry(db).RaiseAsync(HostAlert(T0));
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.alert_delivery_outbox (alert_id, fingerprint, occurrence, severity, sink_instance_id, title, message, level, state, attempts)
             SELECT alert_id, fingerprint, 2, severity, sink_instance_id, title, message, level, state, 0
             FROM core.alert_delivery_outbox WHERE sink_instance_id = {sink} AND fingerprint = {request.Fingerprint.Hash}
-            """));
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"""
+            """);
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.alert_delivery_outbox (alert_id, fingerprint, occurrence, severity, sink_instance_id, title, message, level, state, attempts)
             SELECT alert_id, fingerprint, occurrence, {(int)IssueSeverity.Critical}, sink_instance_id, title, message, level, state, 0
             FROM core.alert_delivery_outbox WHERE sink_instance_id = {sink} AND fingerprint = {request.Fingerprint.Hash} AND occurrence = 1
-            """));
+            """);
         await SeedSettingsAsync(db, IssueSeverity.Warning, [sink]);
 
         await Registry(db).RaiseAsync(request with { Severity = IssueSeverity.Error, RaisedAtUtc = T0.AddSeconds(1) });
@@ -256,8 +255,8 @@ public sealed class AlertDeliveryOutboxTests
         var (instance, _) = await SeedAsync(db, IssueSeverity.Warning);
         var request = Issue(instance, "code", IssueSeverity.Warning, T0);
         await Registry(db).RaiseAsync(request);
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlRawAsync(
-            "UPDATE core.alert_delivery_outbox SET state = 'Sent', completed_at_utc = now() - interval '1 hour'"));
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE core.alert_delivery_outbox SET state = 'Sent', completed_at_utc = now() - interval '1 hour'");
 
         await Registry(db).RaiseAsync(request with { Severity = IssueSeverity.Error, RaisedAtUtc = T0.AddSeconds(1) });
 

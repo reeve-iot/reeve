@@ -12,7 +12,6 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Operations;
@@ -305,8 +304,8 @@ public sealed class OnePluginUpdateRecordMigrationTests
     }
 
     private static Task<int> EndIntentAsync(ReeveDbContext db, Guid intentId, string phase, string? error) =>
-        db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
-            $"UPDATE workloads.workload_update_intents SET phase = {phase}, error = NULLIF({error ?? string.Empty}, ''), completed_at_utc = {Started.AddMinutes(5)} WHERE id = {intentId}"));
+        db.Database.ExecuteSqlAsync(
+            $"UPDATE workloads.workload_update_intents SET phase = {phase}, error = NULLIF({error ?? string.Empty}, ''), completed_at_utc = {Started.AddMinutes(5)} WHERE id = {intentId}");
 
     private async Task StagedUpdateAsync(
         ReeveDbContext db, Guid? recorded, string phase = "UpdatingContainers", string installedVersion = From,
@@ -351,14 +350,14 @@ public sealed class OnePluginUpdateRecordMigrationTests
     }
 
     private Task<int> OperationAsync(ReeveDbContext db, Guid repository, string phase, Guid? recorded) =>
-        db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+        db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO integration.plugin_operations
                 (id, plugin_type_id, repository_id, kind, from_version, to_version, phase, actor_user_id, replica_id,
                  started_utc, changed_utc, workload_update_intent_id)
             VALUES ({Guid.NewGuid()}, {Type}, {repository}, 'Update', {From}, {To}, {phase}, {actorId}, 'replica-1',
                 {Started}, {Started}, NULLIF({recorded ?? Guid.Empty}, {Guid.Empty}))
-            """));
+            """);
 
     private async Task SubscriptionAsync(ReeveDbContext db, int attempts)
     {

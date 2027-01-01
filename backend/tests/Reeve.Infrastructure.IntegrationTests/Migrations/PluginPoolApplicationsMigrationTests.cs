@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
@@ -23,8 +22,8 @@ public sealed class PluginPoolApplicationsMigrationTests
             nameof(Migrating_a_database_with_a_pool_keeps_it_as_a_pool_Reeve_did_not_deploy), ensureCreated: false);
         await TestDbContextFactory.MigrateWorkflowSchemaAsync(db.Database.GetConnectionString()!);
         await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(BeforeMigration);
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', 'hash', {Moment})"));
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', 'hash', {Moment})");
 
         await db.Database.MigrateAsync();
 
@@ -39,8 +38,8 @@ public sealed class PluginPoolApplicationsMigrationTests
     {
         await using var db = await MigratedAsync(nameof(A_row_with_an_application_and_no_protected_token_is_refused_by_the_database));
 
-        var insert = () => db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc, application_id) VALUES ('garage', 'Garage', 'hash', {Moment}, {Guid.NewGuid()})"));
+        var insert = () => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc, application_id) VALUES ('garage', 'Garage', 'hash', {Moment}, {Guid.NewGuid()})");
 
         (await insert.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
     }

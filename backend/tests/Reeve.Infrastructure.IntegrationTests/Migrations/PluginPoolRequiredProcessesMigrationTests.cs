@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
@@ -23,8 +22,8 @@ public sealed class PluginPoolRequiredProcessesMigrationTests
             ensureCreated: false);
         await TestDbContextFactory.MigrateWorkflowSchemaAsync(db.Database.GetConnectionString()!);
         await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(BeforeMigration);
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', 'hash', {Moment})"));
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', 'hash', {Moment})");
 
         await db.Database.MigrateAsync();
 
@@ -41,11 +40,11 @@ public sealed class PluginPoolRequiredProcessesMigrationTests
         await TestDbContextFactory.MigrateWorkflowSchemaAsync(db.Database.GetConnectionString()!);
         await db.Database.MigrateAsync();
 
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('older', 'Older', 'hash', {Moment})"));
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('older', 'Older', 'hash', {Moment})");
         db.PluginPools.Add(new PluginPool("quiet", "Quiet", "hash", Moment, requiredProcesses: 0));
         await db.SaveChangesAsync();
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"UPDATE integration.plugin_pools SET name = 'Renamed', token_hash = 'other' WHERE id = 'quiet'"));
+        await db.Database.ExecuteSqlAsync($"UPDATE integration.plugin_pools SET name = 'Renamed', token_hash = 'other' WHERE id = 'quiet'");
 
         (await Counts(db, "SELECT required_processes AS \"Value\" FROM integration.plugin_pools WHERE id = 'older'")).Should().Equal(1);
         (await Counts(db, "SELECT required_processes AS \"Value\" FROM integration.plugin_pools WHERE id = 'quiet'")).Should().Equal(0);

@@ -1,6 +1,4 @@
-using System.Text.RegularExpressions;
 using AwesomeAssertions;
-using AwesomeAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -15,7 +13,6 @@ using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Changes;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
@@ -33,35 +30,9 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Configuration.Live;
 
 [Collection("InfrastructureIntegration")]
-public sealed partial class WatchedTablesTests
+public sealed class WatchedTablesTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
-
-    [Fact]
-    public async Task Every_table_a_group_reads_is_watched_for_that_group()
-    {
-        var name = $"watched_tables_{Guid.NewGuid():N}";
-        await using var database = await TestDbContextFactory.CreateAsync(name);
-        await using var workloads = WorkloadsTestContext.For(database);
-        var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(name);
-        using var statements = new DatabaseStatements(database.Database.GetDbConnection().Database);
-        await using var services = Groups(connectionString);
-        await using var scope = services.CreateAsyncScope();
-        DbContext[] contexts = [database, workloads, scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()];
-        var watches = contexts.Select(context => RawWriteSearch.For(context.Model)).ToList();
-
-        using var all = new AssertionScope();
-        foreach (var snapshot in services.GetServices<IConfigSnapshot>())
-        {
-            statements.Taken();
-            await snapshot.ReloadAsync(CancellationToken.None);
-
-            var read = statements.Taken().SelectMany(TablesOf).ToHashSet();
-            read.Should().NotBeEmpty($"{snapshot.Group} reads the database");
-            read.Where(table => !watches.Any(watch => watch.GroupsWrittenBy($"DELETE FROM {table}").Contains(snapshot.Group)))
-                .Should().BeEmpty($"a write to a table that {snapshot.Group} reads has to be announced for it");
-        }
-    }
 
     [Fact]
     public async Task Each_write_of_what_a_device_detail_shows_of_the_device_reaches_the_device_state()
@@ -132,11 +103,7 @@ public sealed partial class WatchedTablesTests
         return device;
     }
 
-    private static ServiceProvider Watched(string connectionString) => Groups(connectionString, services => services
-        .AddSingleton(Substitute.For<IClusterBus>())
-        .AddChangeWatch());
-
-    private static ServiceProvider Groups(string connectionString, Action<IServiceCollection>? add = null)
+    private static ServiceProvider Watched(string connectionString)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -156,14 +123,8 @@ public sealed partial class WatchedTablesTests
         services.AddSingleton(new WorkloadsStoreOptions());
         services.AddDbContext<WorkloadsDbContext>(options => options.UseNpgsql(connectionString));
         services.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString))).AddPostgreSqlSchema();
-        services.AddConfigurationCore().AddConfigurationGroups();
-        add?.Invoke(services);
+        services.AddSingleton(Substitute.For<IClusterBus>());
+        services.AddConfigurationCore().AddConfigurationGroups().AddChangeWatch();
         return services.BuildServiceProvider();
     }
-
-    private static IEnumerable<string> TablesOf(string sql) =>
-        Reads().Matches(sql.Replace("\"", string.Empty)).Select(read => read.Groups["table"].Value);
-
-    [GeneratedRegex(@"\b(?:from|join)\s+(?<table>[a-z_][\w.]*)", RegexOptions.IgnoreCase)]
-    private static partial Regex Reads();
 }

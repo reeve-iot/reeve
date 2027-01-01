@@ -270,22 +270,6 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_upsert_that_declares_nothing_is_stopped_on_a_context_that_announces()
-    {
-        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .UseTimescaleDb()
-            .AddInterceptors(Interceptor())
-            .Options);
-
-        await FluentActions.Awaiting(() => db.RuntimeSettings
-                .Upsert(new RuntimeSettingsEntity { Category = "test", Key = "undeclared", Value = "1", UpdatedUtc = Moment })
-                .On(row => new { row.Category, row.Key })
-                .RunAsync())
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*declares nothing*");
-    }
-
-    [Fact]
     public async Task A_declared_statement_is_announced_and_the_next_one_of_the_context_is_not()
     {
         await using var db = Open();
@@ -334,18 +318,6 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
         await transaction.CommitAsync();
 
         changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
-    }
-
-    [Fact]
-    public async Task A_raw_write_that_declares_nothing_is_stopped_on_an_ordinary_context_of_the_assembly()
-    {
-        await using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false);
-
-        await FluentActions.Awaiting(() => db.Database.ExecuteSqlRawAsync(
-                "UPDATE core.logical_devices SET \"FriendlyName\" = 'Silent lamp'"))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Devices*Silent lamp*");
-
-        (await StoredNameAsync()).Should().Be("Lamp");
     }
 
     [Fact]
@@ -491,19 +463,6 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
         await SceneBridgeExposureStore.UpsertAsync(db, sceneId, true, CancellationToken.None);
 
         changes.Announced().Should().Equal(new Change(ChangeKind.Scene, sceneId));
-    }
-
-    [Fact]
-    public async Task A_raw_write_of_a_column_that_only_announces_a_change_is_stopped_unless_declared()
-    {
-        await using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false);
-
-        await FluentActions.Awaiting(() => db.Database.ExecuteSqlRawAsync("UPDATE core.rooms SET \"SortOrder\" = 1"))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Room*declares nothing*");
-
-        await db.WritingAsync(
-            ChangeSet.Of(new Change(ChangeKind.Room)),
-            () => db.Database.ExecuteSqlRawAsync("UPDATE core.rooms SET \"SortOrder\" = 1"));
     }
 
     private ChangeSet RenameOfDevices => ChangeSet.Of(ConfigGroup.Devices).With(new Change(ChangeKind.Device, deviceId));

@@ -8,7 +8,6 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Model;
 
@@ -56,7 +55,7 @@ public sealed class AutomationWriteLockTests
         var folder = new AutomationFolder(Guid.NewGuid(), "Folder", null, null, s.UserId, _clock.UtcNow);
         s.Db.AutomationFolders.Add(folder);
         await s.Db.SaveChangesAsync();
-        await s.Db.ArrangeByHandAsync(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", folder.Id, s.Automation.Id));
+        await s.Db.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", folder.Id, s.Automation.Id);
         await using var held = await AutomationLockProbe.HoldAsync(s.DbName, s.Automation.Id);
 
         var write = writer switch
@@ -108,14 +107,14 @@ public sealed class AutomationWriteLockTests
         var kept = new AutomationFolder(Guid.NewGuid(), "Kept", null, null, s.UserId, _clock.UtcNow);
         s.Db.AutomationFolders.AddRange(doomed, kept);
         await s.Db.SaveChangesAsync();
-        await s.Db.ArrangeByHandAsync(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", doomed.Id, s.Automation.Id));
+        await s.Db.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", doomed.Id, s.Automation.Id);
         await using var move = await AutomationLockProbe.HoldAsync(s.DbName, s.Automation.Id);
 
         var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock)
             .DeleteFolderAsync(s.UserId, doomed.Id);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, delete);
         delete.IsCompleted.Should().BeFalse("the deletion waits for the automation row");
-        await move.Context.ArrangeByHandAsync(() => move.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", kept.Id, s.Automation.Id));
+        await move.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", kept.Id, s.Automation.Id);
         await move.ReleaseAsync();
         await delete;
 
