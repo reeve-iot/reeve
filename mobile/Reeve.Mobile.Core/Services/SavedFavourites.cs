@@ -5,18 +5,18 @@ namespace Reeve.Mobile.Core.Services;
 
 public sealed class SavedFavourites(IOfflineCacheStore cache, ISessionService session)
 {
-    public SessionIdentity? CurrentOwner => session.Identity();
-
-    public async Task KeepAsync(SessionIdentity? owner, IReadOnlyList<Guid> deviceIds)
+    public async Task KeepAsync(FavouritesCopy copy)
     {
-        if (owner is null || owner != CurrentOwner)
+        ArgumentNullException.ThrowIfNull(copy);
+
+        if (copy.Owner != session.Identity())
         {
             return;
         }
 
-        await cache.SaveFavouritesAsync(new FavouritesCopy(owner, deviceIds), CancellationToken.None).ConfigureAwait(false);
+        await cache.SaveFavouritesAsync(copy, CancellationToken.None).ConfigureAwait(false);
 
-        if (owner != CurrentOwner)
+        if (copy.Owner != session.Identity())
         {
             await cache.ClearAllAsync(CancellationToken.None).ConfigureAwait(false);
         }
@@ -31,7 +31,7 @@ public sealed class SavedFavourites(IOfflineCacheStore cache, ISessionService se
     public async Task DropAnotherUsersCopyAsync()
     {
         var copy = await cache.LoadFavouritesAsync(CancellationToken.None).ConfigureAwait(false);
-        if (copy is not null && copy.Owner != CurrentOwner)
+        if (copy is not null && copy.Owner != session.Identity())
         {
             await cache.ClearAllAsync(CancellationToken.None).ConfigureAwait(false);
         }

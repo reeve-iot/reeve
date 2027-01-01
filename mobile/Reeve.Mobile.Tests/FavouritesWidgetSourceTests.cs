@@ -166,6 +166,19 @@ public sealed class FavouritesWidgetSourceTests
     }
 
     [Fact]
+    public async Task A_read_of_an_earlier_user_is_not_saved_over_the_current_users_cache()
+    {
+        var session = new FakeSessionService();
+        var current = new FavouritesCopy(session.Identity()!, [LampId], [], ViewMode.Basic, Start);
+        var cache = new FakeOfflineCacheStore { Favourites = current };
+        var earlier = current with { Owner = current.Owner with { UserId = Guid.NewGuid() } };
+
+        await new SavedFavourites(cache, session).KeepAsync(earlier);
+
+        cache.Favourites.Should().BeSameAs(current);
+    }
+
+    [Fact]
     public async Task Another_user_signing_in_over_an_unconfirmed_session_drops_the_earlier_users_copy()
     {
         var phone = new Phone();
@@ -222,14 +235,45 @@ public sealed class FavouritesWidgetSourceTests
     }
 
     [Fact]
-    public async Task A_favourite_changed_on_the_phone_is_in_the_copy()
+    public async Task The_copy_follows_what_the_widget_last_read_without_a_screen_being_opened()
     {
         var phone = new Phone();
-        var process = await phone.UseSignedInAsync();
-        await process.Favourites.AddAsync(SocketId);
+        await phone.UseSignedInAsync();
+        phone.Clock.Advance(TimeSpan.FromHours(5));
+        phone.Server.LampIsOn = false;
+        phone.Server.Favourites = [LampId, SocketId];
+        await phone.StartProcess().Widget.BuildAsync();
+        phone.Clock.Advance(TimeSpan.FromMinutes(1));
         phone.Server.Mode = ServerMode.Unreachable;
 
-        Names(await phone.StartProcess().Widget.BuildAsync()).Should().Equal("Lamp", "Socket");
+        var snapshot = await phone.StartProcess().Widget.BuildAsync();
+
+        Names(snapshot).Should().Equal("Lamp", "Socket");
+        snapshot.Cells[0].IsOn.Should().BeFalse();
+        snapshot.UpdatedLine.Should().Be("as of 14:00");
+    }
+
+    [Fact]
+    public async Task A_copy_from_an_earlier_day_says_which_day()
+    {
+        var phone = new Phone();
+        await phone.UseSignedInAsync();
+        phone.Clock.Advance(TimeSpan.FromDays(2));
+        phone.Server.Mode = ServerMode.Unreachable;
+
+        (await phone.StartProcess().Widget.BuildAsync()).UpdatedLine.Should().Be("as of 25 Jul, 09:00");
+    }
+
+    [Fact]
+    public async Task The_copy_keeps_the_view_mode_it_was_read_in()
+    {
+        var phone = new Phone();
+        phone.Server.ViewMode = "advanced";
+        phone.Server.Favourites = [Presence.Id];
+        await phone.UseSignedInAsync();
+        phone.Server.Mode = ServerMode.Unreachable;
+
+        Names(await phone.StartProcess().Widget.BuildAsync()).Should().Equal("Presence");
     }
 
     [Fact]
@@ -257,22 +301,24 @@ public sealed class FavouritesWidgetSourceTests
     private static void ShouldHoldNothing(Phone phone)
     {
         phone.Cache.Favourites.Should().BeNull();
-        phone.Cache.Dashboard.Should().BeNull();
     }
 
-    private static TypedDeviceSummaryResponse Device(Guid id, string name) =>
+    private static TypedDeviceSummaryResponse Device(Guid id, string name, bool isOn = true) =>
         TestData.CreateTypedDeviceSummary(id, null, null, null, null) with
         {
             FriendlyName = name,
-            CapturedAtUtc = null,
+            CapturedAtUtc = Start.AddMinutes(-5),
             AvailabilityDescriptor = new CapabilityAvailabilityDescriptor(
                 DeviceType.Light,
                 [new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, true, "Power")]),
             CanonicalState = new Dictionary<string, CanonicalCapabilityStateValue?>
             {
-                ["light.isOn"] = new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: true),
+                ["light.isOn"] = new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: isOn),
             },
         };
+
+    private static readonly TypedDeviceSummaryResponse Presence =
+        Device(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000003"), "Presence") with { DeviceType = "Presence" };
 
     private enum ServerMode
     {
@@ -305,7 +351,6 @@ public sealed class FavouritesWidgetSourceTests
             await process.Session.LoginAsync("alex", "password");
             await process.Coordinator.Completion;
             await process.Widget.BuildAsync();
-            await Cache.SaveDashboardAsync(new DashboardSnapshot([], process.Devices.Current.Summaries(), Clock.GetUtcNow()));
             return process;
         }
     }
@@ -324,10 +369,10 @@ public sealed class FavouritesWidgetSourceTests
             var api = new ReeveApiClient(new HttpClient(phone.Server), Session);
             var saved = new SavedFavourites(phone.Cache, Session);
             var viewModes = new ViewModeService(api, phone.Clock);
-            Favourites = new FavouritesService(api, saved, viewModes);
+            Favourites = new FavouritesService(api, viewModes);
             Devices = new DeviceList(api, Session, Updates, new FakeMainThreadDispatcher(), phone.Clock);
             Widget = new FavouritesWidgetSource(
-                Session, Favourites, saved, Devices, phone.Cache, Updates, viewModes, phone.Clock);
+                Session, Favourites, saved, Devices, Updates, viewModes, phone.Clock);
             Coordinator = new SessionSurfaceCoordinator(
                 Session,
                 new RecordingBabyMonitorSessions(),
@@ -354,13 +399,15 @@ public sealed class FavouritesWidgetSourceTests
 
     private sealed class HomeServerStub : HttpMessageHandler
     {
-        private const string PreferencesPath = "/api/users/me/preferences";
-
         public ServerMode Mode { get; set; }
 
         public CurrentUserResponse User { get; set; } = Alex;
 
         public List<Guid> Favourites { get; set; } = [LampId];
+
+        public bool LampIsOn { get; set; } = true;
+
+        public string ViewMode { get; set; } = "basic";
 
         public async Task<CurrentUserResponse> CurrentUserAsync(CancellationToken cancellationToken)
         {
@@ -399,15 +446,10 @@ public sealed class FavouritesWidgetSourceTests
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/api/devices")
             {
-                return Json(new[] { Device(LampId, "Lamp"), Device(SocketId, "Socket") });
+                return Json(new[] { Device(LampId, "Lamp", LampIsOn), Device(SocketId, "Socket"), Presence });
             }
 
-            if (request.Method == HttpMethod.Put && path.StartsWith(PreferencesPath, StringComparison.Ordinal))
-            {
-                Favourites.Add(Guid.Parse(path[(path.LastIndexOf('/') + 1)..]));
-            }
-
-            return Json(new UserPreferencesResponse(Favourites, new Dictionary<string, object?>()));
+            return Json(new UserPreferencesResponse(Favourites, new Dictionary<string, object?> { ["viewMode"] = ViewMode }));
         }
 
         private static HttpResponseMessage Json<T>(T body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };

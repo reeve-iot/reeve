@@ -10,14 +10,12 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
         "This Reeve server is too old to change favourites from the app. Update the server.";
 
     private readonly IReeveApiClient _apiClient;
-    private readonly SavedFavourites _saved;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly IViewModeService? _viewMode;
 
-    public FavouritesService(IReeveApiClient apiClient, SavedFavourites saved, IViewModeService? viewMode = null)
+    public FavouritesService(IReeveApiClient apiClient, IViewModeService? viewMode = null)
     {
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
-        _saved = saved ?? throw new ArgumentNullException(nameof(saved));
         _viewMode = viewMode;
     }
 
@@ -28,12 +26,9 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var owner = _saved.CurrentOwner;
             var response = await _apiClient.GetMyPreferencesAsync(ct).ConfigureAwait(false);
             _viewMode?.Observe(response.CustomProperties);
-            var deviceIds = response.FavoriteDeviceIds.ToList();
-            await _saved.KeepAsync(owner, deviceIds).ConfigureAwait(false);
-            return deviceIds;
+            return response.FavoriteDeviceIds.ToList();
         }
         finally
         {
@@ -63,10 +58,8 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var owner = _saved.CurrentOwner;
             var response = await write().ConfigureAwait(false);
             var adopted = response.FavoriteDeviceIds.ToList();
-            await _saved.KeepAsync(owner, adopted).ConfigureAwait(false);
             result = new FavouriteWriteResult(adopted, intendedSatisfied(adopted));
         }
         catch (ApiException exception)

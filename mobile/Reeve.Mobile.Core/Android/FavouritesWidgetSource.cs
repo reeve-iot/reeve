@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Devices;
+using Reeve.Mobile.Core.Models;
 using Reeve.Mobile.Core.Services;
 
 namespace Reeve.Mobile.Core.Android;
@@ -11,7 +12,6 @@ public sealed class FavouritesWidgetSource(
     IFavouritesService favourites,
     SavedFavourites savedFavourites,
     DeviceList deviceList,
-    IOfflineCacheStore offlineCache,
     IDeviceUpdatesClient deviceUpdates,
     IViewModeService viewModes,
     TimeProvider time)
@@ -106,21 +106,35 @@ public sealed class FavouritesWidgetSource(
     private async Task<Frame> ReadSignedInAsync(SessionIdentity owner, CancellationToken cancellationToken)
     {
         var deviceIds = await ReadFavouritesAsync(cancellationToken).ConfigureAwait(false);
-        var devices = await ReadDevicesAsync(cancellationToken).ConfigureAwait(false);
-        return Show(owner, deviceIds, devices);
-    }
+        var devicesAnswered = await TryReadDevicesAsync(cancellationToken).ConfigureAwait(false);
 
-    private async Task<Frame> ReadSavedAsync(CancellationToken cancellationToken)
-    {
-        var copy = await savedFavourites.ReadAsync(cancellationToken).ConfigureAwait(false);
-        if (copy is null)
+        if (deviceIds is not null && devicesAnswered && deviceList.Current is DeviceListSnapshot.Answered answered)
+        {
+            var readAt = deviceUpdates.UnbrokenStream is null ? answered.FetchedAt : time.GetUtcNow();
+            var read = new FavouritesCopy(owner, deviceIds, FavouritesOf(answered, deviceIds), viewModes.Current, readAt);
+            await savedFavourites.KeepAsync(read).ConfigureAwait(false);
+            return Show(read, isSavedCopy: false);
+        }
+
+        var saved = await savedFavourites.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if ((deviceIds ?? saved?.DeviceIds) is not { } known)
         {
             return Unreachable();
         }
 
-        var saved = await offlineCache.LoadDashboardAsync(cancellationToken).ConfigureAwait(false);
-        return Show(copy.Owner, copy.DeviceIds, new DevicesRead([.. saved?.Devices ?? []], IsSavedCopy: true, saved?.CapturedAtUtc));
+        return deviceList.Current is DeviceListSnapshot.Answered held
+            ? Show(
+                new FavouritesCopy(owner, known, FavouritesOf(held, known), viewModes.Current, held.FetchedAt),
+                isSavedCopy: !devicesAnswered)
+            : Show(
+                new FavouritesCopy(owner, known, saved?.Devices ?? [], viewModes.Current, saved?.ReadAtUtc ?? time.GetUtcNow()),
+                isSavedCopy: true);
     }
+
+    private async Task<Frame> ReadSavedAsync(CancellationToken cancellationToken) =>
+        await savedFavourites.ReadAsync(cancellationToken).ConfigureAwait(false) is { } saved
+            ? Show(saved, isSavedCopy: true)
+            : Unreachable();
 
     private async Task<IReadOnlyList<Guid>?> ReadFavouritesAsync(CancellationToken cancellationToken)
     {
@@ -133,67 +147,58 @@ public sealed class FavouritesWidgetSource(
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Log($"favourites read failed — {ex.GetType().Name}: {ex.Message}");
+            return null;
         }
-
-        var copy = await savedFavourites.ReadAsync(cancellationToken).ConfigureAwait(false);
-        return copy?.DeviceIds;
     }
 
-    private async Task<DevicesRead> ReadDevicesAsync(CancellationToken cancellationToken)
+    private async Task<bool> TryReadDevicesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var answered = await deviceList.GetAsync(cancellationToken).ConfigureAwait(false);
-            var latest = deviceList.Current as DeviceListSnapshot.Answered ?? answered;
-            return new DevicesRead(
-                latest.Summaries(),
-                IsSavedCopy: false,
-                deviceUpdates.UnbrokenStream is null ? latest.FetchedAt : null);
+            await deviceList.GetAsync(cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Log($"device read failed — {ex.GetType().Name}: {ex.Message}");
+            return false;
         }
-
-        if (deviceList.Current is DeviceListSnapshot.Answered earlier)
-        {
-            return new DevicesRead(earlier.Summaries(), IsSavedCopy: true, earlier.FetchedAt);
-        }
-
-        var saved = await offlineCache.LoadDashboardAsync(cancellationToken).ConfigureAwait(false);
-        if (saved is null)
-        {
-            return new DevicesRead(deviceList.Current.Summaries(), IsSavedCopy: true, AsOfUtc: null);
-        }
-
-        deviceList.OfferSaved(saved.Devices);
-        return new DevicesRead(deviceList.Current.Summaries(), IsSavedCopy: true, saved.CapturedAtUtc);
     }
 
-    private Frame Unreachable() =>
-        Show(owner: null, deviceIds: null, new DevicesRead([], IsSavedCopy: true, AsOfUtc: null));
+    private static IReadOnlyList<TypedDeviceSummaryResponse> FavouritesOf(
+        DeviceListSnapshot.Answered list,
+        IReadOnlyList<Guid> deviceIds) =>
+        [.. list.Summaries().Where(device => deviceIds.Contains(device.Id))];
 
-    private Frame Show(SessionIdentity? owner, IReadOnlyList<Guid>? deviceIds, DevicesRead devices)
+    private Frame Show(FavouritesCopy copy, bool isSavedCopy)
     {
         var now = time.GetUtcNow();
         var snapshot = FavouritesWidgetSnapshot.Create(
             isAuthenticated: true,
-            deviceIds,
-            devices.Devices,
-            devices.IsSavedCopy,
+            copy.DeviceIds,
+            copy.Devices,
+            isSavedCopy,
             now,
             time.LocalTimeZone,
-            viewModes.Current,
-            devices.AsOfUtc);
-        return new Frame(snapshot, owner, now);
+            copy.ViewMode,
+            copy.ReadAtUtc);
+        return new Frame(snapshot, copy.Owner, now);
+    }
+
+    private Frame Unreachable()
+    {
+        var now = time.GetUtcNow();
+        var snapshot = FavouritesWidgetSnapshot.Create(
+            isAuthenticated: true,
+            favourites: null,
+            accessibleDevices: null,
+            isFromOfflineCache: true,
+            now,
+            time.LocalTimeZone);
+        return new Frame(snapshot, Owner: null, now);
     }
 
     private static void Log(string message) => Debug.WriteLine($"FavouritesWidgetSource: {message}");
-
-    private sealed record DevicesRead(
-        IReadOnlyList<TypedDeviceSummaryResponse> Devices,
-        bool IsSavedCopy,
-        DateTimeOffset? AsOfUtc);
 
     private sealed record Frame(FavouritesWidgetSnapshot Snapshot, SessionIdentity? Owner, DateTimeOffset BuiltAtUtc);
 }

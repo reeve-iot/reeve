@@ -156,7 +156,7 @@ There are three scene slots (one tile per manifest-declared component), numbered
 
 - The periodic worker re-renders every 15 minutes, as a floor under push-driven updates. Coalesce pushes trailing-edge and take time from a monotonic clock.
 - Widgets are display-only. A cached value keeps its fill and is desaturated. "On" never renders as empty. Timestamps read "as of HH:mm", never "since".
-- `FavouritesWidgetSource` in Core decides what the favourites widget shows; the head only draws it. It never claims "signed out" or "no favourites" when the server has not answered.
+- `FavouritesWidgetSource` in Core decides what the favourites widget shows; the head only draws it. It never claims "signed out" or "no favourites" when the server has not answered. Each answered read is kept in the offline cache (`SavedFavourites`) for it to show offline.
 
 ### Device stream, background delivery and location
 
@@ -230,7 +230,7 @@ The phone only shows a pairing code. It reads the bridge status and explicitly o
 
 ### Favourites, view mode and preferences
 
-- A favourite is added or removed with `PUT` or `DELETE api/users/me/preferences/favorites/{deviceId}`, never by sending the list. The app holds no copy of the list to write from (`SavedFavourites` keeps one in the offline cache only for the widget to show), and reads and writes go through one client-side gate. A 404 or 405 on these two routes means the server is too old, and the app refuses with no other way of writing.
+- A favourite is added or removed with `PUT` or `DELETE api/users/me/preferences/favorites/{deviceId}`, never by sending the list. The app holds no copy of the list to write from (the one in `SavedFavourites` is only for the widget to show), and reads and writes go through one client-side gate. A 404 or 405 on these two routes means the server is too old, and the app refuses with no other way of writing.
 - `AppliedAsRequested` is false when the server's accessibility filter dropped the change. Use that signal, never a 409 or 412.
 - Edit favourite membership on the device's own card, never from the Home screen.
 - Read the view mode from the server preferences, the only place it is stored, once per refresh. It is Basic until a read succeeds, and an offline or forbidden read keeps the last known mode.

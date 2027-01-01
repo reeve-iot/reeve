@@ -1224,7 +1224,7 @@ public sealed class DeviceDetailViewModelTests
             AddFavouriteHandler = (_, _) => throw new ApiException(404, "Not Found"),
             RemoveFavouriteHandler = (_, _) => throw new ApiException(404, "Not Found"),
         };
-        var sut = BuildSut(api, favourites: new FavouritesService(api, TestLists.NoSavedFavourites()), notices: notices);
+        var sut = BuildSut(api, favourites: new FavouritesService(api), notices: notices);
         await sut.LoadAsync(deviceId);
 
         await sut.ToggleFavouriteCommand.ExecuteAsync(null);
@@ -1242,7 +1242,7 @@ public sealed class DeviceDetailViewModelTests
             DeviceHandler = (id, _) => Task.FromResult(TestData.CreateDeviceDetail(id, canControl: true)),
             AddFavouriteHandler = (_, _) => throw new HttpRequestException("no route to reeve.internal"),
         };
-        var sut = BuildSut(api, favourites: new FavouritesService(api, TestLists.NoSavedFavourites()), notices: notices);
+        var sut = BuildSut(api, favourites: new FavouritesService(api), notices: notices);
         await sut.LoadAsync(Guid.NewGuid());
 
         await sut.AddFavouriteCommand.ExecuteAsync(null);

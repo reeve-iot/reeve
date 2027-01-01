@@ -1713,8 +1713,6 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
 
 internal static class TestLists
 {
-    public static SavedFavourites NoSavedFavourites() => new(new FakeOfflineCacheStore(), new FakeSessionService());
-
     public static DeviceList For(IReeveApiClient apiClient, IDeviceUpdatesClient updatesClient) =>
         new(apiClient, new FakeSessionService(), updatesClient, new FakeMainThreadDispatcher(), TimeProvider.System);
 }

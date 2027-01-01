@@ -152,7 +152,9 @@ public sealed record FavouritesWidgetSnapshot(
             cells,
             IsSignedOut: false,
             IsStale: cells.Any(c => c.IsStale),
-            UpdatedLine: WidgetTime.AsOf(WidgetTime.ToLocal(freshest ?? asOfUtc, localZone)),
+            UpdatedLine: WidgetTime.AsOf(
+                WidgetTime.ToLocal(isFromOfflineCache ? heldAsOfUtc ?? freshest ?? nowUtc : freshest ?? asOfUtc, localZone),
+                WidgetTime.ToLocal(nowUtc, localZone)),
             EmptyMessage: cells.Count == 0 ? EmptyMessageFor(favourites, isFromOfflineCache) : null);
     }
 
@@ -405,6 +407,9 @@ internal static class WidgetTime
 {
     internal static string AsOf(DateTimeOffset time) =>
         "as of " + time.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    internal static string AsOf(DateTimeOffset time, DateTimeOffset now) =>
+        time.Date == now.Date ? AsOf(time) : "as of " + time.ToString("d MMM, HH:mm", CultureInfo.InvariantCulture);
 
     internal static DateTimeOffset ToLocal(DateTimeOffset utc, TimeZoneInfo? zone) =>
         TimeZoneInfo.ConvertTime(utc, zone ?? TimeZoneInfo.Utc);
