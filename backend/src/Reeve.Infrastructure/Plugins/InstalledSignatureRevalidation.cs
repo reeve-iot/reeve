@@ -88,7 +88,9 @@ internal sealed partial class InstalledSignatureRevalidation(
         PluginInstallation judged, SignatureVerificationResult verdict, CancellationToken cancellationToken)
     {
         if (await db.PluginInstallations
-                .SingleOrDefaultAsync(row => row.Id == judged.Id && row.ArtifactSha256 == judged.ArtifactSha256, cancellationToken)
+                .SingleOrDefaultAsync(
+                    row => row.Id == judged.Id && row.RepositoryId == judged.RepositoryId && row.ArtifactSha256 == judged.ArtifactSha256,
+                    cancellationToken)
                 .ConfigureAwait(false) is not { } installation
             || (verdict.Status == installation.SignatureStatus
                 && string.Equals(installation.VerifyingPublicKeyMlDsa65, verdict.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal)))

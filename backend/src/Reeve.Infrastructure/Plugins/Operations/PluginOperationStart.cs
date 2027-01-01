@@ -8,4 +8,5 @@ public sealed record PluginOperationStart(
     Guid? RepositoryId,
     string? FromVersion,
     string? ToVersion,
-    Guid ActorUserId);
+    Guid ActorUserId,
+    bool IsSubscriptionAttempt = false);

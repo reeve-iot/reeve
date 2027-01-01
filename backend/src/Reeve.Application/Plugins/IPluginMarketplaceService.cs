@@ -45,6 +45,4 @@ public interface IPluginMarketplaceService
         string reviewedVersion,
         CapabilityCaller caller = CapabilityCaller.Actor,
         CancellationToken cancellationToken = default);
-
-    Task RecordRolloutAbandonedAsync(Guid intentId, bool rollbackRequested, CancellationToken cancellationToken = default);
 }

@@ -142,17 +142,16 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                 InstanceId: clickedInstanceId),
             cancellationToken: CancellationToken.None);
 
-        response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
-        await consent.Received(1).RecordAttachmentNamesAsync(repositoryId, PluginTypeId,
-            Arg.Is<IReadOnlyDictionary<string, IReadOnlyList<string>>>(names =>
-                names.Count == 1 && names["agent"].SequenceEqual(new[] { "lan-a" })),
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        var operation = await db.PluginOperations.AsNoTracking().SingleAsync();
+        response.WorkloadUpdateIntentId.Should().Be(operation.WorkloadUpdateIntentId);
+        Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.DeserializeProfile(operation.Candidate!.ConsentJson)!
+            .AttachmentNames["agent"].Should().Equal("lan-a");
     }
 
     [Fact]
-    public async Task Two_workload_instances_start_one_ordered_cohort_and_record_consent_once()
+    public async Task Two_workload_instances_start_one_ordered_cohort_and_note_consent_once()
     {
-        await using var db = TestDbContextFactory.Create(nameof(Two_workload_instances_start_one_ordered_cohort_and_record_consent_once));
+        await using var db = TestDbContextFactory.Create(nameof(Two_workload_instances_start_one_ordered_cohort_and_note_consent_once));
         TestPoolRows.AddDefault(db);
         Seed(db);
         var initiator = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
@@ -198,18 +197,18 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                 AcknowledgedAnomalies: ["unsigned_install"], DeploymentParameters: submitted, InstanceId: clickedInstanceId),
             cancellationToken: CancellationToken.None);
 
-        response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
-        (await db.PluginOperations.AsNoTracking().SingleAsync()).Should().Match<PluginOperation>(operation =>
-            operation.Phase == PluginOperationPhase.UpdatingContainers
-            && operation.WorkloadUpdateIntentId == clickedIntentId
-            && operation.FinishedUtc == null);
+        var operation = await db.PluginOperations.AsNoTracking().SingleAsync();
+        operation.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
+        operation.FinishedUtc.Should().BeNull();
+        operation.WorkloadUpdateIntentIds.Should().HaveCount(2).And.OnlyHaveUniqueItems();
         await ((IWorkloadUpdateCohortInitiator)initiator).Received(1).InitiateCohortAsync(
             Arg.Is<WorkloadUpdateCohortInitiationRequest>(request =>
                 request.Members.Count == 2
                 && request.Members[0].GroupInstanceId == clickedInstanceId
                 && request.Members[0].OperatorParameters!["port"] == "5541"
                 && request.Members[1].GroupInstanceId == siblingInstanceId
-                && request.Members[1].OperatorParameters == null),
+                && request.Members[1].OperatorParameters == null
+                && request.Members.Select(member => member.IntentId!.Value).SequenceEqual(operation.WorkloadUpdateIntentIds)),
             Arg.Any<CancellationToken>());
         await requirements.Received(1).ForUpdateAsync(clickedInstanceId, CandidateVersion,
             Arg.Is<IReadOnlyDictionary<string, string?>?>(values => values != null && values["port"] == "5541"),
@@ -219,20 +218,16 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         await requirements.DidNotReceive().ForUpdateAsync(instanceWithoutWorkloadsId, CandidateVersion,
             Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<IReadOnlyCollection<string>?>(),
             Arg.Any<CancellationToken>());
-        await consent.Received(1).WidenProfileAsync(repositoryId, PluginTypeId,
-            Arg.Is<IReadOnlyDictionary<string, WorkloadPrivilegeRequirements>>(profile =>
-                profile.Count == 1 && profile.ContainsKey("agent") && profile["agent"].Privileged),
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        var profile = Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.DeserializeProfile(operation.Candidate!.ConsentJson)!;
+        profile.Workloads.Should().ContainSingle().Which.Value.Privileged.Should().BeTrue();
     }
 
     [Fact]
-    public async Task A_changed_workload_instance_set_refuses_before_cohort_and_consent()
+    public async Task A_changed_workload_instance_set_is_refused()
     {
-        await using var db = TestDbContextFactory.Create(nameof(A_changed_workload_instance_set_refuses_before_cohort_and_consent));
+        await using var db = TestDbContextFactory.Create(nameof(A_changed_workload_instance_set_is_refused));
         TestPoolRows.AddDefault(db);
         Seed(db);
-        var initiator = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
-        var consent = Substitute.For<IDeploymentConsentStore>();
         var rows = Substitute.For<IWorkloadInstanceRepository>();
         foreach (var id in new[] { clickedInstanceId, siblingInstanceId, instanceWithoutWorkloadsId })
         {
@@ -241,69 +236,13 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                     [WorkloadInstance.Create(Guid.NewGuid(), id, "cohort-agent", "agent", At)]));
         }
 
-        var members = new[]
-        {
-            (new PluginInstance(clickedInstanceId, PluginTypeId, "Cohort Agent", true, At),
-                new JudgedWorkloadUpdate(
-                    new WorkloadWritePrecondition { RequirementsFingerprint = "clicked", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
-                    new Dictionary<string, WorkloadPrivilegeRequirements>()),
-                (IReadOnlyDictionary<string, string?>?)new Dictionary<string, string?> { ["port"] = "5541" },
-                (IReadOnlyList<string>?)null),
-            (new PluginInstance(siblingInstanceId, PluginTypeId, "Cohort Agent", true, At),
-                new JudgedWorkloadUpdate(
-                    new WorkloadWritePrecondition { RequirementsFingerprint = "sibling", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
-                    new Dictionary<string, WorkloadPrivilegeRequirements>()),
-                (IReadOnlyDictionary<string, string?>?)null,
-                (IReadOnlyList<string>?)null),
-        };
-
-        var act = () => Service(db, initiator, consent, rows: rows).WorkloadUpdates.InitiateWorkloadUpdateCohortAsync(
-            actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
-            members, new Dictionary<string, string?> { ["port"] = "5541" }, null,
-            new PluginGrant(repositoryId, PluginTypeId, [DeploymentGrantPrecedence.DeployCode], [], [], At),
-            new Dictionary<string, WorkloadPrivilegeRequirements>(), new Dictionary<string, IReadOnlyList<string>>(),
-            isAutoUpdate: false, CancellationToken.None);
+        var act = () => Service(db, Substitute.For<IWorkloadUpdateInitiator>(), Substitute.For<IDeploymentConsentStore>(), rows: rows)
+            .WorkloadUpdates.EnsurePreparedWorkloadMembersUnchangedAsync(
+                PluginTypeId, [clickedInstanceId, siblingInstanceId], CancellationToken.None);
 
         var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
         refusal.Which.Reason.Should().Be(PluginRepositoryService.InstallInProgressReason);
         refusal.Which.Message.Should().Contain("retry");
-        await ((IWorkloadUpdateCohortInitiator)initiator).DidNotReceiveWithAnyArgs()
-            .InitiateCohortAsync(default!, default);
-        await consent.DidNotReceiveWithAnyArgs().WidenProfileAsync(default, default!, default!, default, default);
-    }
-
-    [Fact]
-    public async Task A_single_instance_changed_member_set_refuses_before_initiation()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_single_instance_changed_member_set_refuses_before_initiation));
-        TestPoolRows.AddDefault(db);
-        Seed(db);
-        var initiator = Substitute.For<IWorkloadUpdateInitiator>();
-        var rows = Substitute.For<IWorkloadInstanceRepository>();
-        rows.ListByPluginInstanceAsync(clickedInstanceId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
-                [WorkloadInstance.Create(Guid.NewGuid(), clickedInstanceId, PluginTypeId, "agent", At)]));
-        rows.ListByPluginInstanceAsync(siblingInstanceId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
-                [WorkloadInstance.Create(Guid.NewGuid(), siblingInstanceId, PluginTypeId, "agent", At)]));
-        rows.ListByPluginInstanceAsync(instanceWithoutWorkloadsId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
-
-        var act = () => Service(db, initiator, Substitute.For<IDeploymentConsentStore>(), rows: rows)
-            .WorkloadUpdates.InitiateWorkloadUpdateAsync(actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
-                new JudgedWorkloadUpdate(
-                    new WorkloadWritePrecondition
-                    {
-                        RequirementsFingerprint = "clicked",
-                        AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>(),
-                    },
-                    new Dictionary<string, WorkloadPrivilegeRequirements>()),
-                null, null, [clickedInstanceId], CancellationToken.None);
-
-        var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
-        refusal.Which.Reason.Should().Be(PluginRepositoryService.InstallInProgressReason);
-        refusal.Which.Message.Should().Contain("retry");
-        await initiator.DidNotReceiveWithAnyArgs().InitiateAsync(default!, default);
     }
 
     [Fact]
@@ -321,6 +260,19 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                 .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
                     [WorkloadInstance.Create(Guid.NewGuid(), id, "cohort-agent", "agent", At)]));
         }
+        rows.ListByPluginInstanceAsync(instanceWithoutWorkloadsId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
+
+        var requirements = Substitute.For<IWorkloadRequirementsService>();
+        requirements.ForUpdateAsync(Arg.Any<Guid>(), CandidateVersion,
+                Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<IReadOnlyCollection<string>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(RequirementsFound(
+                privileged: call.Arg<Guid>() == siblingInstanceId)));
+        var submitted = new Dictionary<string, string?> { ["port"] = "5541" };
+        var puller = Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
+        puller.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
         ((IWorkloadUpdateCohortInitiator)initiator).InitiateCohortAsync(
                 Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadUpdateCohortInitiationResult
@@ -328,35 +280,22 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                 Outcome = WorkloadUpdateInitiationOutcome.AlreadyInProgress,
                 Members = [new WorkloadUpdateCohortMemberIntent(siblingInstanceId, Guid.NewGuid(), 1)],
             });
-        var member = (new PluginInstance(clickedInstanceId, PluginTypeId, "Cohort Agent", true, At),
-            new JudgedWorkloadUpdate(
-                new WorkloadWritePrecondition { RequirementsFingerprint = "clicked", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
-                new Dictionary<string, WorkloadPrivilegeRequirements>()),
-            (IReadOnlyDictionary<string, string?>?)new Dictionary<string, string?> { ["port"] = "5541" },
-            (IReadOnlyList<string>?)null);
-        var sibling = (new PluginInstance(siblingInstanceId, PluginTypeId, "Cohort Agent", true, At),
-            new JudgedWorkloadUpdate(
-                new WorkloadWritePrecondition { RequirementsFingerprint = "sibling", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
-                new Dictionary<string, WorkloadPrivilegeRequirements>()),
-            (IReadOnlyDictionary<string, string?>?)null,
-            (IReadOnlyList<string>?)null);
+        consent.WidenProfileAsync(repositoryId, PluginTypeId, Arg.Any<IReadOnlyDictionary<string, WorkloadPrivilegeRequirements>>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(true);
 
-        var act = () => Service(db, initiator, consent, rows: rows).WorkloadUpdates.InitiateWorkloadUpdateCohortAsync(
-            actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
-            [member, sibling], new Dictionary<string, string?> { ["port"] = "5541" }, null,
-            new PluginGrant(repositoryId, PluginTypeId, [DeploymentGrantPrecedence.DeployCode], [], [], At),
-            new Dictionary<string, WorkloadPrivilegeRequirements>(), new Dictionary<string, IReadOnlyList<string>>(),
-            isAutoUpdate: false, CancellationToken.None);
+        var act = () => Service(db, initiator, consent, rows: rows, requirements: requirements,
+            ociClient: puller).InstallAsync(actorId, repositoryId,
+            new InstallPluginFromRepositoryRequest(CandidateVersion, "Cohort Agent",
+                AcknowledgedAnomalies: ["unsigned_install"], DeploymentParameters: submitted, InstanceId: clickedInstanceId),
+            cancellationToken: CancellationToken.None);
 
         var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
         refusal.Which.Reason.Should().Be(PluginRepositoryService.UpdateAlreadyInProgressReason);
         refusal.Which.Message.Should().Contain("or abandon it");
-        await ((IWorkloadUpdateCohortInitiator)initiator).Received(1).InitiateCohortAsync(
-            Arg.Is<WorkloadUpdateCohortInitiationRequest>(request =>
-                request.Members[0].GroupInstanceId == clickedInstanceId
-                && request.Members[0].OperatorParameters!["port"] == "5541"),
-            Arg.Any<CancellationToken>());
-        await consent.DidNotReceiveWithAnyArgs().WidenProfileAsync(default, default!, default!, default, default);
+        var operation = await db.PluginOperations.AsNoTracking().SingleAsync();
+        operation.Phase.Should().Be(PluginOperationPhase.Failed);
+        operation.Candidate.Should().BeNull();
     }
 
     [Fact]
@@ -367,7 +306,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         TestPoolRows.AddDefault(db);
         Seed(db);
         var activeUpdates = Substitute.For<IActivePluginUpdates>();
-        RolloutIs(activeUpdates, PluginUpdateOutcomeState.InProgress);
+        IntentsAre(activeUpdates, WorkloadUpdateOutcome.InProgress);
         var audit = Substitute.For<IAuditWriter>();
         audit.WriteAsync(
                 Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.update.workload_intent_started"),
@@ -381,10 +320,10 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         open.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
         open.FinishedUtc.Should().BeNull();
 
-        RolloutIs(activeUpdates, PluginUpdateOutcomeState.Completed);
+        IntentsAre(activeUpdates, WorkloadUpdateOutcome.RolledBack);
         await LookAsUpkeepAsync(database, activeUpdates);
 
-        (await db.PluginOperations.AsNoTracking().SingleAsync()).Phase.Should().Be(PluginOperationPhase.Done);
+        (await db.PluginOperations.AsNoTracking().SingleAsync()).Outcome.Should().Be(PluginOperationOutcome.RolledBack);
     }
 
     [Fact]
@@ -401,45 +340,6 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         operation.Phase.Should().Be(PluginOperationPhase.Failed);
         operation.ReasonCode.Should().Be(PluginRepositoryService.DeploymentInfeasibleReason);
         operation.FinishedUtc.Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task A_wait_for_the_containers_that_cannot_be_written_still_answers_with_the_update()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_wait_for_the_containers_that_cannot_be_written_still_answers_with_the_update));
-        TestPoolRows.AddDefault(db);
-        Seed(db);
-
-        var response = await StartedUpdateAsync(db, operations: UnwritableWait(db, new InvalidOperationException("The store does not answer.")));
-
-        response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
-        (await db.PluginOperations.AsNoTracking().SingleAsync()).FinishedUtc.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task An_operation_the_upkeep_ended_first_does_not_fail_the_install()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(An_operation_the_upkeep_ended_first_does_not_fail_the_install));
-        TestPoolRows.AddDefault(db);
-        Seed(db);
-        var operations = UnwritableWait(db, new Reeve.Infrastructure.Plugins.Operations.PluginOperationEndedException());
-
-        var response = await StartedUpdateAsync(db, operations: operations);
-
-        response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
-        await operations.DidNotReceiveWithAnyArgs().FailAsync(default, default!, default!, default);
-    }
-
-    private static Reeve.Infrastructure.Plugins.Operations.IPluginOperations UnwritableWait(ReeveDbContext db, Exception fault)
-    {
-        var stored = new Reeve.Tests.Shared.StoredPluginOperations(db);
-        var operations = Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>();
-        operations.BeginAsync(default!, default).ReturnsForAnyArgs(call =>
-            stored.BeginAsync(call.Arg<Reeve.Infrastructure.Plugins.Operations.PluginOperationStart>(), call.Arg<CancellationToken>()));
-        operations.EnterPoolAsync(default, default).ReturnsForAnyArgs(call =>
-            stored.EnterPoolAsync(call.Arg<Guid>(), call.Arg<CancellationToken>()));
-        operations.AwaitContainersAsync(default, default, default).ReturnsForAnyArgs(Task.FromException(fault));
-        return operations;
     }
 
     private Task<InstallPluginFromRepositoryResponse> StartedUpdateAsync(
@@ -483,9 +383,9 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             cancellationToken: CancellationToken.None);
     }
 
-    private static void RolloutIs(IActivePluginUpdates updates, PluginUpdateOutcomeState state) =>
-        updates.RolloutOutcomeAsync(PluginTypeId, CandidateVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(new PluginUpdateOutcome(state, "1.0.0", CandidateVersion, null));
+    private static void IntentsAre(IActivePluginUpdates updates, WorkloadUpdateOutcome outcome) =>
+        updates.IntentsAsync(default!, default).ReturnsForAnyArgs(call =>
+            (call.Arg<IReadOnlyCollection<Guid>>() ?? []).Select(id => new PluginUpdateIntent(id, outcome, null)).ToList());
 
     private static async Task LookAsUpkeepAsync(string database, IActivePluginUpdates updates)
     {
@@ -493,16 +393,15 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         await using var services = new ServiceCollection()
             .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
             .AddSingleton(updates)
-            .AddScoped(scope => new PluginUpkeepGrants(
-                scope.GetRequiredService<ReeveDbContext>(), updates, new GrantDeploymentConsentStore(scope.GetRequiredService<ReeveDbContext>()),
-                Substitute.For<IWorkloadConsentEnforcer>(), Substitute.For<IAuditWriter>(), Substitute.For<IClusterBus>(),
-                TimeProvider.System, NullLogger<PluginUpkeepGrants>.Instance))
+            .AddSingleton(new PluginConsentRefresh(
+                Substitute.For<IWorkloadConsentEnforcer>(), Substitute.For<IClusterBus>(), NullLogger.Instance))
             .BuildServiceProvider();
         var upkeep = new PluginUpkeepOperations(
             services.GetRequiredService<IServiceScopeFactory>(),
             new StoredPluginOperations(store),
             new FakeBackendReplicas("replica-2"),
             new SettableConfigView<UpkeepState>(UpkeepStates.Of(operationsOpen: true)),
+            TimeProvider.System,
             NullLogger<PluginUpkeepOperations>.Instance);
 
         await upkeep.SettleAsync(CancellationToken.None);

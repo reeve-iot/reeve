@@ -1,11 +1,10 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Infrastructure.Plugins.Operations;
 
@@ -14,6 +13,7 @@ internal sealed partial class PluginUpkeepOperations(
     IPluginOperations operations,
     IBackendReplicas replicas,
     IConfigView<UpkeepState> upkeep,
+    TimeProvider time,
     ILogger<PluginUpkeepOperations> logger)
 {
     public const string InterruptedCode = "interrupted";
@@ -31,7 +31,7 @@ internal sealed partial class PluginUpkeepOperations(
             return;
         }
 
-        if (!state.OperationsOpen && !state.GrantsStaged)
+        if (!state.OperationsOpen)
         {
             orphaned = [];
             return;
@@ -42,12 +42,9 @@ internal sealed partial class PluginUpkeepOperations(
         orphaned = Orphaned(open);
         foreach (var operation in open)
         {
-            var left = operation.Phase == PluginOperationPhase.UpdatingContainers
-                || (orphaned.Contains(operation.Id) && orphanedBefore.Contains(operation.Id));
+            var left = orphaned.Contains(operation.Id) && orphanedBefore.Contains(operation.Id);
             await SettleAsync(operation, left, cancellationToken).ConfigureAwait(false);
         }
-
-        await SettleGrantsWithoutOperationAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private HashSet<Guid> Orphaned(IReadOnlyList<PluginOperation> open)
@@ -66,23 +63,14 @@ internal sealed partial class PluginUpkeepOperations(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var update = operation.ToVersion is { } version
+            var intents = operation.WorkloadUpdateIntentIds.Length > 0
                 ? await scope.ServiceProvider.GetRequiredService<IActivePluginUpdates>()
-                    .RolloutOutcomeAsync(operation.PluginTypeId, version, operation.StartedUtc, cancellationToken).ConfigureAwait(false)
-                : null;
-            if (update is null && !left)
+                    .IntentsAsync(operation.WorkloadUpdateIntentIds, cancellationToken).ConfigureAwait(false)
+                : [];
+            if (Judge(operation, intents, left, time.GetUtcNow()) is { } ending)
             {
-                return;
+                await CloseAsync(scope.ServiceProvider, operation, ending, cancellationToken).ConfigureAwait(false);
             }
-
-            if (update?.State == PluginUpdateOutcomeState.InProgress
-                || !await scope.ServiceProvider.GetRequiredService<PluginUpkeepGrants>()
-                    .SettleOfTypeAsync(operation.PluginTypeId, cancellationToken).ConfigureAwait(false))
-            {
-                return;
-            }
-
-            await CloseAsync(scope.ServiceProvider, operation, update, cancellationToken).ConfigureAwait(false);
         }
         catch (PluginOperationEndedException)
         {
@@ -94,33 +82,83 @@ internal sealed partial class PluginUpkeepOperations(
         }
     }
 
-    private async Task CloseAsync(
-        IServiceProvider scoped, PluginOperation operation, PluginUpdateOutcome? update, CancellationToken cancellationToken)
-    {
-        if (update?.State == PluginUpdateOutcomeState.Completed)
+    private static Ending? Judge(
+        PluginOperation operation, IReadOnlyList<PluginUpdateIntent> intents, bool left, DateTimeOffset now) =>
+        intents switch
         {
-            await operations.DoneAsync(operation.Id, cancellationToken).ConfigureAwait(false);
+            [] when !left && !NeverStarted(operation, now) => null,
+            [] when operation.CommittedUtc is not null => new(PluginOperationOutcome.Completed, null, null),
+            [] => new(PluginOperationOutcome.Interrupted, InterruptedCode, Interrupted(operation.Kind)),
+            _ when intents.Any(intent => intent.Outcome == WorkloadUpdateOutcome.InProgress) => null,
+            _ => Ended(operation, intents),
+        };
+
+    private static bool NeverStarted(PluginOperation operation, DateTimeOffset now) =>
+        operation is { Phase: PluginOperationPhase.UpdatingContainers, CommittedUtc: null }
+        && now - operation.ChangedUtc > PluginReleaseInstaller.Deadline;
+
+    private static Ending Ended(PluginOperation operation, IReadOnlyList<PluginUpdateIntent> intents)
+    {
+        var failed = operation.WorkloadUpdateIntentIds
+            .Select(id => intents.FirstOrDefault(intent => intent.Id == id))
+            .Where(intent => intent is not null && intent.Outcome != WorkloadUpdateOutcome.Completed)
+            .Select(intent => intent!)
+            .OrderByDescending(intent => intent.Outcome == WorkloadUpdateOutcome.RollbackFailed)
+            .ToList();
+        var detail = DetailOf(failed, intents.Count);
+        if (operation.CommittedUtc is not null)
+        {
+            return failed.Count == 0
+                ? new(PluginOperationOutcome.Completed, null, null)
+                : new(PluginOperationOutcome.LastStepFailed, UpdateLastStepFailedCode, LastStepFailed(detail));
+        }
+
+        if (operation.AbandonRequestedUtc is not null)
+        {
+            return new(PluginOperationOutcome.Abandoned, UpdateAbandonedCode, detail ?? RolledBackReason);
+        }
+
+        return failed.Any(intent => intent.Outcome == WorkloadUpdateOutcome.RollbackFailed)
+            ? new(PluginOperationOutcome.RollbackFailed, PluginAnomalyCodes.UpdateRollbackFailed, detail ?? RollbackFailedReason)
+            : new(PluginOperationOutcome.RolledBack, PluginAnomalyCodes.UpdateRolledBack, detail ?? RolledBackReason);
+    }
+
+    private static string? DetailOf(IReadOnlyList<PluginUpdateIntent> failed, int members)
+    {
+        var errors = failed
+            .Select(intent => intent.Error)
+            .Where(text => !string.IsNullOrWhiteSpace(text))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (errors.Count == 0)
+        {
+            return null;
+        }
+
+        var joined = string.Join(" ", errors);
+        return members > 1 ? $"{failed.Count} of {members} instances: {joined}" : joined;
+    }
+
+    private async Task CloseAsync(
+        IServiceProvider scoped, PluginOperation operation, Ending ending, CancellationToken cancellationToken)
+    {
+        var dropsCandidate = operation is { CommittedUtc: null, Candidate: not null };
+        if (!await operations.ConcludeAsync(operation, ending.Outcome, ending.Code, ending.Reason, cancellationToken).ConfigureAwait(false))
+        {
             return;
         }
 
-        var (code, reason) = update switch
+        if (ending.Code is { } code)
         {
-            null => (InterruptedCode, Interrupted(operation.Kind)),
-            { State: PluginUpdateOutcomeState.RollbackFailed }
-                when await NewVersionRunsAsync(scoped, operation, cancellationToken).ConfigureAwait(false) =>
-                (UpdateLastStepFailedCode, LastStepFailed(update.Detail)),
-            _ => (CodeOf(update.State), ReasonOf(update)),
-        };
-        await operations.FailAsync(operation.Id, code, reason, cancellationToken).ConfigureAwait(false);
-        LogClosed(logger, operation.Kind, operation.PluginTypeId, operation.ReplicaId, code, reason);
-    }
+            LogClosed(logger, operation.Kind, operation.PluginTypeId, operation.ReplicaId, code, ending.Reason!);
+        }
 
-    private static Task<bool> NewVersionRunsAsync(IServiceProvider scoped, PluginOperation operation, CancellationToken cancellationToken) =>
-        scoped.GetRequiredService<ReeveDbContext>().PluginInstallations.AsNoTracking().AnyAsync(
-            installation => installation.PluginTypeId == operation.PluginTypeId
-                && installation.RepositoryId == operation.RepositoryId
-                && installation.InstalledVersion == operation.ToVersion,
-            cancellationToken);
+        if (dropsCandidate)
+        {
+            await scoped.GetRequiredService<PluginConsentRefresh>()
+                .RefreshAsync(operation.PluginTypeId, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     private static string LastStepFailed(string? detail)
     {
@@ -132,37 +170,12 @@ internal sealed partial class PluginUpkeepOperations(
         ? "This operation was interrupted before it ended. If the plugin is still listed, uninstall it again."
         : "This operation was interrupted before it ended. Nothing is half installed. Start it again.";
 
-    private static string CodeOf(PluginUpdateOutcomeState state) => state switch
-    {
-        PluginUpdateOutcomeState.RolledBack => PluginAnomalyCodes.UpdateRolledBack,
-        PluginUpdateOutcomeState.Abandoned => UpdateAbandonedCode,
-        _ => PluginAnomalyCodes.UpdateRollbackFailed,
-    };
+    private const string RolledBackReason = "The update of the plugin's containers failed. The version before it is back.";
 
-    private static string ReasonOf(PluginUpdateOutcome update) =>
-        !string.IsNullOrWhiteSpace(update.Detail) ? update.Detail
-        : update.State == PluginUpdateOutcomeState.RollbackFailed
-            ? "The update of the plugin's containers failed and the version before it could not be put back."
-            : "The update of the plugin's containers failed. The version before it is back.";
+    private const string RollbackFailedReason =
+        "The update of the plugin's containers failed and the version before it could not be put back.";
 
-    private async Task SettleGrantsWithoutOperationAsync(CancellationToken cancellationToken)
-    {
-        await using var scope = scopes.CreateAsyncScope();
-        foreach (var grantId in await scope.ServiceProvider.GetRequiredService<PluginUpkeepGrants>()
-                     .StagedWithoutOperationAsync(cancellationToken).ConfigureAwait(false))
-        {
-            try
-            {
-                await using var own = scopes.CreateAsyncScope();
-                await own.ServiceProvider.GetRequiredService<PluginUpkeepGrants>()
-                    .SettleAsync(grantId, StagedUpdateGrant.UnobservedRolloutLimit, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                LogGrantNotSettled(logger, grantId, exception);
-            }
-        }
-    }
+    private sealed record Ending(PluginOperationOutcome Outcome, string? Code, string? Reason);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The operation {OperationId} of the plugin '{PluginTypeId}' ended while it was settled.")]
     private static partial void LogEndedMeanwhile(ILogger logger, Guid operationId, string pluginTypeId);
@@ -172,7 +185,4 @@ internal sealed partial class PluginUpkeepOperations(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Closed the {Kind} of the plugin '{PluginTypeId}' that replica {ReplicaId} began as failed ({Code}): {Reason}")]
     private static partial void LogClosed(ILogger logger, PluginOperationKind kind, string pluginTypeId, string replicaId, string code, string reason);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The staged update of the plugin grant {GrantId} could not be settled; the next pass tries again.")]
-    private static partial void LogGrantNotSettled(ILogger logger, Guid grantId, Exception exception);
 }

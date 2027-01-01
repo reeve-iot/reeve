@@ -23,15 +23,13 @@ public sealed class PluginTypeState(FrozenDictionary<string, PluginTypeEntry> ty
     public static PluginTypeState Build(IReadOnlyList<PluginInstallation> installations, PluginTypeState? previous = null)
     {
         var entries = installations
-            .GroupBy(installation => Fold(installation.PluginTypeId))
-            .Select(ofType => PluginInstallationPrecedence.Pick(ofType, ofType.Key))
-            .OfType<PluginInstallation>()
             .ToFrozenDictionary(
-                picked => Fold(picked.PluginTypeId),
-                picked => new PluginTypeEntry(
-                    picked.PluginTypeId, picked.RepositoryId, picked.InstalledVersion, picked.ArtifactSha256, picked.SignatureStatus)
+                installation => Fold(installation.PluginTypeId),
+                installation => new PluginTypeEntry(
+                    installation.PluginTypeId, installation.RepositoryId, installation.InstalledVersion, installation.ArtifactSha256,
+                    installation.SignatureStatus)
                 {
-                    ManifestJson = picked.ArtifactManifestJson,
+                    ManifestJson = installation.ArtifactManifestJson,
                 },
                 StringComparer.Ordinal);
         return previous is not null && previous.Types.Count == entries.Count

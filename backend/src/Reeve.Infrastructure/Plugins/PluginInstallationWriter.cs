@@ -19,54 +19,48 @@ public static class PluginInstallationWriter
             return null;
         }
 
-        var forRepository = await db.PluginInstallations
-            .Where(i => i.RepositoryId == repositoryId)
-            .ToListAsync(cancellationToken);
-
-        var existing = PluginInstallationPrecedence.Pick(forRepository, pluginTypeId);
-        if (existing is not null)
+        var row = await db.PluginInstallations
+            .SingleOrDefaultAsync(i => i.PluginTypeId == pluginTypeId, cancellationToken);
+        if (row is null)
+        {
+            row = new PluginInstallation(repositoryId, pluginTypeId, version, installedByUserId, nowUtc);
+            row.SetSignature(signatureStatus, verifyingPublicKey);
+            row.SetArtifactSnapshot(artifactSha256, artifactManifestJson);
+            db.PluginInstallations.Add(row);
+        }
+        else if (row.RepositoryId != repositoryId)
+        {
+            row.SwitchSource(repositoryId, version, installedByUserId, nowUtc);
+            row.SetSignature(signatureStatus, verifyingPublicKey);
+            row.SetArtifactSnapshot(artifactSha256, artifactManifestJson);
+        }
+        else
         {
             var versionMoved = !string.Equals(
-                existing.InstalledVersion, version.Trim(), StringComparison.Ordinal);
+                row.InstalledVersion, version.Trim(), StringComparison.Ordinal);
             if (versionMoved)
             {
-                existing.SetInstalledVersion(version, nowUtc);
+                row.SetInstalledVersion(version, nowUtc);
             }
 
-            if (signatureStatus != SignatureStatus.Unknown)
+            if (signatureStatus != SignatureStatus.Unknown || versionMoved)
             {
-                existing.SetSignature(signatureStatus, verifyingPublicKey);
-            }
-            else if (versionMoved && !existing.TryAdoptStagedSignature())
-            {
-                existing.SetSignature(SignatureStatus.Unknown, null);
+                row.SetSignature(signatureStatus, verifyingPublicKey);
             }
 
             if (versionMoved || !string.IsNullOrWhiteSpace(artifactSha256))
             {
-                existing.SetArtifactSnapshot(artifactSha256, artifactManifestJson);
+                row.SetArtifactSnapshot(artifactSha256, artifactManifestJson);
             }
-
-            await FollowInstallAsync(db, pluginTypeId, audit, cancellationToken);
-            return existing;
         }
 
-        var created = new PluginInstallation(repositoryId, pluginTypeId, version, installedByUserId, nowUtc);
-        created.SetSignature(signatureStatus, verifyingPublicKey);
-        created.SetArtifactSnapshot(artifactSha256, artifactManifestJson);
-        db.PluginInstallations.Add(created);
-        await FollowInstallAsync(db, pluginTypeId, audit, cancellationToken);
-        return created;
+        await FollowInstallAsync(db, row, audit, cancellationToken);
+        return row;
     }
 
-    public static async Task RetireOtherSourcesAsync(
+    public static async Task RetireOtherGrantsAsync(
         ReeveDbContext db, Guid repositoryId, string pluginTypeId, CancellationToken cancellationToken)
     {
-        var others = await db.PluginInstallations
-            .Where(i => i.RepositoryId != repositoryId && i.PluginTypeId == pluginTypeId)
-            .ToListAsync(cancellationToken);
-        db.PluginInstallations.RemoveRange(others);
-
         var staleGrants = await db.PluginGrants
             .Where(g => g.RepositoryId != repositoryId && g.RepositoryId != PluginGrant.BundledRepositoryId
                 && g.PluginTypeId == pluginTypeId)
@@ -74,39 +68,24 @@ public static class PluginInstallationWriter
         db.PluginGrants.RemoveRange(staleGrants);
     }
 
-    public static async Task<bool> HoldsOtherSourceAsync(
-        ReeveDbContext db, Guid repositoryId, string pluginTypeId, CancellationToken cancellationToken)
-    {
-        return await db.PluginInstallations
-            .AnyAsync(i => i.RepositoryId != repositoryId && i.PluginTypeId == pluginTypeId, cancellationToken);
-    }
-
     private static async Task FollowInstallAsync(
-        ReeveDbContext db, string pluginTypeId, IAuditWriter? audit, CancellationToken cancellationToken)
+        ReeveDbContext db, PluginInstallation installation, IAuditWriter? audit, CancellationToken cancellationToken)
     {
         var subscription = await db.PluginAutoUpdateSubscriptions
-            .FirstOrDefaultAsync(s => s.PluginTypeId == pluginTypeId, cancellationToken);
+            .FirstOrDefaultAsync(s => s.PluginTypeId == installation.PluginTypeId, cancellationToken);
         if (subscription is null)
         {
             return;
         }
 
-        var stored = await db.PluginInstallations.ToListAsync(cancellationToken);
-        var speaking = PluginInstallationPrecedence.Pick(
-            stored.Concat(db.PluginInstallations.Local).DistinctBy(i => i.Id), pluginTypeId);
-        if (speaking is null)
-        {
-            return;
-        }
-
         subscription.FollowInstall(
-            AutoUpdateMatcher.BaselineAfterInstall(subscription.Mode, subscription.BaselineVersion, speaking.InstalledVersion),
-            speaking.InstalledVersion);
+            AutoUpdateMatcher.BaselineAfterInstall(subscription.Mode, subscription.BaselineVersion, installation.InstalledVersion),
+            installation.InstalledVersion);
 
-        var sourceSwitched = subscription.RepositoryId != speaking.RepositoryId;
+        var sourceSwitched = subscription.RepositoryId != installation.RepositoryId;
         if (sourceSwitched)
         {
-            subscription.RetargetSource(speaking.RepositoryId);
+            subscription.RetargetSource(installation.RepositoryId);
         }
 
         if (subscription.PendingApprovalVersion is { } parked
@@ -121,31 +100,5 @@ public static class PluginInstallationWriter
                     cancellationToken);
             }
         }
-    }
-
-    public static async Task<bool> StageVerdictAsync(
-        ReeveDbContext db, Guid repositoryId, string pluginTypeId, string version,
-        SignatureStatus signatureStatus, string? verifyingPublicKey, CancellationToken cancellationToken)
-    {
-        if (repositoryId == PluginGrant.BundledRepositoryId)
-        {
-            return false;
-        }
-
-        var stored = await db.PluginInstallations
-            .Where(i => i.RepositoryId == repositoryId)
-            .ToListAsync(cancellationToken);
-        var forRepository = stored
-            .Concat(db.PluginInstallations.Local.Where(i => i.RepositoryId == repositoryId))
-            .DistinctBy(i => i.Id);
-
-        var existing = PluginInstallationPrecedence.Pick(forRepository, pluginTypeId);
-        if (existing is null)
-        {
-            return false;
-        }
-
-        existing.StageSignature(version, signatureStatus, verifyingPublicKey);
-        return true;
     }
 }

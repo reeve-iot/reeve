@@ -1,4 +1,3 @@
-using System.Reflection;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
@@ -91,67 +90,15 @@ public sealed class ActivePluginUpdatesTests
     }
 
     [Fact]
-    public async Task The_rollout_of_a_version_is_every_instance_of_the_type_that_runs_it()
+    public async Task The_source_of_a_types_containers_is_the_one_its_module_was_recorded_from()
     {
         var workloads = TestDbContextFactory.Create(
-            nameof(The_rollout_of_a_version_is_every_instance_of_the_type_that_runs_it)).Workloads();
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        var third = Guid.NewGuid();
-        var other = Guid.NewGuid();
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), third, "matter", "controller", Now));
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), first, "matter", "controller", Now));
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), second, "matter", "controller", Now));
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), other, "zwave", "controller", Now));
-
-        var abandoned = WorkloadUpdateIntent.Create(Guid.NewGuid(), first, "2.0.0", "2.1.0", Now);
-        abandoned.Abandon("Update abandoned by operator (user x) from phase StagingParams.", Now);
-        FinishRollback(abandoned);
-        var sibling = WorkloadUpdateIntent.Create(Guid.NewGuid(), second, "2.0.0", "2.1.0", Now);
-        sibling.Fail("cohort rolled back", Now);
-        FinishRollback(sibling);
-        var anotherVersion = WorkloadUpdateIntent.Create(Guid.NewGuid(), third, "2.0.0", "2.2.0", Now);
-        var anotherType = WorkloadUpdateIntent.Create(Guid.NewGuid(), other, "2.0.0", "2.1.0", Now);
-        workloads.WorkloadUpdateIntents.AddRange(abandoned, sibling, anotherVersion, anotherType);
+            nameof(The_source_of_a_types_containers_is_the_one_its_module_was_recorded_from)).Workloads();
+        workloads.WorkloadGroups.Add(WorkloadGroup.Record("matter", repositoryId.ToString(), "2.0.0", Now));
         await workloads.SaveChangesAsync();
-        var checker = Checker(workloads);
 
-        var outcome = await checker.RolloutOutcomeAsync("matter", "2.1.0", Now.AddHours(-1), CancellationToken.None);
-
-        outcome.Should().NotBeNull();
-        outcome!.State.Should().Be(PluginUpdateOutcomeState.Abandoned, "the operator's abandon on either instance decides the version");
-        var standing = await checker.IntentAsync(sibling.Id, CancellationToken.None);
-        standing!.PluginTypeId.Should().BeEquivalentTo("matter");
-        standing.ToVersion.Should().Be("2.1.0");
-        (await checker.RolloutOutcomeAsync("matter", "9.9.9", Now.AddHours(-1), CancellationToken.None)).Should().BeNull();
-
-        (await checker.RolloutOutcomeAsync("zwave", "2.1.0", Now.AddHours(1), CancellationToken.None))!
-            .State.Should().Be(PluginUpdateOutcomeState.InProgress, "an update still open belongs to the attempt however late it began");
-    }
-
-    [Fact]
-    public async Task An_update_that_ended_before_the_attempt_began_is_an_earlier_attempts_and_is_not_read()
-    {
-        var workloads = TestDbContextFactory.Create(
-            nameof(An_update_that_ended_before_the_attempt_began_is_an_earlier_attempts_and_is_not_read)).Workloads();
-        var instance = Guid.NewGuid();
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), instance, "matter", "controller", Now));
-        var earlier = WorkloadUpdateIntent.Create(Guid.NewGuid(), instance, "2.0.0", "2.1.0", Now.AddHours(-3));
-        earlier.Fail("health gate timed out", Now.AddHours(-3));
-        earlier.MarkRollbackFailed("rollback timed out", Now.AddHours(-2));
-        workloads.WorkloadUpdateIntents.Add(earlier);
-        await workloads.SaveChangesAsync();
-        var checker = Checker(workloads);
-
-        (await checker.RolloutOutcomeAsync("matter", "2.1.0", Now.AddHours(-1), CancellationToken.None)).Should().BeNull();
-        (await checker.RolloutOutcomeAsync("matter", "2.1.0", Now.AddHours(-4), CancellationToken.None))!
-            .State.Should().Be(PluginUpdateOutcomeState.RollbackFailed);
-    }
-
-    internal static void FinishRollback(WorkloadUpdateIntent intent)
-    {
-        var advance = typeof(WorkloadUpdateIntent).GetMethod("AdvanceTo", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        advance.Invoke(intent, [Enum.Parse(advance.GetParameters()[0].ParameterType, "RolledBack"), Now]);
+        (await Checker(workloads).ContainerSourceAsync("matter", CancellationToken.None)).Should().Be(repositoryId.ToString());
+        (await Checker(workloads).ContainerSourceAsync("zwave", CancellationToken.None)).Should().BeNull();
     }
 
     private static ActivePluginUpdates Checker(WorkloadsDbContext workloads)

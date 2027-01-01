@@ -16,6 +16,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
+using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
@@ -110,7 +111,7 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
     private PluginMarketplaceService Marketplace(IPluginRepositoryService? repositoryService = null) =>
         new(db, Substitute.For<IAuthorizationService>(), audit, new FixedClock(DateTimeOffset.UnixEpoch),
             repositoryService ?? Substitute.For<IPluginRepositoryService>(),
-            NullLogger<PluginMarketplaceService>.Instance, Substitute.For<IActivePluginUpdates>(), null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            NullLogger<PluginMarketplaceService>.Instance, null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
     private async Task<IReadOnlyList<string>> HeldCodesAsync()
     {
@@ -289,7 +290,9 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
     {
         var repositoryService = Substitute.For<IPluginRepositoryService>();
         InstallPluginFromRepositoryRequest? approved = null;
-        repositoryService.InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => approved = r), cancellationToken: Arg.Any<CancellationToken>())
+        repositoryService.InstallApprovedUpdateAsync(
+                actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => approved = r), Arg.Any<PluginGrantReading>(),
+                Arg.Any<CapabilityCaller>(), Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, CandidateVersion));
 
         await Marketplace(repositoryService).ApproveAutoUpdateAsync(actorId, PluginTypeId, CandidateVersion, cancellationToken: CancellationToken.None);

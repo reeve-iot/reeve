@@ -24,7 +24,6 @@ public sealed class PluginMarketplaceService(
     ISystemClock clock,
     IPluginRepositoryService pluginRepositoryService,
     ILogger<PluginMarketplaceService> logger,
-    IActivePluginUpdates activeUpdates,
     Reeve.Infrastructure.Workloads.Update.IWorkloadUpdateReviewService? workloadUpdateReview,
     ITrustedKeysSource trustedKeysSource,
     IFeatureConfig<IndexesConfig> indexes,
@@ -66,7 +65,8 @@ public sealed class PluginMarketplaceService(
 
         var trustedKeys = await trustedKeysSource.ReadAsync(cancellationToken);
 
-        var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
+        var installations = await db.PluginInstallations.AsNoTracking()
+            .ToDictionaryAsync(installation => installation.PluginTypeId, StringComparer.Ordinal, cancellationToken);
 
         var perRepo = allReleases
             .GroupBy(r => r.RepositoryId)
@@ -141,7 +141,7 @@ public sealed class PluginMarketplaceService(
         List<PluginRepositoryRelease> perRepo,
         Dictionary<Guid, PluginRepository> reposById,
         Dictionary<Guid, int> countsByRepo,
-        List<PluginInstallation> installations,
+        Dictionary<string, PluginInstallation> installations,
         TrustedKeysConfig trustedKeys,
         IReadOnlyCollection<string> capabilities,
         string? author,
@@ -203,9 +203,9 @@ public sealed class PluginMarketplaceService(
     }
 
     private static (PluginInstallation? Installation, Guid? InstalledFromRepositoryId) PickInstallation(
-        List<PluginInstallation> installations, ParsedManifest manifest, PluginRepository repo)
+        Dictionary<string, PluginInstallation> installations, ParsedManifest manifest, PluginRepository repo)
     {
-        var installation = PluginInstallationPrecedence.Pick(installations, manifest.PluginTypeId ?? string.Empty);
+        var installation = installations.GetValueOrDefault(manifest.PluginTypeId ?? string.Empty);
         Guid? installedFromRepositoryId = null;
         if (installation is not null && installation.RepositoryId != repo.Id)
         {
@@ -285,9 +285,7 @@ public sealed class PluginMarketplaceService(
 
         var installation = string.IsNullOrWhiteSpace(manifest.PluginTypeId)
             ? null
-            : PluginInstallationPrecedence.Pick(
-                await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken),
-                manifest.PluginTypeId);
+            : await db.FindInstallationAsync(manifest.PluginTypeId, cancellationToken);
         PluginInstallation? installedElsewhere = null;
         IReadOnlyList<PluginInstance> elsewhereInstances = [];
         if (installation is not null && installation.RepositoryId != repo.Id)
@@ -387,9 +385,7 @@ public sealed class PluginMarketplaceService(
             var previous = existing.Mode;
             existing.SetMode(parsedMode);
 
-            var current = PluginInstallationPrecedence.Pick(
-                await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken),
-                existing.PluginTypeId);
+            var current = await db.FindInstallationAsync(existing.PluginTypeId, cancellationToken);
             if (current is not null && current.RepositoryId != existing.RepositoryId)
             {
                 await EnsureSourceRepositoryExistsAsync(current, cancellationToken);
@@ -415,9 +411,7 @@ public sealed class PluginMarketplaceService(
             return ToDto(existing);
         }
 
-        var installation = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken),
-            pluginTypeId);
+        var installation = await db.FindInstallationAsync(pluginTypeId, cancellationToken);
 
         if (installation is null)
         {
@@ -566,20 +560,21 @@ public sealed class PluginMarketplaceService(
             WorkloadConsentAcknowledged: true,
             InstanceId: instance?.Id);
 
-        var attemptStartedUtc = clock.UtcNow;
-        var installed = await pluginRepositoryService.InstallAsync(actorUserId, sub.RepositoryId, request, caller, cancellationToken);
-
         sub.ResetAttempts();
+        await db.SaveChangesAsync(cancellationToken);
+        var installed = await pluginRepositoryService.InstallApprovedUpdateAsync(actorUserId, sub.RepositoryId, request, approvedGrant.Read, caller, cancellationToken);
+
+        await db.Entry(sub).ReloadAsync(cancellationToken);
         if (installed?.WorkloadUpdateIntentId is null)
         {
             sub.RecordAppliedVersion(parkedVersion, clock.UtcNow);
         }
-        else
+
+        if (string.Equals(sub.PendingApprovalVersion, parkedVersion, StringComparison.Ordinal))
         {
-            sub.BeginAttempt(parkedVersion, attemptStartedUtc);
+            sub.ClearPendingApproval();
         }
 
-        sub.ClearPendingApproval();
         await db.SaveChangesAsync(cancellationToken);
 
         await auditWriter.WriteAsync(new AuditEntry(actorUserId, "plugin.autoupdate.approved",
@@ -590,22 +585,21 @@ public sealed class PluginMarketplaceService(
         return ToDto(sub);
     }
 
-    private async Task<(IReadOnlyList<string> Codes, IReadOnlyList<string> DeviceTypes, IReadOnlyList<string> Hosts)>
+    private async Task<(IReadOnlyList<string> Codes, IReadOnlyList<string> DeviceTypes, IReadOnlyList<string> Hosts, PluginGrantReading Read)>
         ApprovedGrantAsync(
             PluginAutoUpdateSubscription sub, PluginRepositoryRelease? candidateRelease, IReadOnlyList<string> ackCodes,
             CancellationToken cancellationToken)
     {
         var grant = DeploymentGrantPrecedence.ForSource(
             await db.PluginGrants.AsNoTracking().Where(g => g.RepositoryId == sub.RepositoryId).ToListAsync(cancellationToken),
-            sub.RepositoryId, sub.PluginTypeId)?.GrantOfInstalledRelease();
-        var grantedCodes = grant?.Codes.ToList() ?? [];
-        var grantedTypes = grant?.DeviceTypes.ToList() ?? [];
-        var grantedHosts = grant?.Hosts.ToList() ?? [];
+            sub.RepositoryId, sub.PluginTypeId);
+        var grantedCodes = grant?.GrantedCodes().ToList() ?? [];
+        var grantedTypes = grant?.GrantedDeviceTypes().ToList() ?? [];
+        var grantedHosts = grant?.GrantedHosts().ToList() ?? [];
         if (AutoUpdateHostChange.RequestedPermissions(candidateRelease?.ManifestJson, logger) is not { } candidate)
-            return (grantedCodes, grantedTypes, grantedHosts);
+            return (grantedCodes, grantedTypes, grantedHosts, PluginGrantReading.Of(grant));
 
-        var installation = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), sub.PluginTypeId);
+        var installation = await db.FindInstallationAsync(sub.PluginTypeId, cancellationToken);
         var installed = await AutoUpdateHostChange.InstalledRequestAsync(db, installation, logger, cancellationToken);
         AutoUpdateApprovedGrant.EnsureParkListedForcedCodes(
             grantedCodes, candidate, ParkedMissingRequiredCodes(sub.PendingApprovalAnomaliesJson));
@@ -615,7 +609,8 @@ public sealed class PluginMarketplaceService(
         return (
             AutoUpdateApprovedGrant.Codes(grantedCodes, installed, candidate),
             AutoUpdateApprovedGrant.DeviceTypes(grantedTypes, installed, candidate),
-            hosts);
+            hosts,
+            PluginGrantReading.Of(grant));
     }
 
     private async Task<(bool RequiresApprove, string DecisionReason)> DecideWorkloadApproveRequirementAsync(
@@ -739,30 +734,6 @@ public sealed class PluginMarketplaceService(
         if (!string.Equals(parkedVersion, reviewedVersion?.Trim(), StringComparison.Ordinal))
             throw new PluginInstallFailedException(PluginInstallFailedException.PendingVersionChangedReason,
                 $"The parked auto-update is now version {parkedVersion}, not the version {reviewedVersion} that was reviewed. Review {parkedVersion} again before deciding.");
-    }
-
-    public async Task RecordRolloutAbandonedAsync(Guid intentId, bool rollbackRequested, CancellationToken cancellationToken = default)
-    {
-        if (!rollbackRequested || await activeUpdates.IntentAsync(intentId, cancellationToken) is not { } intent)
-        {
-            return;
-        }
-
-        var sub = await FindSubscriptionAsync(db, intent.PluginTypeId, tracked: true, cancellationToken);
-        if (sub is null || sub.AutoUpdateAttemptStartedUtc is not null)
-        {
-            return;
-        }
-
-        var installed = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), sub.PluginTypeId)?.InstalledVersion;
-        if (!AutoUpdateDecline.Applies(sub, intent.ToVersion, AutoUpdateMatcher.Higher(sub.BaselineVersion, installed)))
-        {
-            return;
-        }
-
-        sub.BeginAttempt(intent.ToVersion, clock.UtcNow);
-        await db.SaveChangesAsync(cancellationToken);
     }
 
     private static IReadOnlyList<string> ParseAnomalyCodes(string? anomaliesJson)

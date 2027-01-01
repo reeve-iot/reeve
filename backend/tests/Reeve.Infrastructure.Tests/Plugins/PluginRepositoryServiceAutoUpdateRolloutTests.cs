@@ -12,6 +12,7 @@ using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -85,43 +86,48 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
     private Task RunSweepAsync()
         => CreateService().ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
 
-    private void AwaitRollout(PluginUpdateOutcomeState state, string? detail = null)
+    private PluginOperation OpenOperation(bool isSubscriptionAttempt)
     {
-        sub.BeginAttempt(CandidateVersion, DateTimeOffset.UnixEpoch);
-        updates.RolloutOutcomeAsync(PluginTypeId, CandidateVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(new PluginUpdateOutcome(state, InstalledVersion, CandidateVersion, detail));
+        var operation = new PluginOperation(
+            PluginOperationKind.Update, PluginTypeId, repoId, InstalledVersion, CandidateVersion, actorId, "replica-1",
+            DateTimeOffset.UnixEpoch, isSubscriptionAttempt);
+        db.PluginOperations.Add(operation);
         db.SaveChanges();
+        return operation;
+    }
+
+    private void RolloutProgressedAt(DateTimeOffset at)
+    {
+        updates.ForTypeAsync(PluginTypeId, Arg.Any<CancellationToken>())
+            .Returns(new ActivePluginUpdate(Guid.NewGuid(), CandidateVersion, at));
+        updates.PhaseBudget.Returns(TimeSpan.FromMinutes(5));
     }
 
     [Fact]
-    public async Task A_rollout_still_running_holds_the_subscription_back_without_judging_the_candidate()
+    public async Task A_type_with_an_open_operation_is_left_to_the_upkeep()
     {
-        AwaitRollout(PluginUpdateOutcomeState.InProgress);
+        OpenOperation(isSubscriptionAttempt: true);
+        RolloutProgressedAt(DateTimeOffset.UnixEpoch);
 
         await RunSweepAsync();
 
         sub.PendingApprovalVersion.Should().BeNull();
-        sub.AutoUpdateAttemptStartedUtc.Should().NotBeNull();
+        sub.AutoUpdateAttempts.Should().Be(0);
         await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+        await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
     [Fact]
-    public async Task After_a_rollback_the_candidate_is_offered_again_on_the_next_pass()
+    public async Task An_attempt_that_makes_no_progress_is_reported_as_stalled()
     {
-        AwaitRollout(PluginUpdateOutcomeState.RolledBack, "SpecHashMismatch");
+        OpenOperation(isSubscriptionAttempt: true);
+        RolloutProgressedAt(DateTimeOffset.UnixEpoch.AddHours(-1));
 
         await RunSweepAsync();
 
-        sub.BaselineVersion.Should().Be(InstalledVersion);
-        sub.PendingApprovalVersion.Should().BeNull("the rollback pass only settles; the retry waits for the next one");
         await audit.Received(1).WriteAsync(
-            Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.applied"
-                && AuditMetadataReader.Reason(e) == "update_rolled_back"),
+            Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.applied" && AuditMetadataReader.Reason(e) == "update_stalled"),
             Arg.Any<CancellationToken>());
-
-        await RunSweepAsync();
-
-        sub.PendingApprovalVersion.Should().Be(CandidateVersion, "the second pass reaches the candidate again");
     }
 
     [Fact]
@@ -129,8 +135,7 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
     {
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            sub.BeginAttempt(CandidateVersion, DateTimeOffset.UnixEpoch);
-            sub.EndAttempt();
+            sub.CountAttempt(CandidateVersion);
         }
 
         sub.SetPendingApproval(CandidateVersion, "[]", DateTimeOffset.UnixEpoch);
@@ -149,8 +154,7 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
     {
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            sub.BeginAttempt(CandidateVersion, DateTimeOffset.UnixEpoch);
-            sub.EndAttempt();
+            sub.CountAttempt(CandidateVersion);
         }
 
         sub.SetPendingApproval(CandidateVersion, "[]", DateTimeOffset.UnixEpoch);
@@ -170,45 +174,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
             Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.blocked" && AuditMetadataReader.Reason(e) == "update_rolled_back"),
             Arg.Any<CancellationToken>());
         await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-    }
-
-    [Fact]
-    public async Task A_rollout_that_committed_is_audited_as_applied_from_the_version_it_replaced()
-    {
-        AwaitRollout(PluginUpdateOutcomeState.Completed);
-        sub.FollowInstall(CandidateVersion, CandidateVersion);
-        db.SaveChanges();
-
-        await RunSweepAsync();
-
-        await audit.Received(1).WriteAsync(
-            Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.applied"
-                && AuditMetadataReader.Field(e, "success") == "True"
-                && AuditMetadataReader.Field(e, "oldVersion") == InstalledVersion
-                && AuditMetadataReader.Field(e, "newVersion") == CandidateVersion),
-            Arg.Any<CancellationToken>());
-        sub.AutoUpdateAttemptStartedUtc.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_subscription_whose_rollout_cannot_be_read_does_not_stop_the_pass_for_the_others()
-    {
-        sub.BeginAttempt(CandidateVersion, DateTimeOffset.UnixEpoch);
-        updates.RolloutOutcomeAsync(PluginTypeId, CandidateVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns<Task<PluginUpdateOutcome?>>(_ => throw new InvalidOperationException("outcome store unavailable"));
-
-        var other = new PluginAutoUpdateSubscription(
-            Guid.NewGuid(), "other-plugin", repoId, InstalledVersion, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
-        other.BeginAttempt(CandidateVersion, DateTimeOffset.UnixEpoch);
-        updates.RolloutOutcomeAsync("other-plugin", CandidateVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(new PluginUpdateOutcome(PluginUpdateOutcomeState.RolledBack, InstalledVersion, CandidateVersion, "SpecHashMismatch"));
-        db.PluginAutoUpdateSubscriptions.Add(other);
-        db.SaveChanges();
-
-        await RunSweepAsync();
-
-        other.AutoUpdateAttemptStartedUtc.Should().BeNull("its rollback was settled although the first subscription faulted");
-        sub.AutoUpdateAttemptStartedUtc.Should().NotBeNull("the unreadable rollout is read again next pass");
     }
 
     private PluginRepositoryService CreateService()

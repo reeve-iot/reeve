@@ -30,6 +30,9 @@ internal sealed class FakePluginInstallationRecords : IPluginInstallationRecords
             rows.Clear();
     }
 
+    public async Task<PluginInstallation?> FindAsync(string pluginTypeId, CancellationToken cancellationToken) =>
+        (await ReadAllAsync(cancellationToken)).SingleOrDefault(row => row.PluginTypeId == pluginTypeId);
+
     public Task<IReadOnlyList<PluginInstallation>> ReadAllAsync(CancellationToken cancellationToken)
     {
         lock (gate)

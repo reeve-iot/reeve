@@ -199,7 +199,10 @@ public sealed class PluginUninstallTypeTests
             .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
             .BuildServiceProvider();
         var operations = new PluginOperations(
-            services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas(), TimeProvider.System);
+            services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas(), TimeProvider.System,
+            new Reeve.Infrastructure.Authentication.SystemClock(),
+            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginOperations>.Instance);
         var install = await operations.BeginAsync(
             new PluginOperationStart(PluginOperationKind.Install, PluginTypeId, null, null, "1.0.0", Guid.NewGuid()), CancellationToken.None);
         var pluginTypes = Substitute.For<IPluginTypeView>();

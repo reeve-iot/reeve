@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -50,7 +49,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     private readonly IWorkloadAutoUpdateParkStore park = Substitute.For<IWorkloadAutoUpdateParkStore>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly PluginInstance instance = new(Guid.NewGuid(), PluginTypeId, "Z-Wave", isEnabled: true, At);
-    private IDeploymentConsentStore? consentStore;
     private bool withRequirements = true;
     private bool withReview = true;
     private bool withPark = true;
@@ -312,152 +310,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         judged.Required["controller"].Should().BeEquivalentTo(Operator());
     }
 
-    [Fact]
-    public async Task An_operator_update_records_what_consent_does_not_cover_and_keeps_what_it_does()
-    {
-        var grant = SeedGrant(profile: [("covered", Service() with { Privileged = true }), ("narrower", Service())]);
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("covered", Service()), ("narrower", Service() with { Privileged = true }), ("added", Service())),
-            NoAttachmentNames, onlyMissing: false, default);
-
-        var recorded = await StoredProfileAsync();
-        recorded["covered"].Privileged.Should().BeTrue();
-        recorded["narrower"].Privileged.Should().BeTrue("the operator approved the update for what it needs");
-        recorded.Should().ContainKey("added");
-    }
-
-    [Fact]
-    public async Task A_staged_update_keeps_the_consent_it_replaced_so_a_rollback_can_put_it_back()
-    {
-        var seeded = SeedGrant(profile: [("controller", Service())]);
-        var staged = db.PluginGrants.Single(g => g.Id == seeded.Id);
-        staged.SetGrantsForUpdate([PluginPermissions.WorkloadsDeploy], [], [], "2.0.0", At);
-        db.SaveChanges();
-        db.ChangeTracker.Clear();
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            seeded, Required(("controller", Service() with { Privileged = true })), NoAttachmentNames, onlyMissing: false, default);
-
-        db.ChangeTracker.Clear();
-        var point = db.PluginGrants.AsNoTracking().Single(g => g.Id == seeded.Id).UpdateRestorePoint()!;
-        Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.DeserializeProfile(point.PriorConsent)!
-            .Workloads["controller"].Privileged.Should().BeFalse();
-        Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.DeserializeProfile(point.StagedConsent)!
-            .Workloads["controller"].Privileged.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task An_unattended_update_records_only_workloads_with_no_entry()
-    {
-        var grant = SeedGrant(profile: [("suspended", Service())]);
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("suspended", Service() with { Privileged = true }), ("added", Service())), NoAttachmentNames, onlyMissing: true, default);
-
-        var recorded = await StoredProfileAsync();
-        recorded["suspended"].Privileged.Should().BeFalse("widening it would lift a hold nobody approved");
-        recorded.Should().ContainKey("added");
-    }
-
-    [Fact]
-    public async Task An_operator_update_records_the_networks_it_was_consented_on_even_when_the_privileges_are_covered()
-    {
-        var grant = SeedGrant(profile: [("controller", Operator())]);
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("controller", Operator())), Names(("controller", ["lan-b"])), onlyMissing: false, default);
-
-        (await StoredAttachmentNamesAsync())["controller"].Should().Equal("lan-b");
-    }
-
-    [Fact]
-    public async Task An_update_staged_on_the_operator_network_with_no_names_given_keeps_the_recorded_networks()
-    {
-        var grant = SeedGrant(profile: [("controller", Operator())]);
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("controller", Operator())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("controller", Operator())), NoAttachmentNames, onlyMissing: false, default);
-
-        (await StoredAttachmentNamesAsync())["controller"].Should().Equal(["lan-a"], "the staged spec is still on that network");
-    }
-
-    [Fact]
-    public async Task An_update_staged_off_the_operator_network_drops_the_recorded_networks()
-    {
-        var grant = SeedGrant(profile: [("controller", Operator())]);
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("controller", Operator())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("controller", Service())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
-
-        (await StoredAttachmentNamesAsync()).Should().NotContainKey("controller");
-    }
-
-    [Fact]
-    public async Task An_unattended_update_leaves_the_recorded_networks_of_a_recorded_workload_alone()
-    {
-        var grant = SeedGrant(profile: [("controller", Operator())]);
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("controller", Operator())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
-            grant, Required(("controller", Operator())), Names(("controller", ["lan-b"])), onlyMissing: true, default);
-
-        (await StoredAttachmentNamesAsync())["controller"].Should().Equal(["lan-a"], "nobody consented to the other network");
-    }
-
-    [Fact]
-    public async Task An_unattended_update_with_every_workload_recorded_writes_nothing()
-    {
-        var grant = SeedGrant(profile: [("controller", Service())]);
-        consentStore = Substitute.For<IDeploymentConsentStore>();
-        consentStore.GetProfileAsync(SourceId, PluginTypeId, Arg.Any<CancellationToken>())
-            .Returns(new ConsentedDeploymentProfile(Required(("controller", Service()))));
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("controller", Service() with { Privileged = true })), NoAttachmentNames, onlyMissing: true, default);
-
-        await consentStore.DidNotReceiveWithAnyArgs().WidenProfileAsync(default, default!, default!, default, default);
-    }
-
-    [Fact]
-    public async Task A_grant_that_no_longer_permits_deployment_records_nothing()
-    {
-        var grant = SeedGrant(profile: [("controller", Service())], permitsDeployment: false);
-        consentStore = Substitute.For<IDeploymentConsentStore>();
-
-        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
-
-        consentStore.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_consent_record_that_fails_leaves_the_staged_update_standing()
-    {
-        var grant = SeedGrant();
-        consentStore = Substitute.For<IDeploymentConsentStore>();
-        consentStore.WidenProfileAsync(default, default!, default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("db (test)"));
-
-        var act = () => Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
-
-        await act.Should().NotThrowAsync();
-    }
-
-    [Fact]
-    public async Task Cancellation_while_recording_consent_is_not_swallowed()
-    {
-        var grant = SeedGrant();
-        consentStore = Substitute.For<IDeploymentConsentStore>();
-        consentStore.WidenProfileAsync(default, default!, default!, default, default).ThrowsAsyncForAnyArgs(new OperationCanceledException());
-
-        var act = () => Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
-
-        await act.Should().ThrowAsync<OperationCanceledException>();
-    }
-
     private const string ManifestJson = """
     {
       "pluginTypeId": "acme.zwave",
@@ -493,7 +345,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
             Guid.NewGuid(), SourceId, Version, At, ManifestJson, "registry.example/reeve-plugins/acme.zwave:2.0.0",
             new string('0', 64), isYanked: false, At);
         return Repository().WorkloadUpdates.JudgeWorkloadUpdateAsync(
-            actorId, repo, release, PluginReleaseManifest.ParseManifest(ManifestJson), instance, grant ?? SeedGrant(),
+            actorId, repo, release, PluginReleaseManifest.ParseManifest(ManifestJson), instance, (grant ?? SeedGrant()).ConsentedProfile,
             operatorParameters, adopt, isAutoUpdate, default);
     }
 
@@ -589,11 +441,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(At);
-        var store = consentStore ?? Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db);
 
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
-            store,
+            Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             Substitute.For<IAuthorizationService>(),
             audit,
             Substitute.For<IPluginInstanceManager>(),

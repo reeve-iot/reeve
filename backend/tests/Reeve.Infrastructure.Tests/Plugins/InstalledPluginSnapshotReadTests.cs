@@ -52,7 +52,7 @@ public sealed class InstalledPluginSnapshotReadTests
     public async Task A_narrowed_grant_on_an_installed_plugin_whose_release_rows_are_gone_stays_narrowed()
     {
         var resolved = await PluginRequestedPermissionsResolver.ResolveInstalledAsync(
-            [Record(snapshot: null)], Type, DeclaredByCode, Releases(null), CancellationToken.None);
+            Record(snapshot: null), DeclaredByCode, Releases(null), CancellationToken.None);
 
         resolved.Should().NotBeNull("a recorded installation is resolved from the record, not guessed from the catalogue");
         resolved!.Value.RepositoryId.Should().Be(Repository, "a recorded installation is never the bundled sentinel");
@@ -65,7 +65,7 @@ public sealed class InstalledPluginSnapshotReadTests
     public async Task An_installed_plugin_with_no_grant_row_and_no_release_rows_runs_with_nothing()
     {
         var resolved = await PluginRequestedPermissionsResolver.ResolveInstalledAsync(
-            [Record(snapshot: null)], Type, DeclaredByCode, Releases(null), CancellationToken.None);
+            Record(snapshot: null), DeclaredByCode, Releases(null), CancellationToken.None);
 
         PluginEffectiveGrant.Resolve(resolved!.Value.RepositoryId, resolved.Value.Requested, stored: null)
             .Codes.Should().BeEmpty();
@@ -77,7 +77,7 @@ public sealed class InstalledPluginSnapshotReadTests
         var releases = Releases(Manifest("from-release", Read, Scenes));
 
         var resolved = await PluginRequestedPermissionsResolver.ResolveInstalledAsync(
-            [Record(Manifest("from-snapshot", Read))], Type, DeclaredByCode, releases, CancellationToken.None);
+            Record(Manifest("from-snapshot", Read)), DeclaredByCode, releases, CancellationToken.None);
 
         resolved!.Value.Requested.Codes.Should().BeEquivalentTo([Read]);
         await releases.DidNotReceiveWithAnyArgs().ReadManifestJsonAsync(default, default!, default);
@@ -87,7 +87,7 @@ public sealed class InstalledPluginSnapshotReadTests
     public async Task A_type_with_no_installation_record_is_left_to_the_catalogue()
     {
         var resolved = await PluginRequestedPermissionsResolver.ResolveInstalledAsync(
-            [], Type, DeclaredByCode, Releases(Manifest("from-release", Read)), CancellationToken.None);
+            installation: null, DeclaredByCode, Releases(Manifest("from-release", Read)), CancellationToken.None);
 
         resolved.Should().BeNull();
     }

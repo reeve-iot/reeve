@@ -49,8 +49,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
         db.SaveChanges();
         db.ChangeTracker.Clear();
 
-        initiator.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(WorkloadUpdateInitiationResult.Started(Guid.NewGuid())));
         rows.ListByPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
                 [WorkloadInstance.Create(Guid.NewGuid(), instanceId, PluginTypeId, "agent", At)]));
@@ -59,30 +57,20 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     public void Dispose() => db.Dispose();
 
     [Fact]
-    public async Task An_update_to_a_version_a_peer_committed_after_the_baseline_was_read_stages_no_second_intent()
+    public async Task An_update_to_a_version_a_peer_committed_after_the_baseline_was_read_is_answered_as_installed()
     {
         CommitInstalledVersionFromAnotherReplica(Candidate);
 
-        var staging = await InitiateAsync();
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.AlreadyInstalled);
-        await initiator.DidNotReceiveWithAnyArgs().InitiateAsync(default!, default);
+        (await LandedAsync()).Should().Be(UpdateStagingAnswer.AlreadyInstalled);
     }
 
     [Fact]
-    public async Task A_peer_commit_with_the_update_still_running_is_answered_by_the_initiator_so_parameters_are_compared()
+    public async Task A_peer_commit_with_the_update_still_running_is_left_to_the_initiator()
     {
         CommitInstalledVersionFromAnotherReplica(Candidate);
-        var running = Guid.NewGuid();
-        activeUpdates.ForInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(running);
-        activeUpdates.TargetVersionAsync(running, Arg.Any<CancellationToken>()).Returns(Candidate);
-        initiator.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(WorkloadUpdateInitiationResult.AlreadyInProgress(running, submittedParametersDiffer: true)));
+        activeUpdates.ForInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Guid.NewGuid());
 
-        var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
-        staging.Initiation!.SubmittedParametersDiffer.Should().BeTrue();
+        (await LandedAsync(new Dictionary<string, string?> { ["port"] = "5541" })).Should().BeNull();
     }
 
     [Fact]
@@ -90,10 +78,8 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     {
         CommitInstalledVersionFromAnotherReplica(Candidate);
 
-        var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
-        await initiator.DidNotReceiveWithAnyArgs().InitiateAsync(default!, default);
+        (await LandedAsync(new Dictionary<string, string?> { ["port"] = "5541" }))
+            .Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
     }
 
     [Fact]
@@ -101,49 +87,13 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     {
         CommitInstalledVersionFromAnotherReplica(Candidate);
 
-        var staging = await InitiateAsync(adopted: ["data"]);
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
+        (await LandedAsync(adopted: ["data"])).Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
     }
 
     [Fact]
-    public async Task A_running_update_to_another_version_is_refused_instead_of_reported_as_this_one()
+    public async Task A_version_that_is_not_installed_is_not_answered_as_landed()
     {
-        var running = Guid.NewGuid();
-        activeUpdates.TargetVersionAsync(running, Arg.Any<CancellationToken>()).Returns("4.2.0");
-        initiator.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(WorkloadUpdateInitiationResult.AlreadyInProgress(running, submittedParametersDiffer: false)));
-
-        var staging = await InitiateAsync();
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.RunningUpdateTargetsOtherVersion);
-        staging.RunningTarget.Should().Be("4.2.0");
-    }
-
-    [Fact]
-    public async Task A_running_update_to_the_requested_version_is_joined()
-    {
-        var running = Guid.NewGuid();
-        activeUpdates.TargetVersionAsync(running, Arg.Any<CancellationToken>()).Returns(Candidate);
-        initiator.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(WorkloadUpdateInitiationResult.AlreadyInProgress(running, submittedParametersDiffer: false)));
-
-        var staging = await InitiateAsync();
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
-        staging.Initiation!.IntentId.Should().Be(running);
-    }
-
-    [Fact]
-    public async Task An_update_to_a_version_that_is_not_installed_stages_its_intent()
-    {
-        var staging = await InitiateAsync();
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
-        staging.Initiation!.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started);
-        await initiator.Received(1).InitiateAsync(
-            Arg.Is<WorkloadUpdateInitiationRequest>(r => r.PluginInstanceId == instanceId && r.CandidateVersion == Candidate),
-            Arg.Any<CancellationToken>());
+        (await LandedAsync()).Should().BeNull();
     }
 
     [Fact]
@@ -152,9 +102,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
         db.PluginInstallations.Add(new PluginInstallation(repositoryId, "acme.other", Candidate, Guid.NewGuid(), At));
         await db.SaveChangesAsync();
 
-        var staging = await InitiateAsync();
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
+        (await LandedAsync()).Should().BeNull();
     }
 
     [Fact]
@@ -166,10 +114,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
         db.PluginInstallations.Add(new PluginInstallation(otherRepository, PluginTypeId, Candidate, Guid.NewGuid(), At));
         await db.SaveChangesAsync();
 
-        var staging = await InitiateAsync();
-
-        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
-        await initiator.Received(1).InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+        (await LandedAsync()).Should().BeNull();
     }
 
     [Fact]
@@ -178,9 +123,9 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
         CommitInstalledVersionFromAnotherReplica(Candidate);
         HoldParameters(new Dictionary<string, string> { ["port"] = "5540", ["token"] = "s3cret", ["unrelated"] = "x" });
 
-        var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5540", ["token"] = "***" });
+        var answer = await LandedAsync(new Dictionary<string, string?> { ["port"] = "5540", ["token"] = "***" });
 
-        staging.Answer.Should().Be(UpdateStagingAnswer.AlreadyInstalled);
+        answer.Should().Be(UpdateStagingAnswer.AlreadyInstalled);
     }
 
     [Fact]
@@ -189,9 +134,9 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
         CommitInstalledVersionFromAnotherReplica(Candidate);
         HoldParameters(new Dictionary<string, string> { ["port"] = "5540" });
 
-        var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
+        var answer = await LandedAsync(new Dictionary<string, string?> { ["port"] = "5541" });
 
-        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
+        answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
     }
 
     [Fact]
@@ -200,41 +145,19 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
         CommitInstalledVersionFromAnotherReplica(Candidate);
         HoldParameters(new Dictionary<string, string> { ["port"] = "5540" });
 
-        var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5540", ["existingClaim.data"] = "pvc-1" });
+        var answer = await LandedAsync(new Dictionary<string, string?> { ["port"] = "5540", ["existingClaim.data"] = "pvc-1" });
 
-        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
+        answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
     }
 
     [Fact]
-    public async Task A_running_update_to_another_version_surfaces_as_the_refusal_the_api_maps_to_409()
+    public void Parameters_not_applied_to_a_landed_version_surface_as_the_refusal_the_api_maps_to_409()
     {
-        var staging = new UpdateStaging(
-            UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
-
-        var refusal = PluginWorkloadUpdateStager.RefusalFor(staging, PluginTypeId, Candidate);
+        var refusal = PluginWorkloadUpdateStager.RefusalFor(
+            UpdateStagingAnswer.InstalledButParametersNotApplied, PluginTypeId, Candidate);
 
         refusal!.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
-        refusal.Message.Should().Contain("4.2.0");
-    }
-
-    [Fact]
-    public void A_running_update_refusal_names_the_running_target_and_says_to_wait_or_abandon_it()
-    {
-        var staging = new UpdateStaging(
-            UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
-
-        var message = PluginWorkloadUpdateStager.RefusalFor(staging, PluginTypeId, Candidate)!.Message;
-
-        message.Should().Contain("4.2.0").And.Contain("once it finishes").And.Contain("or abandon it");
-    }
-
-    [Fact]
-    public void An_answer_that_installs_or_joins_is_not_a_refusal()
-    {
-        foreach (var answer in new[] { UpdateStagingAnswer.Initiated, UpdateStagingAnswer.AlreadyInstalled })
-        {
-            PluginWorkloadUpdateStager.RefusalFor(new UpdateStaging(answer), PluginTypeId, Candidate).Should().BeNull();
-        }
+        PluginWorkloadUpdateStager.RefusalFor(UpdateStagingAnswer.AlreadyInstalled, PluginTypeId, Candidate).Should().BeNull();
     }
 
     private void HoldParameters(IReadOnlyDictionary<string, string> values)
@@ -245,14 +168,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([row]));
     }
 
-    private Task<UpdateStaging> InitiateAsync(
+    private Task<UpdateStagingAnswer?> LandedAsync(
         IReadOnlyDictionary<string, string?>? parameters = null, IReadOnlyList<string>? adopted = null)
-        => Repository().WorkloadUpdates.InitiateWorkloadUpdateAsync(
-            Guid.NewGuid(), repositoryId, PluginTypeId, Candidate, instanceId,
-            new JudgedWorkloadUpdate(
-                new WorkloadWritePrecondition { RequirementsFingerprint = "fp", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
-                new Dictionary<string, WorkloadPrivilegeRequirements>()),
-            parameters, adopted, [instanceId], default);
+        => Repository().WorkloadUpdates.LandedAnswerAsync(
+            repositoryId, PluginTypeId, Candidate, instanceId, [instanceId], parameters, adopted, default);
 
     private void CommitInstalledVersionFromAnotherReplica(string version)
     {

@@ -1277,10 +1277,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasColumnName("installed_version")
                 .HasColumnType("text")
                 .IsRequired(false);
-            builder.Property(entity => entity.UpdateRestorePointJson)
-                .HasColumnName("update_restore_point_json")
-                .HasColumnType(JsonbColumnType)
-                .IsRequired(false);
 
             var consentedProfileConverter = new ValueConverter<Reeve.Domain.Workloads.ConsentedDeploymentProfile?, string?>(
                 model => model == null ? null : Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfile(model),
@@ -1319,23 +1315,12 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.VerifyingPublicKeyMlDsa65)
                 .HasMaxLength(TrustedSigningKey.PublicKeyBase64Length)
                 .IsRequired(false);
-            builder.Property(entity => entity.StagedSignatureVersion)
-                .HasMaxLength(100)
-                .IsRequired(false);
-            builder.Property(entity => entity.StagedSignatureStatus)
-                .IsRequired()
-                .HasDefaultValue(SignatureStatus.Unknown)
-                .HasConversion<int>();
-            builder.Property(entity => entity.StagedVerifyingPublicKeyMlDsa65)
-                .HasMaxLength(TrustedSigningKey.PublicKeyBase64Length)
-                .IsRequired(false);
-
             builder.Property(entity => entity.ArtifactSha256)
                 .HasMaxLength(64)
                 .IsRequired(false);
             builder.Property(entity => entity.ArtifactManifestJson)
                 .IsRequired(false);
-            builder.HasIndex(entity => new { entity.RepositoryId, entity.PluginTypeId }).IsUnique();
+            builder.HasIndex(entity => entity.PluginTypeId).IsUnique();
         });
 
         modelBuilder.Entity<PluginOperation>(builder =>
@@ -1356,7 +1341,22 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.StartedUtc).HasColumnName("started_utc").IsRequired();
             builder.Property(entity => entity.ChangedUtc).HasColumnName("changed_utc").IsRequired();
             builder.Property(entity => entity.FinishedUtc).HasColumnName("finished_utc").IsConcurrencyToken();
-            builder.Property(entity => entity.WorkloadUpdateIntentId).HasColumnName("workload_update_intent_id");
+            builder.Property(entity => entity.CommittedUtc).HasColumnName("committed_utc").IsConcurrencyToken();
+            builder.Property(entity => entity.AbandonRequestedUtc).HasColumnName("abandon_requested_utc");
+            builder.Property(entity => entity.IsSubscriptionAttempt).HasColumnName("is_subscription_attempt").IsRequired();
+            builder.Property(entity => entity.Outcome).HasColumnName("outcome").HasConversion<string>().HasMaxLength(30);
+            builder.Property(entity => entity.WorkloadUpdateIntentIds).HasColumnName("workload_update_intent_ids").IsRequired();
+            builder.Ignore(entity => entity.WorkloadUpdateIntentId);
+            builder.Property(entity => entity.Candidate)
+                .HasColumnName("candidate_json")
+                .HasColumnType(JsonbColumnType)
+                .HasConversion(
+                    model => SerializeCandidate(model!),
+                    column => DeserializeCandidate(column),
+                    new ValueComparer<PluginOperationCandidate?>(
+                        (a, b) => SerializeCandidate(a) == SerializeCandidate(b),
+                        v => SerializeCandidate(v).GetHashCode(StringComparison.Ordinal),
+                        v => v));
             builder.HasIndex(entity => entity.PluginTypeId)
                 .HasDatabaseName("ux_plugin_operations_open_type")
                 .HasFilter("finished_utc IS NULL")
@@ -2060,17 +2060,16 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.PluginTypeId).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.RepositoryId).IsRequired();
-            builder.Property(entity => entity.BaselineVersion).HasMaxLength(100).IsRequired();
+            builder.Property(entity => entity.BaselineVersion).HasMaxLength(100).IsRequired().IsConcurrencyToken();
             builder.Property(entity => entity.Mode).HasConversion<int>().IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.LastCheckedUtc);
             builder.Property(entity => entity.LastAppliedVersion).HasMaxLength(100);
-            builder.Property(entity => entity.PendingApprovalVersion).HasMaxLength(100);
+            builder.Property(entity => entity.PendingApprovalVersion).HasMaxLength(100).IsConcurrencyToken();
             builder.Property(entity => entity.PendingApprovalAnomaliesJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.PendingApprovalDetectedUtc);
-            builder.Property(entity => entity.AutoUpdateAttemptVersion).HasMaxLength(100);
-            builder.Property(entity => entity.AutoUpdateAttempts).HasDefaultValue(0).IsRequired();
-            builder.Property(entity => entity.AutoUpdateAttemptStartedUtc);
+            builder.Property(entity => entity.AutoUpdateAttemptVersion).HasMaxLength(100).IsConcurrencyToken();
+            builder.Property(entity => entity.AutoUpdateAttempts).HasDefaultValue(0).IsRequired().IsConcurrencyToken();
             builder.HasIndex(entity => entity.PluginTypeId).IsUnique();
             builder.HasIndex(entity => entity.RepositoryId);
             builder.HasOne<PluginRepository>()
@@ -2964,6 +2963,15 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.RecordedAtUtc).HasColumnName("recorded_at_utc").IsRequired();
         });
     }
+
+    private static string SerializeCandidate(PluginOperationCandidate? candidate)
+        => candidate is null
+            ? string.Empty
+            : System.Text.Json.JsonSerializer.Serialize(candidate, Reeve.Domain.Serialization.StoredJsonContext.Default.PluginOperationCandidate);
+
+    private static PluginOperationCandidate DeserializeCandidate(string column)
+        => System.Text.Json.JsonSerializer.Deserialize(column, Reeve.Domain.Serialization.StoredJsonContext.Default.PluginOperationCandidate)
+            ?? throw new InvalidOperationException("A stored plugin update candidate is empty.");
 
     private static string SerializeConsentedProfile(Reeve.Domain.Workloads.ConsentedDeploymentProfile? profile)
         => Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfileOrEmpty(profile);
