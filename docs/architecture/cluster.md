@@ -72,12 +72,13 @@ run lives in the workflow library's tables, and no secret goes into grain state.
 
 ### The automation clock is one grain
 
-`AutomationClockGrain` has one activation in the backend cluster. It starts the schedule and sun triggers and requests
-the helpers that read the time, so none of this belongs to one replica for good. Orleans activates it on another replica when its silo
-stops or dies. Two activations can exist while a silo is dying, so correctness does not rest on there being one: the conditional
-write of a schedule's mark in PostgreSQL decides which of them starts a run
-([automation](automation.md#one-clock-grain-serves-every-schedule)). Every other trigger is evaluated on the replica that
-receives the event and needs no owner.
+`AutomationClockGrain` has one activation in the backend cluster. It starts the schedule and sun triggers, requests the
+helpers that read the time and asks the [runs waiting on a helper](#runs-waiting-on-a-helper) to check once its replica
+has started and when the set of replicas changes, so none of this belongs to one replica for good. Orleans activates it
+on another replica when its silo stops or dies. Two activations can exist while a silo is dying, so correctness does not
+rest on there being one: the conditional write of a schedule's mark in PostgreSQL decides which of them starts a run
+([automation](automation.md#one-clock-grain-serves-every-schedule)). Every other trigger is evaluated on the replica
+that receives the event and needs no owner.
 
 ### Address, port and certificates
 
@@ -760,11 +761,18 @@ nobody, and neither does a rename of the helper. A check is a delivery with no v
 helpers itself, and an unsatisfied check writes nothing.
 
 The list is not carried with a moved activation. Every activation of a helper that has a row reads it from the wait
-index and asks each run once, which covers a restart, a move, a crash and a change whose delivery was lost. It needs a
-caller: a change that a dead replica stored but did not deliver is seen when something next activates the helper's
-grain, and a run that nothing else wakes ends at its timeout. The run detaches as it does from a device ([waiting
-runs](#waiting-runs)). An entry left by a run that ended while its grain was not active is removed after the next check,
-which the run grain answers with a detach, or with the end of the helper's activation.
+index and asks each run once, which covers a move. The [clock grain](#the-automation-clock-is-one-grain) covers a change
+that was stored but not delivered: once its replica has started, and again whenever the set of replicas changes, it
+reads in one query which runs wait on any helper and asks each of them to check, after it has asked for the evaluations
+of the helpers that depend on something; while one of those requests is not taken, it repeats the step and has not asked
+the runs yet. So a value that a stopping replica stored and nothing delivered, and a delivery that was lost with a
+replica that died, are checked after that replica has left, also when it was the only one and stopped in order: the next
+start asks. The step writes nothing.
+
+The run detaches as it does from a device ([waiting runs](#waiting-runs)). A run that was opened again by the ask of one
+helper knows only that entry, so when it leaves the wait its entries at the other helpers stay. Such an entry, like one
+of a run that ended while its grain was not active, is removed after the next check of that helper, which the run grain
+answers with a detach, or with the end of the helper's activation.
 
 **Who asks it.** The run grains of the runs that wait on it, the value and increment calls of the API, the blocks and
 scripts that write a helper, state conditions of triggers, helper expressions and the reads of a helper. A list asks the

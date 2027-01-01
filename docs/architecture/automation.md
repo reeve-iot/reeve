@@ -492,7 +492,8 @@ Expressions are parsed and size-checked at write time.
 - Helpers that read the clock are requested by the [clock grain](#one-clock-grain-serves-every-schedule) every
   `Helpers:TimeTickIntervalSeconds`. Once the clock's replica has started, and when the set of replicas changes, the
   clock requests every helper with a dependency, again until each was reached, so a change that a dead replica had not
-  evaluated is caught up.
+  evaluated is caught up. The same step then asks the [runs waiting on a helper](cluster.md#runs-waiting-on-a-helper) to
+  check.
 - A pass takes its definition from [its grain](cluster.md#the-helper-grain), the helpers it reads from their grains and
   the values of devices from [the device grain](cluster.md#the-device-grain). The change is announced when the grain
   takes the value, which is stored later, and only a value or status that changed is stored. A replica that has reloaded
