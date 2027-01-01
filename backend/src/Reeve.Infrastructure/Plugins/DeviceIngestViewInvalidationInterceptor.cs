@@ -91,6 +91,9 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommi
             case DeviceChannelLabel label:
                 pending.Add(db, label.LogicalDeviceId);
                 break;
+            case DeviceCapability capability:
+                pending.Add(db, capability.LogicalDeviceId);
+                break;
             case DeviceModelFinding { ClearedAtUtc: null } finding:
                 pending.Add(db, finding.DeviceId);
                 break;
@@ -147,7 +150,7 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommi
         {
             foreach (var entry in tracker.Entries())
             {
-                if (entry.Entity is LogicalDevice or DeviceSource or DeviceChannelLabel or DeviceCurrentState or DeviceModelFinding)
+                if (entry.Entity is LogicalDevice or DeviceSource or DeviceChannelLabel or DeviceCurrentState or DeviceModelFinding or DeviceCapability)
                 {
                     return true;
                 }

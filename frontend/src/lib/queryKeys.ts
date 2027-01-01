@@ -151,10 +151,9 @@ export const queryKeys = {
   scene: (id: string) => ['scenes', id] as const,
   weather: (lat: number, lng: number) => ['weather', lat, lng] as const,
   analyticsProperties: ['analytics', 'properties'] as const,
-  analyticsChart: (widgetId: string, timeRangeHours: number, seriesFingerprint: string) =>
-    ['analytics', 'chart', widgetId, timeRangeHours, seriesFingerprint] as const,
-  analyticsStatistics: (widgetId: string, timeRangeHours: number, seriesFingerprint: string, metricsFingerprint: string) =>
-    ['analytics', 'statistics', widgetId, timeRangeHours, seriesFingerprint, metricsFingerprint] as const,
+  analyticsChart: (lastHours: number, series: readonly object[]) => ['analytics', 'chart', lastHours, series] as const,
+  analyticsStatistics: (lastHours: number, series: readonly object[], metrics: readonly string[]) =>
+    ['analytics', 'statistics', lastHours, series, metrics] as const,
   logicalDevices: {
     list: (filter: { roomId?: string | null; deviceType?: string | null; searchTerm?: string | null; pageIndex?: number; pageSize?: number }) =>
       ['logical-devices', filter] as const,

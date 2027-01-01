@@ -71,18 +71,14 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
 
     private DeviceService CreateService()
     {
-        var authorizationService = new AuthorizationService(_db, AccessViews.Over(_db), HomeConfigs.Over(_db), new FixedClock(Now));
-        var accessor = Substitute.For<ICurrentUserAccessor>();
-        return new(_db, new FixedClock(Now), _pluginManager, _notifier,
-            new DomainMetrics(new NoOpMeterFactory()), _commandLog,
-            authorizationService: authorizationService,
-            currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(_db, authorizationService, accessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
+        return TestDeviceServices.Create(
+            _db,
+            new FixedClock(Now),
+            plugins: _pluginManager,
+            notifier: _notifier,
+            commandLog: _commandLog,
             logger: _logger,
-            sessionLoss: TestSessionLoss.None(),
-            liveStates: _liveStates,
-            pluginConfig: PluginViews.Over(_db));
+            liveStates: _liveStates);
     }
 
     private async Task SeedControllableDeviceAsync()

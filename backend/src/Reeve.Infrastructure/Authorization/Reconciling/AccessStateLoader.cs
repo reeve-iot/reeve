@@ -31,7 +31,7 @@ internal static class AccessStateLoader
             .Select(row => new { row.UserId, row.SceneId, row.DayOfWeek, row.StartTime, row.EndTime })
             .ToListAsync(cancellationToken);
         var presenceDevices = await db.UserPresenceDevices.AsNoTracking().OrderBy(row => row.LogicalDeviceId)
-            .Select(row => new { row.LogicalDeviceId, row.UserId })
+            .Select(row => new { row.LogicalDeviceId, row.UserId, row.DeviceKind, row.ReporterLabel })
             .ToListAsync(cancellationToken);
 
         return new AccessRows(
@@ -39,7 +39,7 @@ internal static class AccessStateLoader
             [.. codes.Select(row => (row.UserId, row.Code))],
             [.. overrides.Select(row => (row.UserId, row.LogicalDeviceId, row.Mode))],
             [.. windows.Select(row => (row.UserId, row.LogicalDeviceId, row.DayOfWeek, row.StartTime, row.EndTime))],
-            [.. presenceDevices.Select(row => (row.LogicalDeviceId, row.UserId))])
+            [.. presenceDevices.Select(row => (row.LogicalDeviceId, row.UserId, row.DeviceKind, row.ReporterLabel))])
         {
             Names = [.. users.Select(row => (row.Id, string.IsNullOrWhiteSpace(row.DisplayName) ? row.UserName : row.DisplayName))],
             SceneOverrides = [.. sceneOverrides.Select(row => (row.UserId, row.SceneId, row.Mode))],

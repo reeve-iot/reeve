@@ -190,6 +190,26 @@ describe('DeviceControlPanel provides the layer', () => {
   })
 })
 
+describe('DeviceControlPanel given a command target', () => {
+  it('commands through it and asks nothing itself, whatever is critical', async () => {
+    const user = setupUser()
+    const sendCanonicalCommand = vi.fn().mockResolvedValue(undefined)
+    render(
+      <DeviceControlPanel
+        device={switchDevice('logical-device-1') as TypedSwitchDevice}
+        criticalCapabilities="unknown"
+        commandTarget={{ ...resolveDeviceCommandTarget('logical', null), sendCanonicalCommand }}
+      />,
+    )
+
+    await user.click(screen.getByTestId('device-toggle-input'))
+
+    await waitFor(() => expect(sendCanonicalCommand).toHaveBeenCalledWith('logical-device-1', expectedPayload))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(vi.mocked(apiClient.devices.sendCanonicalCommand)).not.toHaveBeenCalled()
+  })
+})
+
 describe('a failed command through either layer', () => {
   it.each(['logical', 'physical'] as const)('the %s layer counts the failure and still rejects with it', async (layer) => {
     const notDelivered = new Error('not delivered (outcome=NoSession)')

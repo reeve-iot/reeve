@@ -1,8 +1,9 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server } from '../../../test/server'
 import { render } from '../../../test/render'
+import { apiClient } from '../../../lib/api'
 import { StatisticsTableWidget } from './StatisticsTableWidget'
 import type { StatisticsTableWidget as StatisticsTableWidgetType } from '../types'
 
@@ -155,5 +156,42 @@ describe('StatisticsTableWidget', () => {
     await waitFor(() => {
       expect(screen.getByText('—')).toBeInTheDocument()
     })
+  })
+})
+
+const passTime = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+const answered = () => passTime(10)
+
+describe('StatisticsTableWidget refresh', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-04-23T00:00:00Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('asks for the hours before each request, every two minutes, and drops the table when one fails', async () => {
+    const get = vi.spyOn(apiClient.analytics, 'getStatistics').mockResolvedValue(mockStatisticsResponse)
+    render(<StatisticsTableWidget widget={buildWidget()} />)
+    await passTime(0)
+    expect(get.mock.calls[0][0]).toEqual({
+      fromUtc: '2026-04-22T00:00:00.000Z',
+      toUtc: '2026-04-23T00:00:00.000Z',
+      series: [{ deviceId, metricName: 'temperature' }],
+      metrics: ['min', 'max', 'avg'],
+    })
+    await passTime(119_000)
+    expect(get).toHaveBeenCalledTimes(1)
+
+    get.mockRejectedValue(new Error('down'))
+    await passTime(1_000)
+    await answered()
+
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Failed to load statistics.')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 })

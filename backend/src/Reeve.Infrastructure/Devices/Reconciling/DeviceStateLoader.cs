@@ -20,6 +20,10 @@ internal static class DeviceStateLoader
                 device.FailoverPolicy,
                 device.CriticalCapabilityKeysJson,
                 device.FreshnessTtlSecondsOverride,
-                device.Room == null ? null : device.Room.Name))
+                device.Room == null ? null : device.Room.Name,
+                device.RoomId,
+                device.ExcludeFromAverageTemperature,
+                device.BasicTilePreferences,
+                device.ReplacedByDeviceId))
             .ToListAsync(cancellationToken);
 }

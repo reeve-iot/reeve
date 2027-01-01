@@ -213,21 +213,13 @@ public sealed class DeviceServiceCameraPtzSignalTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
 
-        var deviceAuthz = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
-        var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
         var logger = new CountingLogger();
-        var service = new DeviceService(
+        var service = TestDeviceServices.Create(
             db,
             clock,
-            manager,
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            new DomainMetrics(new NoOpMeterFactory()),
-            RecordingCommandLogStore.Discarding(),
-            authorizationService: deviceAuthz,
-            currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
+            plugins: manager,
             ptzQuietWindow: new RecordingWindow(journal, windowFails),
-            logger: logger, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
+            logger: logger);
 
         return new World(service, deviceId, journal, logger);
     }

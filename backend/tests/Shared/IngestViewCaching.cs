@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -54,7 +55,13 @@ internal static partial class IngestViewCaching
                 sp.GetRequiredService<ISystemClock>(),
                 sp.GetRequiredService<IClusterBus>(),
                 sp.GetRequiredService<DeviceIngestViewPending>(),
-                sp.GetRequiredService<IConfigView<DeviceState>>());
+                sp.GetRequiredService<IConfigView<DeviceState>>(),
+                async (ids, ct) =>
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    return await DeviceCapabilityRows.ReadAsync(
+                        scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), ids, ct);
+                });
         });
         services.AddHeldHistory();
         AddLiveDeviceStates(services);

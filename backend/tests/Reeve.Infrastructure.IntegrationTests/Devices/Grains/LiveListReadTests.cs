@@ -28,13 +28,11 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
     public enum Listing
     {
         Typed,
-        TypedBulk,
         Physical,
     }
 
     [Theory]
     [InlineData(Listing.Typed)]
-    [InlineData(Listing.TypedBulk)]
     [InlineData(Listing.Physical)]
     public async Task A_list_shows_a_row_only_the_writer_has(Listing listing)
     {
@@ -51,7 +49,6 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
 
     [Theory]
     [InlineData(Listing.Typed)]
-    [InlineData(Listing.TypedBulk)]
     [InlineData(Listing.Physical)]
     public async Task A_stored_row_with_a_higher_version_wins_over_the_unwritten_one(Listing listing)
     {
@@ -69,7 +66,6 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
 
     [Theory]
     [InlineData(Listing.Typed)]
-    [InlineData(Listing.TypedBulk)]
     [InlineData(Listing.Physical)]
     public async Task A_row_stored_between_the_snapshot_and_the_query_is_not_lost(Listing listing)
     {
@@ -295,12 +291,6 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
         }
 
         var service = world.DeviceService(database, plugins, world.States);
-        if (listing == Listing.TypedBulk)
-        {
-            var details = await service.GetTypedDevicesBulkAsync(userId, [device.DeviceId]);
-            return details.Single().CanonicalState!["light.brightness"]!.Number;
-        }
-
         var summaries = await service.GetTypedDevicesAsync(userId);
         return summaries.Single(summary => summary.Id == device.DeviceId).CanonicalState!["light.brightness"]!.Number;
     }

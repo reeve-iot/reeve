@@ -3,6 +3,7 @@ import { CapabilityKind } from '../../../../contracts/capabilityAvailability'
 import { countsTowardsAverageTemperature, temperatureReadings } from '../../../devices/averageTemperature'
 import { isDeviceUnavailable } from '../../../devices/basic/basicAvailability'
 import { buildCapabilityModel, toggleValue, type CapabilityModelEntry } from '../../../devices/controls/capabilityRendering'
+import { isUndescribedSensor } from '../../../devices/undescribedSensor'
 import { detectionOf, isAlarmStateKey, isCriticalAlarmState } from '../../../devices/detection'
 import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { isLightOn } from '../../../home/homeSummary'
@@ -28,10 +29,6 @@ const round1 = (n: number) => Math.round(n * 10) / 10
 export type DeclaredCapabilityKeys = ReadonlyMap<string, readonly string[]>
 
 const NONE_DECLARED: DeclaredCapabilityKeys = new Map()
-
-export function isUndescribedSensor(device: TypedDeviceSummary): boolean {
-  return device.availabilityDescriptor == null && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Sensor
-}
 
 function isUndescribedDetector(device: TypedDeviceSummary): boolean {
   if (device.retiredAtUtc != null) return false

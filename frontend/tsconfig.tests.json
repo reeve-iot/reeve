@@ -6,6 +6,7 @@
   "exclude": [],
   "include": [
     "src/test/setup.ts",
+    "src/features/widget-sdk/**/*.test.tsx",
     "src/features/devices/logical/*.test.ts",
     "src/features/devices/logical/*.test.tsx",
     "src/contracts/logicalDevices.test.ts",

@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -10,8 +9,7 @@ import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import type { StatisticsTableWidget as StatisticsTableWidgetType, StatMetric } from '../types'
 import { STAT_METRIC_LABELS } from '../types'
-import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
+import { useQuestion } from '../../widget-sdk/react/useQuestion'
 import type { StatisticsRowResult } from '../../../contracts/generated/dashboards'
 import { formatNumberValue } from '../../../lib/formatNumber'
 
@@ -49,28 +47,12 @@ function buildRowLabel(row: StatisticsRowResult): string {
 
 export function StatisticsTableWidget({ widget }: Props) {
   const enabled = widget.series.length > 0 && widget.metrics.length > 0
-  const seriesFingerprint = widget.series
-    .map((s) => `${s.id}:${s.deviceId}:${s.metricName}`)
-    .join('|')
-  const metricsFingerprint = widget.metrics.join('|')
-
-  const { data, isLoading, isError } = useQuery({
-    queryKey: queryKeys.analyticsStatistics(widget.id, widget.timeRangeHours, seriesFingerprint, metricsFingerprint),
-    queryFn: () => {
-      const now = new Date()
-      const fromUtc = new Date(now.getTime() - widget.timeRangeHours * 3600 * 1000).toISOString()
-      const toUtc = now.toISOString()
-      return apiClient.analytics.getStatistics({
-        fromUtc,
-        toUtc,
-        series: widget.series.map((s) => ({ deviceId: s.deviceId, metricName: s.metricName })),
-        metrics: widget.metrics,
-      })
-    },
-    enabled,
-    staleTime: 60_000,
-    refetchInterval: 120_000,
-  })
+  const { data, isLoading, failed } = useQuestion(
+    enabled
+      ? { kind: 'statistics', lastHours: widget.timeRangeHours, series: widget.series, metrics: widget.metrics }
+      : null,
+    { refreshMs: 120_000 },
+  )
 
   if (!enabled) {
     return (
@@ -90,7 +72,7 @@ export function StatisticsTableWidget({ widget }: Props) {
     )
   }
 
-  if (isError || !data) {
+  if (failed || !data) {
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', p: 2 }}>
         <Typography variant="body2" color="errorText">

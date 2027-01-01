@@ -84,24 +84,9 @@ public sealed class DeviceServiceRawUnmappedPropertyTests : IDisposable
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
-        var authorization = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns((ClaimsPrincipal?)null);
-        return new DeviceService(
-            db,
-            clock,
-            manager,
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            new DomainMetrics(new NoOpMeterFactory()),
-            RecordingCommandLogStore.Discarding(),
-            authorizationService: authorization,
-            currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(db, authorization, accessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None(),
-            liveStates: new FakeLiveDeviceStates(),
-            pluginConfig: PluginViews.Over(db));
+        return TestDeviceServices.Create(db, clock, plugins: manager, accessor: accessor);
     }
 
     private async Task SeedControllerAsync()

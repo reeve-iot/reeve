@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authorization.Reconciling;
@@ -20,7 +21,8 @@ public sealed class AccessStateTests
         (Guid UserId, Guid DeviceId, DeviceAccessOverrideMode Mode)[]? overrides = null,
         (Guid UserId, Guid DeviceId, DayOfWeek Day, TimeOnly Start, TimeOnly End)[]? windows = null,
         (Guid DeviceId, Guid OwnerUserId)[]? presenceDevices = null) =>
-        new(users ?? [], codes ?? [], overrides ?? [], windows ?? [], presenceDevices ?? []);
+        new(users ?? [], codes ?? [], overrides ?? [], windows ?? [],
+            [.. (presenceDevices ?? []).Select(row => (row.DeviceId, row.OwnerUserId, DeviceKind.Phone, (string?)null))]);
 
     [Theory]
     [InlineData("devices.view")]
@@ -48,6 +50,15 @@ public sealed class AccessStateTests
         var state = AccessState.Build(Rows([(Active, status)], [(Active, "devices.view")]));
 
         state.ViewersOf(Device).UserIds.Should().NotContain(Active);
+    }
+
+    [Fact]
+    public void A_presence_device_names_its_owner_kind_and_label()
+    {
+        var state = AccessState.Build(new AccessRows([], [], [], [], [(Device, Active, DeviceKind.Car, "Family car")]));
+
+        state.LocationSubjectOf(Device).Should().Be(new DeviceLocationSubject(Active, DeviceKind.Car, "Family car"));
+        state.LocationSubjectOf(OtherDevice).Should().BeNull();
     }
 
     private static readonly Guid OthersPresence = Guid.NewGuid();

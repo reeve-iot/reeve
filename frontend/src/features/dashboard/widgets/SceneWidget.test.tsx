@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { render } from '../../../test/render'
@@ -50,6 +50,43 @@ describe('SceneWidget', () => {
     render(<SceneWidget widget={invalidWidget} />)
 
     expect(await screen.findByText(/Scene not found/i)).toBeInTheDocument()
+    expect(screen.getByText('ID: nonexistent-scene-id')).toBeInTheDocument()
+  })
+
+  it('says the scene was not found when the scenes cannot be read', async () => {
+    vi.spyOn(apiClient.scenes, 'list').mockRejectedValue(new Error('unreachable'))
+
+    render(<SceneWidget widget={widget} />)
+
+    expect(await screen.findByText(/Scene not found/i)).toBeInTheDocument()
+  })
+
+  it('spins in a locked button while the scene is activated', async () => {
+    vi.spyOn(apiClient.scenes, 'activate').mockReturnValue(new Promise(() => {}))
+    render(<SceneWidget widget={widget} />)
+    const button = await screen.findByRole('button', { name: /Relax/i })
+
+    await setupUser().click(button)
+
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(within(button).getByRole('progressbar')).toBeInTheDocument()
+    expect(button).not.toHaveTextContent('Relax')
+  })
+
+  it('reports a second failure after the first was dismissed', async () => {
+    vi.spyOn(apiClient.scenes, 'activate')
+      .mockRejectedValueOnce(new Error('first'))
+      .mockRejectedValueOnce(new Error('second'))
+    const user = setupUser()
+    render(<SceneWidget widget={widget} />)
+    const button = await screen.findByRole('button', { name: /Relax/i })
+
+    await user.click(button)
+    expect(await screen.findByText('Failed to activate scene: first')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /close/i }))
+    await user.click(button)
+
+    expect(await screen.findByText('Failed to activate scene: second')).toBeInTheDocument()
   })
 
   it('calls activate when button clicked', async () => {

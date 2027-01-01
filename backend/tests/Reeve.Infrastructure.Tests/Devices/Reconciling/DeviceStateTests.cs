@@ -78,6 +78,55 @@ public sealed class DeviceStateTests
         after.Devices[DeviceB].Should().NotBeSameAs(before.Devices[DeviceB]);
     }
 
+    private static BasicTilePreferences Preferences(
+        string quickAction = "auto", string[]? stateLine = null, BasicTileVisibility visibility = BasicTileVisibility.Shown,
+        BasicTilePresentation presentsAs = BasicTilePresentation.Auto) =>
+        new(quickAction, stateLine, visibility, presentsAs);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_reload_of_unchanged_tile_preferences_keeps_the_record_object(bool hasStateLine)
+    {
+        DeviceRow Read() => Row(DeviceA, "Door") with
+        {
+            RoomId = DeviceC,
+            ExcludeFromAverageTemperature = true,
+            BasicTilePreferences = Preferences(stateLine: hasStateLine ? ["lock.state", "battery.level"] : null),
+            ReplacedByDeviceId = DeviceB,
+        };
+        var before = DeviceState.Load([Read()]);
+
+        var after = DeviceState.Load([Read()], before);
+
+        after.Devices[DeviceA].Should().BeSameAs(before.Devices[DeviceA]);
+    }
+
+    [Fact]
+    public void Everything_a_device_detail_shows_of_the_device_gives_it_a_new_record_object()
+    {
+        var row = Row(DeviceA, "Door") with { BasicTilePreferences = Preferences(stateLine: ["lock.state"]) };
+        DeviceRow[] changed =
+        [
+            row with { RoomId = DeviceC },
+            row with { ExcludeFromAverageTemperature = true },
+            row with { ReplacedByDeviceId = DeviceB },
+            row with { BasicTilePreferences = null },
+            row with { BasicTilePreferences = Preferences(stateLine: ["battery.level"]) },
+            row with { BasicTilePreferences = Preferences(stateLine: ["lock.state", "battery.level"]) },
+            row with { BasicTilePreferences = Preferences() },
+            row with { BasicTilePreferences = Preferences("none", ["lock.state"]) },
+            row with { BasicTilePreferences = Preferences(stateLine: ["lock.state"], visibility: BasicTileVisibility.Hidden) },
+            row with { BasicTilePreferences = Preferences(stateLine: ["lock.state"], presentsAs: BasicTilePresentation.Light) },
+        ];
+        var before = DeviceState.Load([row]);
+
+        foreach (var next in changed)
+        {
+            DeviceState.Load([next], before).Devices[DeviceA].Should().NotBeSameAs(before.Devices[DeviceA], "{0} differs", next);
+        }
+    }
+
     [Fact]
     public void Everything_an_ingest_view_is_built_from_gives_the_device_a_new_record_object()
     {

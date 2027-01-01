@@ -1,15 +1,13 @@
 import { useEffect, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { MapContainer, TileLayer, Marker, Popup, useMap, Circle, Polyline } from '../../../lib/map'
 import 'leaflet/dist/leaflet.css'
 import '../../../styles/leaflet-theme.css'
 import L from 'leaflet'
 import Box from '@mui/material/Box'
 import type { MapWidget as MapWidgetType } from '../types'
-import type { UserLocationResponse } from '../../../contracts/generated/home'
-import { apiClient } from '../../../lib/api'
-import { useAuthStore, useCanSeeHouseholdLocations } from '../../auth/authStore'
-import { queryKeys } from '../../../lib/queryKeys'
+import type { LocationFix } from '../../widget-sdk/contract/questions'
+import { useQuestion } from '../../widget-sdk/react/useQuestion'
+import { useAuthStore } from '../../auth/authStore'
 import { escapeAttribution } from './escapeAttribution'
 import { useHiddenPresenceDevices } from '../../geofences/useHiddenPresenceDevices'
 
@@ -40,7 +38,7 @@ const HISTORY_POLYLINE_COLOR = '#1B4332'
 const GEOFENCE_PATH_CLASS = 'map-widget-geofence'
 const HISTORY_PATH_CLASS = 'map-widget-history'
 
-function presenceDeviceKey(fix: UserLocationResponse): string {
+function presenceDeviceKey(fix: LocationFix): string {
   return fix.logicalDeviceId ?? `${fix.userId}:${fix.deviceKind}:${fix.reporterLabel ?? ''}`
 }
 const DEFAULT_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
@@ -78,83 +76,26 @@ function MapAutoSizer() {
 }
 
 export function MapWidget({ widget }: MapWidgetProps) {
-  const currentUser = useAuthStore(state => state.user)
-  const hasHomeManagePermission = currentUser?.permissions.includes('home.manage') ?? false
-  const canSeeOthers = useCanSeeHouseholdLocations()
-  const { isVisible } = useHiddenPresenceDevices(currentUser?.id)
+  const userId = useAuthStore(state => state.user?.id)
+  const { isVisible } = useHiddenPresenceDevices(userId)
 
-  const { data: users } = useQuery({
-    queryKey: queryKeys.users,
-    queryFn: () => apiClient.admin.getUsers(),
-    enabled: hasHomeManagePermission && widget.showLocations
-  })
-
-  const { data: locations } = useQuery({
-    queryKey: ['locations', 'users', 'latest'],
-    queryFn: () => apiClient.locations.getUsersLatest(),
-    enabled: canSeeOthers && (widget.showLocations || widget.historyHours > 0),
-    refetchInterval: 30000,
-  })
-
-  const userIds = [...new Set(locations?.map(l => l.userId) ?? [])].sort()
-
-  const { data: myDeviceLocations } = useQuery({
-    queryKey: queryKeys.locations.myDevicesLatest,
-    queryFn: () => apiClient.locations.getMyDevicesLatest(),
-    enabled: !canSeeOthers && widget.showLocations,
-    refetchInterval: 30000,
-  })
-
-  const { data: geofences } = useQuery({
-    queryKey: queryKeys.geofences,
-    queryFn: () => apiClient.geofences.list(),
-    enabled: widget.showGeofences,
-  })
-
-  const { data: locationHistories } = useQuery({
-    queryKey: ['locations', 'history', userIds, widget.historyHours],
-    queryFn: async () => {
-      if (widget.historyHours === 0) return {}
-
-      if (!canSeeOthers) {
-        if (!currentUser?.id) return {}
-        try {
-          const history = await apiClient.locations.getMyHistory(widget.historyHours)
-          return { [currentUser.id]: history }
-        } catch {
-          return { [currentUser.id]: [] }
-        }
-      }
-
-      if (userIds.length === 0) return {}
-      const entries = await Promise.all(
-        userIds.map(async (userId) => {
-          try {
-            const history = await apiClient.locations.getUserHistory(userId, widget.historyHours)
-            return [userId, history] as const
-          } catch {
-            return [userId, []] as const
-          }
-        })
-      )
-      return Object.fromEntries(entries)
-    },
-    enabled: widget.historyHours > 0 && (canSeeOthers ? !!locations : !!currentUser),
-    refetchInterval: 60000,
-  })
+  const { data: locations } = useQuestion(widget.showLocations ? { kind: 'locations' } : null, { refreshMs: 30000 })
+  const { data: geofences } = useQuestion(widget.showGeofences ? { kind: 'geofences' } : null)
+  const { data: trail } = useQuestion(
+    widget.historyHours > 0 ? { kind: 'locationHistory', lastHours: widget.historyHours } : null,
+    { refreshMs: 60000 },
+  )
 
   const historyByDevice = useMemo(() => {
-    const grouped = new Map<string, UserLocationResponse[]>()
-    for (const fixes of Object.values(locationHistories ?? {})) {
-      for (const fix of fixes as UserLocationResponse[]) {
-        const key = presenceDeviceKey(fix)
-        const bucket = grouped.get(key)
-        if (bucket) bucket.push(fix)
-        else grouped.set(key, [fix])
-      }
+    const grouped = new Map<string, LocationFix[]>()
+    for (const fix of trail ?? []) {
+      const key = presenceDeviceKey(fix)
+      const bucket = grouped.get(key)
+      if (bucket) bucket.push(fix)
+      else grouped.set(key, [fix])
     }
     return grouped
-  }, [locationHistories])
+  }, [trail])
 
   const center: [number, number] = [widget.centerLat, widget.centerLng]
 
@@ -198,26 +139,14 @@ export function MapWidget({ widget }: MapWidgetProps) {
             />
           )
         })}
-        {widget.showLocations && canSeeOthers && locations?.filter((loc) => isVisible(presenceDeviceKey(loc))).map((loc) => {
-          const displayName = users?.find(u => u.id === loc.userId)?.displayName ?? loc.userId
-          return (
-            <Marker key={presenceDeviceKey(loc)} position={[loc.latitude, loc.longitude]} icon={DEFAULT_MARKER_ICON}>
-              <Popup>
-                <strong>{loc.deviceLabel ?? displayName}</strong><br />
-                Last seen: <Timestamp value={loc.recordedAtUtc} fallback="N/A" />
-              </Popup>
-            </Marker>
-          )
-        })}
-        {widget.showLocations && !canSeeOthers
-          && myDeviceLocations?.filter((loc) => isVisible(presenceDeviceKey(loc))).map((loc) => (
-            <Marker key={presenceDeviceKey(loc)} position={[loc.latitude, loc.longitude]} icon={DEFAULT_MARKER_ICON}>
-              <Popup>
-                <strong>{loc.deviceLabel ?? currentUser?.displayName ?? loc.userId}</strong><br />
-                Last seen: <Timestamp value={loc.recordedAtUtc} fallback="N/A" />
-              </Popup>
-            </Marker>
-          ))}
+        {widget.showLocations && locations?.fixes.filter((loc) => isVisible(presenceDeviceKey(loc))).map((loc) => (
+          <Marker key={presenceDeviceKey(loc)} position={[loc.latitude, loc.longitude]} icon={DEFAULT_MARKER_ICON}>
+            <Popup>
+              <strong>{loc.deviceLabel ?? loc.personName}</strong><br />
+              Last seen: <Timestamp value={loc.recordedAtUtc} fallback="N/A" />
+            </Popup>
+          </Marker>
+        ))}
       </MapContainer>
     </Box>
   )

@@ -7,7 +7,8 @@ internal sealed record DeviceGrainState(
     [property: Id(0)] CarriedSource[] Sources,
     [property: Id(1)] WaitingRun[] Waiting,
     [property: Id(2)] CarriedCommand[] Commands,
-    [property: Id(3)] CarriedFinishedCommand[] Finished);
+    [property: Id(3)] CarriedFinishedCommand[] Finished,
+    [property: Id(4)] bool HistoryLoaded = false);
 
 [GenerateSerializer, Immutable, Alias("reeve.device.CarriedSource")]
 internal sealed record CarriedSource(

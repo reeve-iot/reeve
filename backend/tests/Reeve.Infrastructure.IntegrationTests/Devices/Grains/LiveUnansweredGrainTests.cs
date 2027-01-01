@@ -76,12 +76,51 @@ public sealed class LiveUnansweredGrainTests(LiveDeviceWorld world) : IClassFixt
             .Status.Should().Be(CommandExecutionStatus.Accepted);
     }
 
+    [Fact]
+    public async Task The_joined_read_fails_like_the_single_read_while_one_grain_is_silent_and_answers_once_it_does()
+    {
+        var silentDevice = await SeedAsync();
+        var others = new[] { await SeedAsync(), await SeedAsync() };
+        await world.ReportAsync(silentDevice, TestLamps.Light(brightness: 70));
+        var userId = await world.SeedMemberAsync();
+        await using var database = world.Database();
+        var silent = true;
+        var service = world.DeviceService(
+            database, LiveDeviceWorld.Plugin(silentDevice).Manager, SilentFor(silentDevice.DeviceId, () => silent));
+        Guid[] asked = [others[0].DeviceId, silentDevice.DeviceId, others[1].DeviceId];
+
+        var single = () => service.GetTypedDeviceAsync(userId, silentDevice.DeviceId);
+        var joined = () => service.GetTypedDevicesBulkAsync(userId, asked);
+
+        var ofSingle = (await single.Should().ThrowExactlyAsync<TimeoutException>()).Which;
+        var ofJoined = (await joined.Should().ThrowExactlyAsync<TimeoutException>()).Which;
+        ofJoined.Message.Should().Be(ofSingle.Message);
+        silent = false;
+        var answered = await joined();
+        answered.Select(detail => detail.Id).Should().BeEquivalentTo(asked);
+        answered.Single(detail => detail.Id == silentDevice.DeviceId)
+            .CanonicalState!["light.brightness"]!.Number.Should().Be(70);
+    }
+
     private const string NoAnswer = "no grain answers";
 
     private GrainDeviceStates Unanswering()
     {
         var cluster = Substitute.For<IBackendCluster>();
         cluster.Grains.Returns(_ => throw new InvalidOperationException(NoAnswer));
+        return new GrainDeviceStates(cluster, world.Writer, world.Replicas, world.Lifetime);
+    }
+
+    private GrainDeviceStates SilentFor(Guid deviceId, Func<bool> silent)
+    {
+        var unanswered = Substitute.For<IDeviceGrain>();
+        unanswered.ReadAsync(Arg.Any<Guid[]>())
+            .Returns(_ => Task.FromException<DeviceReading>(new TimeoutException("the grain did not answer in time")));
+        var grains = Substitute.For<IGrainFactory>();
+        grains.GetGrain<IDeviceGrain>(Arg.Any<Guid>(), Arg.Any<string?>())
+            .Returns(call => silent() && call.Arg<Guid>() == deviceId ? unanswered : world.Grain(call.Arg<Guid>()));
+        var cluster = Substitute.For<IBackendCluster>();
+        cluster.Grains.Returns(grains);
         return new GrainDeviceStates(cluster, world.Writer, world.Replicas, world.Lifetime);
     }
 

@@ -1,6 +1,10 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { DeviceWidget } from './DeviceWidget'
 import { testIds } from '../../../test/fixtures'
+import { setupUser } from '../../../test/userEvent'
+import { render } from '../../../test/render'
+import { queryClient } from '../../../lib/queryClient'
+import { queryKeys } from '../../../lib/queryKeys'
 import type { DeviceWidget as DeviceWidgetType } from '../types'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
@@ -53,10 +57,46 @@ describe('DeviceWidget', () => {
     expect(screen.getAllByText(/221 %/).length).toBeGreaterThan(0)
   })
 
+  it('sends two commands in a row without a push and waits for no read between them', async () => {
+    const detail = {
+      id: testIds.kitchenLight,
+      deviceType: 'Light',
+      friendlyName: 'Kitchen Light',
+      availability: 'Online',
+      freshness: 'fresh',
+      effectiveAccess: { deviceId: testIds.kitchenLight, canView: true, canControl: true, resolutionSource: 'RolePermissions', overrideMode: null },
+      availabilityDescriptor: {
+        deviceType: 'Light',
+        capabilities: [{ key: 'light.isOn', kind: CapabilityKind.Toggle, controllable: true, label: 'Power' }],
+      },
+      canonicalState: { 'light.isOn': { kind: CapabilityKind.Toggle, toggle: false } },
+      capabilities: [],
+      unmappedProperties: [],
+    } as unknown as TypedDeviceDetail
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk')
+      .mockResolvedValueOnce([detail])
+      .mockReturnValue(new Promise(() => {}))
+    const send = vi.spyOn(apiClient.devices, 'sendCanonicalCommand').mockResolvedValue({} as never)
+    const user = setupUser()
+    queryClient.clear()
+    render(<DeviceWidget widget={mockWidget} />)
+    const toggle = await screen.findByTestId('device-toggle-input')
+    const invalidated = () => queryClient.getQueryState(queryKeys.typedDevice(testIds.kitchenLight))?.isInvalidated
+
+    await user.click(toggle)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(invalidated()).toBe(true))
+    await waitFor(() => expect(toggle).toBeEnabled())
+    await user.click(toggle)
+
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    vi.restoreAllMocks()
+  })
+
   it('holds a camera back until Show live, whatever the view mode', async () => {
     const cameraId = '9c1f0a52-3b7d-4a1e-8d63-4e5f6a7b8c90'
     const spy = vi.spyOn(media, 'useCameraMedia')
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([{
       id: cameraId,
       deviceType: 'Camera',
       friendlyName: 'Porch Camera',
@@ -66,7 +106,7 @@ describe('DeviceWidget', () => {
       canonicalState: {},
       capabilities: [],
       unmappedProperties: [],
-    } as never)
+    }] as never)
 
     renderWithNoRetry(<DeviceWidget widget={{ ...mockWidget, deviceId: cameraId }} />)
 
@@ -77,7 +117,7 @@ describe('DeviceWidget', () => {
   })
 
   it('keeps a load failure apart from a removal', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockRejectedValue(new ApiError('Server error', 500))
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockRejectedValue(new ApiError('Server error', 500))
 
     renderWithNoRetry(<DeviceWidget widget={mockWidget} />)
 
@@ -114,7 +154,7 @@ describe('DeviceWidget of a leak sensor', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('says Dry while the device list knows the sensor still reports', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(detail(false))
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(false)])
     vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([listed()])
     renderWithNoRetry(<DeviceWidget widget={widget} />)
 
@@ -126,7 +166,7 @@ describe('DeviceWidget of a leak sensor', () => {
     { name: 'does not hold the sensor', list: () => Promise.resolve([]) },
     { name: 'cannot be read', list: () => Promise.reject(new ApiError('Server error', 500)) },
   ])('never says Dry when the device list $name', async ({ list }) => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(detail(false))
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(false)])
     const listRead = vi.spyOn(apiClient.devices, 'getTypedDevices').mockImplementation(list)
     renderWithNoRetry(<DeviceWidget widget={widget} />)
 
@@ -137,7 +177,7 @@ describe('DeviceWidget of a leak sensor', () => {
   })
 
   it('keeps the leak a silent sensor reported last', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(detail(true))
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(true)])
     vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([listed({ silent: true })])
     renderWithNoRetry(<DeviceWidget widget={widget} />)
 
@@ -159,7 +199,7 @@ describe('DeviceWidget of a leak sensor', () => {
     afterEach(() => vi.useRealTimers())
 
     it('stops saying Dry once a periodic re-read of the list says the sensor went silent', async () => {
-      vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(detail(false))
+      vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(false)])
       vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValueOnce([listed()]).mockResolvedValue([listed({ silent: true })])
       renderWithNoRetry(<DeviceWidget widget={widget} />)
       expect(await screen.findByText('Dry')).toBeInTheDocument()

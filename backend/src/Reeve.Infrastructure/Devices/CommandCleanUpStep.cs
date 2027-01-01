@@ -11,7 +11,7 @@ public sealed partial class CommandCleanUpStep(
     TimeProvider time,
     ILogger<CommandCleanUpStep> logger) : IMaintenanceStep
 {
-    private static readonly TimeSpan Retention = TimeSpan.FromDays(90);
+    internal static readonly TimeSpan Retention = TimeSpan.FromDays(90);
 
     public async Task<StepOutcome> RunAsync(CancellationToken stop)
     {

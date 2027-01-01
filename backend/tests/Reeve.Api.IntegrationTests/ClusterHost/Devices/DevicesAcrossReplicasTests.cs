@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Reeve.Application.Generations;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Requests;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 
@@ -122,6 +125,55 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
             "the cached view carried the detached source until the replica had the new state of the device");
 
         int SourcesOf(Guid id) => devices.TryGet() is { } state && state.TryGetRecord(id, out var record) ? record.Sources.Length : 0;
+    }
+
+    [Fact]
+    public async Task A_report_taken_on_the_host_is_in_the_bulk_read_of_the_replica_before_it_is_stored()
+    {
+        await PrepareAsync();
+        var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
+        var device = await factory.CreateLogicalDeviceAsync("Light", "Lamp", null, plugin, "ext-1");
+        var sourceId = (await client.GetFromJsonAsync<LogicalDeviceDto>($"api/logical-devices/{device}"))!.Sources.Single().Id;
+        var reportedAt = DateTimeOffset.UtcNow;
+        await using var connection = new NpgsqlConnection(factory.PostgresConnectionString);
+        await connection.OpenAsync();
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO core.device_current_states (device_source_id, raw_payload_json) VALUES (@source, '{"marker":1}');
+            INSERT INTO core.device_last_reports (device_source_id, captured_at_utc, last_seen_at_utc, state_version)
+            VALUES (@source, now() - interval '1 minute', now() - interval '1 minute', 1)
+            """,
+            sourceId);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
+        await factory.AwaitAppliedAsync(replica.Services);
+        await using var held = await connection.BeginTransactionAsync();
+        await ExecuteAsync(
+            connection,
+            """
+            SELECT 1 FROM core.device_current_states WHERE device_source_id = @source FOR UPDATE;
+            SELECT 1 FROM core.device_last_reports WHERE device_source_id = @source FOR UPDATE
+            """,
+            sourceId);
+
+        await factory.Services.GetRequiredService<ILiveDeviceStates>().ReportAsync(
+            device, [new DeviceReport(sourceId, """{"marker":2}""", null, reportedAt, null, [])], CancellationToken.None);
+        var bulk = await replica.Client.GetFromJsonAsync<JsonElement>($"api/devices/bulk?ids={device}");
+
+        bulk.EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("state").GetProperty("marker").GetInt32().Should().Be(2);
+        await using var stored = new NpgsqlCommand(
+            "SELECT raw_payload_json->>'marker' FROM core.device_current_states WHERE device_source_id = @source", connection);
+        stored.Parameters.AddWithValue("source", sourceId);
+        (await stored.ExecuteScalarAsync()).Should().Be("1");
+        await held.RollbackAsync();
+    }
+
+    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, Guid sourceId)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("source", sourceId);
+        await command.ExecuteNonQueryAsync();
     }
 
     private async Task PrepareAsync()

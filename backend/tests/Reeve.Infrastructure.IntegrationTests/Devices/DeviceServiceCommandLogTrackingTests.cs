@@ -153,11 +153,7 @@ public sealed class DeviceServiceCommandLogTrackingTests
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
 
-        var authorization = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
-        var accessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
-            TestCommandLogs.For(dbContext), authorization, accessor, TestAccessContexts.Create(dbContext, authorization, accessor),
-            Substitute.For<ICameraPtzQuietWindow>(), NullLogger<DeviceService>.Instance, TestSessionLoss.None(), new FakeLiveDeviceStates(), PluginViews.Over(dbContext));
+        var service = TestDeviceServices.Create(dbContext, clock, plugins: manager);
         return new Home(service, user.Id, deviceId);
     }
 

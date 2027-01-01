@@ -213,18 +213,7 @@ public sealed class MultiDeviceReadPatScopeTests
         LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, outOfScope, "0xOUTSCOPE1", "Bedroom Light", "Light", null, DeviceAvailability.Online, Now);
         dbContext.SaveChanges();
 
-        var service = new DeviceService(
-            dbContext,
-            clock,
-            Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            TestDomainMetrics.Create(),
-            TestCommandLogs.For(dbContext),
-            authorizationService: authz,
-            currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, authz, accessor),
-            ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
+        var service = TestDeviceServices.Create(dbContext, clock, authorization: authz, accessor: accessor);
 
         return (service, accessor, user, inScope, outOfScope);
     }

@@ -64,7 +64,7 @@ function listen(queryClient: QueryClient): () => void {
 type Shared = { readers: number; release: () => void }
 const sharedByClient = new WeakMap<QueryClient, Shared>()
 
-function subscribe(queryClient: QueryClient): () => void {
+export function subscribe(queryClient: QueryClient): () => void {
   const shared = sharedByClient.get(queryClient)
   const entry = shared ?? { readers: 0, release: listen(queryClient) }
   entry.readers += 1

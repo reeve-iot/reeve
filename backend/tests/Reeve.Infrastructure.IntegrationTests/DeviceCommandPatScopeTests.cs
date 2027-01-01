@@ -207,18 +207,13 @@ public sealed class DeviceCommandPatScopeTests
         var authorizationService = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor,
             patScopeFilter: new PatScopeFilter(dbContext, auditWriter));
 
-        var service = new DeviceService(
+        var service = TestDeviceServices.Create(
             dbContext,
             clock,
-            manager,
-            notifier,
-            TestDomainMetrics.Create(),
-            TestCommandLogs.For(dbContext),
-            authorizationService: authorizationService,
-            currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
-            ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
+            plugins: manager,
+            notifier: notifier,
+            authorization: authorizationService,
+            accessor: accessor);
 
         return (service, plugin, accessor, user, deviceId);
     }

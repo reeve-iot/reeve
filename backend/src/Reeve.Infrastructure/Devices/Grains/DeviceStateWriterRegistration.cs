@@ -10,6 +10,9 @@ internal static class DeviceStateWriterRegistration
         services.AddSingleton<DeviceStateWriter>();
         services.AddBackendSiloService<DeviceStateWriter>();
         services.AddSingleton<IAfterSiloStop>(provider => provider.GetRequiredService<DeviceStateWriter>());
+        services.AddSingleton<IDeviceWakeQuery, StoredDeviceWakes>();
+        services.AddSingleton<DeviceWakeLoader>();
+        services.AddBackendSiloService<DeviceWakeLoader>();
         return services;
     }
 }

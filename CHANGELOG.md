@@ -38,14 +38,12 @@ Added:
 
 Changed:
 
-- **Wait For Template reacts to a change instead of looking every few seconds.** A run waiting on helpers goes on when one
-  of them changes. One whose expression reads the time is still looked at every 5 seconds. Between the start and the end of
-  a wait the run writes nothing to the database ([wait blocks](docs/reference/automation-and-workflows.md#wait-blocks)).
-  The setting `Workflow:WaitPollIntervalSeconds` and the block field `PollIntervalSecondsOverride` are gone: remove the
-  setting; workflows, exports and blueprints that carry the field still load and run, and the value is ignored.
-  **Unfinished runs of workflows with this block end with `run_image_program_mismatch` at the upgrade**; start them again.
-  The upgrade has a database migration, for which every replica has to be stopped
-  ([upgrading](docs/operations/upgrading.md#wait-for-template-and-runs-without-a-place)).
+- **Dashboards cost the server less.** A dashboard reads its devices together instead of one by one, and the server
+  answers that, and the page of a device, from memory instead of the database.
+- **Custom widgets run on the same foundation as the built-in ones.** Installed widgets work as before. A browser tab
+  left open over the upgrade shows an empty custom widget until it is reloaded. The preview of a custom widget now
+  answers from made-up data and never controls a device ([custom widgets](docs/reference/custom-widgets.md)).
+- **Signing out cancels a command that waits for your confirmation.** Before, the question stayed on the sign-in page.
 - **Consumption is stored hour by hour.** Utility pages add up these amounts instead of working them out from telemetry
   each time, so a closed period keeps its total after its raw readings are deleted, unless the meter's device, property,
   unit or kind is changed. An hour closes ten minutes after it ends and does not change otherwise, and a silence of a
@@ -154,6 +152,14 @@ Changed:
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.
 - **Reeve SDK 1.19.0.** The host provides SDK 1.19.0, so a plugin whose manifest requires it installs.
+- **Wait For Template reacts to a change instead of looking every few seconds.** A run waiting on helpers goes on when one
+  of them changes. One whose expression reads the time is still looked at every 5 seconds. Between the start and the end of
+  a wait the run writes nothing to the database ([wait blocks](docs/reference/automation-and-workflows.md#wait-blocks)).
+  The setting `Workflow:WaitPollIntervalSeconds` and the block field `PollIntervalSecondsOverride` are gone: remove the
+  setting; workflows, exports and blueprints that carry the field still load and run, and the value is ignored.
+  **Unfinished runs of workflows with this block end with `run_image_program_mismatch` at the upgrade**; start them again.
+  The upgrade has a database migration, for which every replica has to be stopped
+  ([upgrading](docs/operations/upgrading.md#wait-for-template-and-runs-without-a-place)).
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.

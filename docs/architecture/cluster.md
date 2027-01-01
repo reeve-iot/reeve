@@ -553,7 +553,7 @@ ships a migration, an empty one if it needs no other.
 `DeviceGrain`, one per logical device, holds the device's current state in memory: for each source the raw payload, the
 typed state, the captured and the observed instant and the state version. It also holds the workflow runs that wait on a
 property of the device, the commands the device accepted in the last two seconds and the newest 20 commands that
-finished in the last ten seconds ([the command log](data.md#the-command-log)). It prefers the replica of its first
+finished, with no time limit ([the command log](data.md#the-command-log)). It prefers the replica of its first
 caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`), however seldom the device
 reports, until a reset, the stop of its replica or [a move to the replica that takes the reports of the active
 source](#the-grain-follows-the-active-source): an activation that reads the database raises the state version, and the
@@ -562,18 +562,18 @@ next reading of every series would then be stored although it repeats the last o
 A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
 source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
 
-- **Activation**, unless [the grain has moved here](#the-grain-follows-the-active-source), reads the sources of the
-  device and their stored state in one query. Then it rebuilds the waiting runs from the wait index of the run store: one
-  lookup by the device id and, only when a run waits on the device, one by the keys of the catalogue properties and of
-  the declared channel members, with the owners of the runs found. A run whose property is not declared any more is named
-  in a warning and ends at its timeout. The grain reads no commands back, so such an activation starts without them.
+- **Activation**, unless [the grain has moved here](#the-grain-follows-the-active-source), asks the replica's
+  `DeviceWakeLoader` for the sources of the device with their stored state, for its newest 20 logged commands and for
+  the waiting runs, which it rebuilds from the wait index of the run store. A run whose property is not declared any
+  more is named in a warning and ends at its timeout.
 - **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
   replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
   report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
-  grain reads the sources of the device once more.
+  grain asks the loader for the sources of the device once more.
 - **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands, the
-  waiting runs and the finished commands.
-  When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
+  waiting runs and the finished commands, without those older than the 90 days the command log is kept.
+  When one of the named sources is unknown to the grain, it asks for the sources of the device once more, as `Report`
+  does.
 - **The state version** goes up by one with each accepted report, and a move keeps it. An activation that reads the
   database, and a source learned later, continue at the stored version plus 2^20. A version therefore does not go back
   when a replica is lost with states it had not stored, which matters to the [plugin pools](plugins.md) and the Matter
@@ -582,12 +582,30 @@ source's lock for half a minute. A reset that takes longer still finishes on the
 - **`Attach` and `Detach`** name a run and its wait sequence. A later wait of the run replaces an earlier one, and a
   detach removes only the wait it names. `Attach` answers with the held state. [The run grain](#the-workflow-run-grain)
   calls both, described below.
-- **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
-- **The end of an activation**, by a reset, a move or the stop of its replica, waits until the writer has stored
-  everything it holds, so another replica reads the last state. A move waits at most one second, so that a database
+- **`Reset`** has the replica's writers store the states and the command log rows they hold and deactivates the grain,
+  also when a write fails.
+- **The end of an activation**, by a reset, a move or the stop of its replica, waits until both writers have stored
+  everything they hold, so the next activation reads the last state and the commands. A move waits at most one second, so that a database
   which does not answer keeps no grain from moving. When the states are not stored by the end, a warning names the
   device. An activation that reads the database then answers the stored state until the device reports again; a move
   takes the held state with it.
+
+#### Devices that wake together
+
+`DeviceWakeLoader`, one per replica, merges the database reads of the device grains that wake on it. One batch loads at
+a time, and everyone who asks meanwhile forms the next one. No timer or window delays a batch, and no result is kept
+after it is delivered.
+
+A batch reads the sources and stored states of its devices with one statement and the newest logged commands of the
+devices that need them with one statement, then looks up the wait index for the devices that are activating with one
+statement. When runs wait on some of them, it reads the declared channel members of
+those devices, looks the runs up by the keys of the catalogue properties and of the members, and reads the owners of the
+runs found in pages. The statements run one after another, off the grains' schedulers.
+
+A query starts only after each of its devices asked, so it sees everything the previous activation of that device
+stored. A grain whose device is already in the running batch therefore waits for the next one. A failed batch fails
+exactly the activations in it, and the next batch starts; the next call activates the grain again. An activation that is
+cancelled ends only its own wait.
 
 #### The grain follows the active source
 
@@ -596,9 +614,11 @@ accepts such a report on another replica, it answers it and then moves to that r
 another source, a refused report and a location report, which a phone may send to any replica, move nothing. When the
 named replica is not active in the backend cluster, the grain stays, and the next report tries again.
 
-The move takes the activation's memory with it: every source with its version and state, the waiting runs, and the
-accepted and finished commands with their age, so that none lives longer for the move. Reports that wait on the grain go
-with it. The grain reads neither the database nor the run store on the new replica. A source whose last state the old
+The move takes the activation's memory with it: every source with its version and state, the waiting runs, the
+accepted commands with their age, so that none lives longer for the move, and the finished commands. Reports that wait
+on the grain go with it. The grain reads neither the database nor the run store on the new replica. A grain that arrives
+from a build that keeps finished commands for ten seconds only does not carry the history, and the new replica reads
+the commands from the command log. A source whose last state the old
 replica has not stored is stored in full with its next report, also when that report repeats the value. The old
 replica's writer keeps that state and goes on trying; the database refuses it once a newer version is stored. When the move
 itself fails, the activation ends, and the next call activates the grain from the database, as after a lost replica.
@@ -627,9 +647,20 @@ replica has not yet heard that the device changed; then it misses the switch unt
 
 Code that decides something from the current state asks the grain, through `ILiveDeviceStates`: the property blocks, the
 state conditions of triggers, helper expressions, the Matter bridge, camera media access, the availability and
-descriptor handling of the plugin event sink, the motion repeater of a camera, the read of one device, raw property
-commands and a location report that leaves the presence as it is. A list of many devices reads PostgreSQL and lays over
-it the rows this replica's writer has not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
+descriptor handling of the plugin event sink, the motion repeater of a camera, the read of one device, the bulk read of
+devices, raw property commands and a location report that leaves the presence as it is. The lists of all devices read
+PostgreSQL and lay over it the rows this replica's writer has not stored yet; they ask no grain, so a change another
+replica holds appears in them once that replica has stored it.
+
+The read of one device and the bulk read compose the same answer from the replica's memory and the grain: the device's
+settings from the configuration state, access and presence from the access state, the descriptor, the capabilities and
+the stored report times from the ingest view, plugin names from the plugin configuration, and the values and finished
+commands from the grain alone. With the views held and the grains awake they run no SQL statement for a caller whose
+access is not limited by a token. A bulk read asks the grains of all its devices, and when one does not answer, the
+whole read fails with the same error as the read of that one device. A grain has two seconds to answer, and that
+includes loading its device when it was not awake: a server short of processor time can miss them on the first read
+after a start, and the next read finds the grains awake. On several replicas the read also fails for some seconds after
+a replica died without stopping.
 
 Camera media access loads no row of the device. It takes the device type, the active source and its descriptor from the
 replica's [ingest view](constraints.md#every-commit-that-changes-a-device-ingest-view-reaches-the-cache) and asks the
