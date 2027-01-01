@@ -11,6 +11,8 @@ import type { Widget } from '../types'
 
 const DEVICE = '3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f607'
 
+const lamp = { id: DEVICE, deviceType: 'Light', friendlyName: 'Lamp' }
+
 const text: Widget = { id: 'w', type: 'text', label: null, content: 'Hello', fontSize: 'medium', fontStyle: 'normal' }
 const device: Widget = { id: 'w', type: 'device', label: 'Lamp', deviceId: DEVICE, hiddenCapabilities: ['b'] }
 const clock: Widget = { id: 'w', type: 'clock', label: null, format: 'digital', timezone: null }
@@ -57,8 +59,9 @@ const installed = [
 beforeEach(() => {
   queryClient.clear()
   vi.restoreAllMocks()
-  vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([
-    { id: DEVICE, deviceType: 'Light', friendlyName: 'Lamp', capabilities: [{ capabilityKey: 'a', displayName: 'Power' }, { capabilityKey: 'b', displayName: 'Brightness' }] },
+  vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([lamp] as never)
+  vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([
+    { ...lamp, capabilities: [{ capabilityKey: 'a', displayName: 'Power' }, { capabilityKey: 'b', displayName: 'Brightness' }] },
   ] as never)
   vi.spyOn(apiClient.analytics, 'getNumericProperties').mockResolvedValue([])
   vi.spyOn(apiClient.scenes, 'list').mockResolvedValue([{ id: 'sc', name: 'Evening' }] as never)
@@ -156,9 +159,28 @@ describe('WidgetConfigDialog — the settings of each type', () => {
   })
 
   it('says a device without capabilities has none', async () => {
-    open({ ...device, deviceId: 'unknown' } as Widget)
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([{ ...lamp, capabilities: [] }] as never)
+    open(device)
 
     expect(await screen.findByText('No capabilities found for this device.')).toBeInTheDocument()
+  })
+
+  it('keeps the hidden capabilities while the device is still being read', async () => {
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockReturnValue(new Promise(() => {}))
+    const { save } = open(device)
+
+    expect(screen.getByRole('progressbar', { name: 'Loading capabilities' })).toBeInTheDocument()
+    expect(screen.queryByText('No capabilities found for this device.')).not.toBeInTheDocument()
+    expect(await save()).toBe(saved(device, {}))
+  })
+
+  it('says the capabilities are unavailable when the device cannot be read, and keeps the hidden ones', async () => {
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockRejectedValue(new ApiError('Server error', 500))
+    const { save } = open(device)
+
+    expect(await screen.findByText('Device capabilities unavailable.', {}, { timeout: 5_000 })).toBeInTheDocument()
+    expect(screen.queryByText('No capabilities found for this device.')).not.toBeInTheDocument()
+    expect(await save()).toBe(saved(device, {}))
   })
 
   it('edits a text widget', async () => {

@@ -267,16 +267,47 @@ describe('where the criticality of a device comes from', () => {
     expect(backend.commands).toEqual([])
   })
 
-  it('reads the device again when what is cached was invalidated', async () => {
-    queryClient.setQueryData(queryKeys.typedDevice(critical), cachedDetail(critical, false))
-    queryClient.setQueryData(queryKeys.typedDevices, [cachedDetail(critical, false)])
+  it.each([
+    ['detail', queryKeys.typedDevice(critical), cachedDetail(critical, true)],
+    ['list entry', queryKeys.typedDevices, [cachedDetail(critical, true)]],
+  ])('asks once from an invalidated cached %s and reads nothing', async (_name, queryKey, cached) => {
+    queryClient.setQueryData(queryKey, cached)
     await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, refetchType: 'none' })
+    backend.unreadable = true
+
+    const sent = host().act(typed(critical))
+    await answer('Send')
+    await sent
+
+    expect(dialogs).toBe(1)
+    expect(backend.reads).toEqual([])
+    expect(backend.commands).toHaveLength(1)
+  })
+
+  it('asks when no cached entry carries a descriptor and the device cannot be read', async () => {
+    const undescribed = { ...detail(plain), availabilityDescriptor: null }
+    queryClient.setQueryData(queryKeys.typedDevice(plain), undescribed)
+    queryClient.setQueryData(queryKeys.typedDevices, [undescribed])
+    await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, refetchType: 'none' })
+    backend.unreadable = true
+
+    const sent = outcome(host().act(typed(plain)))
+    await answer('Cancel')
+
+    expect((await sent).error).toBeInstanceOf(CriticalCommandDeclinedError)
+    expect(backend.commands).toEqual([])
+  })
+
+  it('uses the described list entry when the cached detail carries no descriptor', async () => {
+    queryClient.setQueryData(queryKeys.typedDevice(critical), { ...detail(critical), availabilityDescriptor: null })
+    queryClient.setQueryData(queryKeys.typedDevices, [detail(critical)])
 
     const sent = outcome(host().act(typed(critical)))
     await answer('Cancel')
     await sent
 
-    expect(backend.reads).toEqual([[critical]])
+    expect(dialogs).toBe(1)
+    expect(backend.reads).toEqual([])
     expect(backend.commands).toEqual([])
   })
 })

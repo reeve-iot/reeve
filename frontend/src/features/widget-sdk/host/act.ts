@@ -1,5 +1,4 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { apiClient } from '../../../lib/api'
 import { pluralize } from '../../../lib/plural'
 import { currentSessionGeneration, isSessionGenerationStale } from '../../../lib/queryClient'
@@ -15,20 +14,14 @@ import { writeHelper } from './helperWrites'
 
 type DeviceCommandAction = Extract<Action, { kind: 'deviceCommand' }>
 
-function currentData<T>(client: QueryClient, queryKey: readonly unknown[]): T | undefined {
-  const state = client.getQueryState<T>(queryKey)
-  return state && !state.isInvalidated ? state.data : undefined
-}
-
 async function criticalScope(client: QueryClient, deviceId: string): Promise<CriticalScope> {
   const detail = typedDeviceQueryOptions(deviceId)
   try {
-    const device =
-      currentData<TypedDeviceDetail>(client, detail.queryKey) ??
-      currentData<TypedDeviceSummary[]>(client, typedDevicesQueryOptions.queryKey)?.find(
-        (listed) => listed.id === deviceId && listed.availabilityDescriptor,
-      ) ??
-      (await client.query(detail))
+    const cached = [
+      client.getQueryData(detail.queryKey),
+      client.getQueryData(typedDevicesQueryOptions.queryKey)?.find((listed) => listed.id === deviceId),
+    ]
+    const device = cached.find((known) => known?.availabilityDescriptor) ?? (await client.query(detail))
     return { deviceName: device.friendlyName, capabilities: device.availabilityDescriptor?.capabilities ?? [] }
   } catch {
     return { deviceName: deviceId, capabilities: 'unknown' }

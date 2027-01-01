@@ -104,10 +104,7 @@ export function HelperNumberWidget({ widget }: Props) {
             max={config.max}
             onBlur={() => submit(draft)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                submit(draft)
-                ;(event.target as HTMLInputElement).blur()
-              }
+              if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
             }}
             disabled={isPending || !helper.canChange}
             data-testid={`helper-number-input-${helper.name}`}

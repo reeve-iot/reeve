@@ -241,6 +241,21 @@ describe('RoomSummaryWidget', () => {
       expect(off).toBeEnabled()
     })
 
+    it('runs an action twice without a push, with no read and no question in between', async () => {
+      serveRoom(false)
+      const user = setupUser()
+      render(<RoomSummaryWidget widget={widget} />)
+
+      await user.click(await lightsOff())
+      await waitFor(() => expect(requests.commands).toHaveLength(2))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'All lights off' })).toBeEnabled())
+      await user.click(await lightsOff())
+
+      await waitFor(() => expect(requests.commands).toHaveLength(4))
+      expect(requests.bulk).toBe(0)
+      expect(dialogs).toBe(0)
+    })
+
     it('asks nothing for devices that are not critical', async () => {
       serveRoom(false)
       render(<RoomSummaryWidget widget={widget} />)

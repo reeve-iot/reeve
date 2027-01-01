@@ -15,6 +15,7 @@ function removedTargets(ref: ServedRefs[ServedKind] | null, status: Snapshot<unk
 
 export function useWatch<K extends ServedKind>(
   ref: (ServedRefs[K] & { kind: K }) | null,
+  { reportRemoved = true }: { reportRemoved?: boolean } = {},
 ): Snapshot<HostViews[K]> {
   const host = useWidgetHost()
   const userId = useAuthStore((state) => state.user?.id)
@@ -26,6 +27,6 @@ export function useWatch<K extends ServedKind>(
     return host.watch<K>(watched, (snapshot) => setKept({ identity, snapshot }))
   }, [host, identity])
   const snapshot = kept?.identity === identity ? kept.snapshot : LOADING
-  useReportRemovedTargets(removedTargets(ref, snapshot.status))
+  useReportRemovedTargets(reportRemoved ? removedTargets(ref, snapshot.status) : [])
   return snapshot
 }

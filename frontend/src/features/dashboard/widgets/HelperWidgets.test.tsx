@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/apiErrors'
 import { queryClient } from '../../../lib/queryClient'
+import { settleQueries } from '../../../test/settle'
 import type { Helper } from '../../../contracts/helperContracts'
 import { render } from '../../../test/render'
 import { buildUser, testIds, typedDeviceDetailsFixture } from '../../../test/fixtures'
@@ -478,6 +479,36 @@ describe('helper widgets while a value is written', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 6 })).toHaveTextContent('21.5°C'))
     expect(input).toHaveValue('21.5')
     expect(notifications).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Enter', '25{Enter}'],
+    ['blur', '25{Tab}'],
+  ])('writes a typed number exactly once on %s', async (_name, keys) => {
+    serve(makeNumberHelper('21.5', '{}'))
+    const setValue = vi.spyOn(apiClient.helpers, 'setValue').mockResolvedValue(makeNumberHelper('25', '{}'))
+    render(<HelperNumberWidget widget={numberWidget} />)
+    const input = (await screen.findByTestId('helper-number-input-thermostat')).querySelector('input') as HTMLInputElement
+    const user = setupUser()
+
+    await user.clear(input)
+    await user.type(input, keys)
+    await settleQueries(queryClient)
+
+    expect(setValue).toHaveBeenCalledTimes(1)
+    expect(setValue).toHaveBeenCalledWith(HELPER_ID, { valueJson: '25' })
+  })
+
+  it('writes nothing on Enter when the number was not changed', async () => {
+    serve(makeNumberHelper('21.5', '{}'))
+    const setValue = vi.spyOn(apiClient.helpers, 'setValue')
+    render(<HelperNumberWidget widget={numberWidget} />)
+    const input = (await screen.findByTestId('helper-number-input-thermostat')).querySelector('input') as HTMLInputElement
+
+    await setupUser().type(input, '{Enter}')
+    await settleQueries(queryClient)
+
+    expect(setValue).not.toHaveBeenCalled()
   })
 
   it('does not write a number that was not changed', async () => {
