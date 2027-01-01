@@ -5,6 +5,7 @@ internal enum DeviceWakeParts
 {
     Sources = 1,
     WaitingRuns = 2,
+    Commands = 4,
 }
 
 internal sealed record StoredDeviceSource(
@@ -20,7 +21,7 @@ internal sealed record StoredDeviceRuns(WaitingRun[] Waiting, Guid[] Undeclared)
     public static StoredDeviceRuns None { get; } = new([], []);
 }
 
-internal sealed record DeviceWake(StoredDeviceSource[] Sources, StoredDeviceRuns Runs);
+internal sealed record DeviceWake(StoredDeviceSource[] Sources, StoredDeviceRuns Runs, FinishedDeviceCommand[] Commands);
 
 internal interface IDeviceWakeQuery
 {

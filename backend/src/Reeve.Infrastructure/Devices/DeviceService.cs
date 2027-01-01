@@ -1416,20 +1416,7 @@ public sealed class DeviceService(
 
     private async Task<Dictionary<Guid, List<DeviceCommandLog>>> ReadRecentCommandLogsAsync(Guid[] deviceIds, CancellationToken cancellationToken)
     {
-        if (deviceIds.Length == 0)
-        {
-            return [];
-        }
-
-        var rows = await dbContext.LogicalDevices
-            .AsNoTracking()
-            .Where(device => deviceIds.Contains(device.Id))
-            .SelectMany(device => dbContext.DeviceCommandLogs
-                .Where(e => e.LogicalDeviceId == device.Id)
-                .OrderByDescending(e => e.CreatedAtUtc)
-                .ThenBy(e => device.Id)
-                .Take(20))
-            .ToListAsync(cancellationToken);
+        var rows = await StoredCommandLogs.NewestAsync(dbContext, deviceIds, cancellationToken);
 
         return rows
             .GroupBy(e => e.LogicalDeviceId)

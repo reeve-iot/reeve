@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Data.Common;
 using System.Net;
 using System.Net.Sockets;
@@ -17,6 +19,7 @@ using Orleans.Metadata;
 using Orleans.Runtime;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Hosting;
@@ -33,6 +36,7 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
     private readonly InMemoryDatabaseRoot root = new();
     private readonly string database = Guid.NewGuid().ToString();
     private readonly ServiceProvider main;
+    private readonly List<CommandLogWriter> commandLogs = [];
 
     private DeviceGrainCluster()
     {
@@ -44,6 +48,8 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 5, 4, 10, 0, 0, TimeSpan.Zero));
 
     public GrainLogs Logs { get; } = new();
+
+    private GrainArrivals Arrivals { get; } = new();
 
     private GrainArrivals SecondArrivals { get; } = new();
 
@@ -57,11 +63,22 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
 
     public SiloAddress Second => AddressOf(silos[1]);
 
+    public CommandLogWriter FirstCommandLog => commandLogs[0];
+
+    public void ArrivesWith(Guid deviceId, DeviceGrainState carried) =>
+        Arrivals.Carry(Grain(deviceId).GetGrainId(), carried);
+
+    public DeviceGrainState CarriedToSecond(Guid deviceId) => SecondArrivals.CarriedTo(Grain(deviceId).GetGrainId());
+
+    public async Task AddCommandLogAsync(DeviceCommandLog row) =>
+        await new StoredCommandLogStore(main.GetRequiredService<IServiceScopeFactory>())
+            .StoreAsync([row], CancellationToken.None);
+
     public static async Task<DeviceGrainCluster> StartAsync()
     {
         var cluster = new DeviceGrainCluster();
         var first = FreePortPair();
-        await cluster.AddSiloAsync(cluster.FirstStore, new GrainArrivals(), first, null);
+        await cluster.AddSiloAsync(cluster.FirstStore, cluster.Arrivals, first, null);
         await cluster.AddSiloAsync(
             cluster.SecondStore, cluster.SecondArrivals, FreePortPair(), new IPEndPoint(IPAddress.Loopback, first.Silo));
         await cluster.BothKnownAsync();
@@ -144,6 +161,10 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
             new StoredDeviceWakes(main.GetRequiredService<IServiceScopeFactory>(), Substitute.For<IMachineRunStore>()))));
         builder.Services.AddSingleton(_ => new DeviceStateWriter(
             writtenServices.GetRequiredService<IServiceScopeFactory>(), Time, NullLogger<DeviceStateWriter>.Instance));
+        var commandLog = new CommandLogWriter(
+            new StoredCommandLogStore(main.GetRequiredService<IServiceScopeFactory>()), Time, NullLogger<CommandLogWriter>.Instance);
+        commandLogs.Add(commandLog);
+        builder.Services.AddSingleton(_ => commandLog);
         builder.Services.AddSingleton<IConfigureGrainContextProvider>(arrivals);
         builder.UseOrleans(orleans => orleans.UseLocalhostClustering(ports.Silo, ports.Gateway, primary, Cluster, Cluster));
         var silo = builder.Build();
@@ -217,11 +238,28 @@ internal sealed class RecordedWakes
     }
 }
 
+internal sealed class StoredCommandLogStore(IServiceScopeFactory scopes) : ICommandLogStore
+{
+    public async Task StoreAsync(IReadOnlyList<DeviceCommandLog> rows, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        database.DeviceCommandLogs.AddRange(rows);
+        await database.SaveChangesAsync(cancellationToken);
+    }
+}
+
 internal sealed class GrainArrivals : IConfigureGrainContextProvider, IConfigureGrainContext
 {
     private readonly ConcurrentDictionary<GrainId, TaskCompletionSource> arrivals = new();
+    private readonly ConcurrentDictionary<GrainId, DeviceGrainState> carrying = new();
+    private readonly ConcurrentDictionary<GrainId, DeviceGrainState> carried = new();
 
     public Task Of(GrainId grain) => Arrival(grain).Task;
+
+    public void Carry(GrainId grain, DeviceGrainState state) => carrying[grain] = state;
+
+    public DeviceGrainState CarriedTo(GrainId grain) => carried[grain];
 
     public bool TryGetConfigurator(GrainType grainType, GrainProperties properties, out IConfigureGrainContext configurator)
     {
@@ -229,16 +267,62 @@ internal sealed class GrainArrivals : IConfigureGrainContextProvider, IConfigure
         return grainType == GrainType.Create("device");
     }
 
-    public void Configure(IGrainContext context) =>
+    public void Configure(IGrainContext context)
+    {
+        context.ObservableLifecycle.AddMigrationParticipant(new Arriving(context.GrainId, carried));
         context.ObservableLifecycle.Subscribe(
             nameof(GrainArrivals), GrainLifecycleStage.Last, _ =>
             {
                 Arrival(context.GrainId).TrySetResult();
                 return Task.CompletedTask;
             });
+        if (carrying.TryRemove(context.GrainId, out var state))
+        {
+            context.Rehydrate(new Carrying(state));
+        }
+    }
 
     private TaskCompletionSource Arrival(GrainId grain) =>
         arrivals.GetOrAdd(grain, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+    private sealed class Arriving(GrainId grain, ConcurrentDictionary<GrainId, DeviceGrainState> carried)
+        : IGrainMigrationParticipant
+    {
+        public void OnDehydrate(IDehydrationContext dehydrationContext)
+        {
+        }
+
+        public void OnRehydrate(IRehydrationContext rehydrationContext)
+        {
+            if (rehydrationContext.TryGetValue("device", out DeviceGrainState? state))
+            {
+                carried[grain] = state;
+            }
+        }
+    }
+
+    private sealed class Carrying(DeviceGrainState state) : IRehydrationContext
+    {
+        public IEnumerable<string> Keys => ["device"];
+
+        public bool TryGetBytes(string key, out ReadOnlySequence<byte> value)
+        {
+            value = default;
+            return false;
+        }
+
+        public bool TryGetValue<T>(string key, [NotNullWhen(true)] out T? value)
+        {
+            if (key == "device" && state is T found)
+            {
+                value = found;
+                return true;
+            }
+
+            value = default;
+            return false;
+        }
+    }
 }
 
 internal sealed class UnreachableStateStore : DbCommandInterceptor, IDbConnectionInterceptor

@@ -37,7 +37,7 @@ public sealed class DeviceGrainWakeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Two_hundred_devices_that_wake_while_the_first_loads_are_loaded_in_two_rounds_of_two_statements()
+    public async Task Two_hundred_devices_that_wake_while_the_first_loads_are_loaded_in_two_rounds_of_three_statements()
     {
         var devices = Enumerable.Range(0, Devices).Select(index => (Id: Guid.NewGuid(), Temperature: (double)index)).ToArray();
         foreach (var (id, temperature) in devices)
@@ -80,8 +80,9 @@ public sealed class DeviceGrainWakeTests : IAsyncLifetime
         }
 
         temperatures.Should().Equal(devices.Select(device => device.Temperature));
-        statements.Commands.Should().HaveCount(4);
+        statements.Commands.Should().HaveCount(6);
         statements.Commands.Count(text => text.Contains("device_sources", StringComparison.Ordinal)).Should().Be(2);
+        statements.Commands.Count(text => text.Contains("device_command_logs", StringComparison.Ordinal)).Should().Be(2);
     }
 
     private IDeviceGrain Grain(Guid deviceId) => cluster.Silos[0].Grains.GetGrain<IDeviceGrain>(deviceId);

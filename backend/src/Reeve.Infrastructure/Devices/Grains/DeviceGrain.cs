@@ -4,6 +4,7 @@ using Orleans.Placement;
 using Orleans.Runtime;
 using Orleans.Runtime.Placement;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Devices.CommandLog;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
@@ -12,16 +13,13 @@ internal sealed partial class DeviceGrain(
     DeviceWakeLoader wakes,
     IApplicationClock clock,
     DeviceStateWriter writer,
+    CommandLogWriter commandLog,
     ISiloStatusOracle silos,
     ILogger<DeviceGrain> logger) : Grain, IDeviceGrain, IGrainMigrationParticipant
 {
     internal const long VersionLeap = 1L << 20;
 
     private static readonly TimeSpan CommandsHeldFor = TimeSpan.FromSeconds(2);
-
-    private static readonly TimeSpan FinishedCommandsHeldFor = TimeSpan.FromSeconds(10);
-
-    private const int FinishedCommandsHeld = 20;
 
     private const string CarriedState = "device";
 
@@ -30,27 +28,22 @@ internal sealed partial class DeviceGrain(
     private readonly Dictionary<Guid, Source> sources = [];
     private readonly Dictionary<Guid, WaitingRun> waiting = [];
     private readonly List<(AcceptedDeviceCommand Command, long ArrivedAt)> commands = [];
-    private readonly List<(FinishedDeviceCommand Command, long ArrivedAt)> finished = [];
-    private bool rehydrated;
+    private FinishedDeviceCommand[] finished = [];
+    private Memory memory = Memory.Empty;
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        if (rehydrated)
+        switch (memory)
         {
-            return;
+            case Memory.Empty:
+                await WakeAsync(cancellationToken);
+                break;
+            case Memory.CarriedWithoutHistory:
+                Keep((await wakes.LoadCommandsAsync(this.GetPrimaryKey(), cancellationToken)).Commands);
+                break;
         }
 
-        var wake = await wakes.LoadAsync(this.GetPrimaryKey(), cancellationToken);
-        Learn(wake.Sources);
-        foreach (var run in wake.Runs.Waiting)
-        {
-            waiting[run.ExecutionId] = run;
-        }
-
-        foreach (var run in wake.Runs.Undeclared)
-        {
-            LogPropertyNotDeclared(logger, run, this.GetPrimaryKey());
-        }
+        memory = Memory.Complete;
     }
 
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
@@ -76,7 +69,8 @@ internal sealed partial class DeviceGrain(
                 source.Value.Unstored || unwritten.TryGet(source.Key, deviceId, out _)))],
             [.. waiting.Values],
             [.. commands.Select(held => new CarriedCommand(held.Command, clock.Time.GetElapsedTime(held.ArrivedAt)))],
-            [.. finished.Select(held => new CarriedFinishedCommand(held.Command, clock.Time.GetElapsedTime(held.ArrivedAt)))]));
+            [.. finished.Select(command => new CarriedFinishedCommand(command, AgeOf(command)))],
+            memory == Memory.Complete));
     }
 
     public void OnRehydrate(IRehydrationContext rehydrationContext)
@@ -97,8 +91,8 @@ internal sealed partial class DeviceGrain(
         }
 
         commands.AddRange(carried.Commands.Select(held => (held.Command, ArrivalOf(held.Age))));
-        finished.AddRange(carried.Finished.Select(held => (held.Command, ArrivalOf(held.Age))));
-        rehydrated = true;
+        Keep([.. carried.Finished.Select(held => held.Command)]);
+        memory = carried.HistoryLoaded ? Memory.Complete : Memory.CarriedWithoutHistory;
     }
 
     public async Task<DeviceReportAnswer[]> ReportAsync(DeviceReport[] reports)
@@ -129,13 +123,7 @@ internal sealed partial class DeviceGrain(
 
     public Task FinishedAsync(FinishedDeviceCommand command)
     {
-        ForgetExpiredCommands();
-        finished.Add((command, clock.Time.GetTimestamp()));
-        if (finished.Count > FinishedCommandsHeld)
-        {
-            finished.RemoveAt(0);
-        }
-
+        Keep([command]);
         return Task.CompletedTask;
     }
 
@@ -151,7 +139,7 @@ internal sealed partial class DeviceGrain(
             HeldStates(),
             [.. commands.Select(held => held.Command).OrderByDescending(command => command.IssuedAtUtc)],
             [.. waiting.Values],
-            [.. finished.Select(held => held.Command)]);
+            Retained());
     }
 
     public Task<HeldSourceState[]> AttachAsync(WaitingRun run)
@@ -180,7 +168,10 @@ internal sealed partial class DeviceGrain(
         DeactivateOnIdle();
     }
 
-    private async Task StoreHeldAsync(CancellationToken cancellationToken)
+    private Task StoreHeldAsync(CancellationToken cancellationToken) =>
+        Task.WhenAll(StoreStatesAsync(cancellationToken), StoreCommandLogAsync(cancellationToken));
+
+    private async Task StoreStatesAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -196,6 +187,58 @@ internal sealed partial class DeviceGrain(
             }
         }
     }
+
+    private async Task StoreCommandLogAsync(CancellationToken cancellationToken)
+    {
+        var flush = commandLog.FlushAsync(cancellationToken).WaitAsync(cancellationToken);
+        await flush.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+    }
+
+    private async Task WakeAsync(CancellationToken cancellationToken)
+    {
+        var wake = await wakes.LoadAsync(this.GetPrimaryKey(), cancellationToken);
+        Learn(wake.Sources);
+        Keep(wake.Commands);
+        foreach (var run in wake.Runs.Waiting)
+        {
+            waiting[run.ExecutionId] = run;
+        }
+
+        foreach (var run in wake.Runs.Undeclared)
+        {
+            LogPropertyNotDeclared(logger, run, this.GetPrimaryKey());
+        }
+    }
+
+    private void Keep(FinishedDeviceCommand[] added)
+    {
+        if (added.Length == 0)
+        {
+            return;
+        }
+
+        finished =
+        [
+            .. finished.ExceptBy(added.Select(command => command.Id), command => command.Id)
+                .Concat(added)
+                .OrderBy(command => command.CreatedAtUtc)
+                .TakeLast(CommandLogResponses.Shown),
+        ];
+    }
+
+    private FinishedDeviceCommand[] Retained()
+    {
+        var cutoff = clock.Time.GetUtcNow() - CommandCleanUpStep.Retention;
+        if (finished is [var oldest, ..] && oldest.CreatedAtUtc < cutoff)
+        {
+            finished = [.. finished.Where(command => command.CreatedAtUtc >= cutoff)];
+        }
+
+        return finished;
+    }
+
+    private TimeSpan AgeOf(FinishedDeviceCommand command) =>
+        clock.Time.GetUtcNow() - (command.CompletedAtUtc ?? command.CreatedAtUtc);
 
     private void FollowTaker(DeviceReport[] reports, DeviceReportAnswer[] answers)
     {
@@ -252,7 +295,6 @@ internal sealed partial class DeviceGrain(
     private void ForgetExpiredCommands()
     {
         commands.RemoveAll(held => clock.Time.GetElapsedTime(held.ArrivedAt) >= CommandsHeldFor);
-        finished.RemoveAll(held => clock.Time.GetElapsedTime(held.ArrivedAt) >= FinishedCommandsHeldFor);
     }
 
     private async Task LearnSourcesAsync() =>
@@ -280,6 +322,13 @@ internal sealed partial class DeviceGrain(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The workflow run {ExecutionId} waits on a property of device {DeviceId} that is not declared any more; it ends at its timeout.")]
     private static partial void LogPropertyNotDeclared(ILogger logger, Guid executionId, Guid deviceId);
+
+    private enum Memory
+    {
+        Empty,
+        CarriedWithoutHistory,
+        Complete,
+    }
 
     private sealed record Source(long Version, HeldSourceState? State, bool Unstored = false);
 }

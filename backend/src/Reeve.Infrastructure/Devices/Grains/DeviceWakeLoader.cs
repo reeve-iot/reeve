@@ -19,10 +19,13 @@ internal sealed class DeviceWakeLoader(IDeviceWakeQuery query)
     }
 
     public Task<DeviceWake> LoadAsync(Guid deviceId, CancellationToken cancellationToken) =>
-        AskAsync(deviceId, DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns, cancellationToken);
+        AskAsync(deviceId, DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns | DeviceWakeParts.Commands, cancellationToken);
 
     public Task<DeviceWake> LoadSourcesAsync(Guid deviceId, CancellationToken cancellationToken) =>
         AskAsync(deviceId, DeviceWakeParts.Sources, cancellationToken);
+
+    public Task<DeviceWake> LoadCommandsAsync(Guid deviceId, CancellationToken cancellationToken) =>
+        AskAsync(deviceId, DeviceWakeParts.Commands, cancellationToken);
 
     private async Task<DeviceWake> AskAsync(Guid deviceId, DeviceWakeParts parts, CancellationToken cancellationToken)
     {

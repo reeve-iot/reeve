@@ -7,7 +7,8 @@ namespace Reeve.Infrastructure.Tests.Devices.Grains;
 
 public sealed class DeviceWakeLoaderTests
 {
-    private const DeviceWakeParts Everything = DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns;
+    private const DeviceWakeParts Everything =
+        DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns | DeviceWakeParts.Commands;
 
     private static readonly Guid First = Guid.NewGuid();
     private static readonly Guid Second = Guid.NewGuid();
@@ -249,7 +250,7 @@ public sealed class DeviceWakeLoaderTests
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private readonly Dictionary<Guid, DeviceWake> wakes =
-            asked.Keys.ToDictionary(id => id, _ => new DeviceWake([], StoredDeviceRuns.None));
+            asked.Keys.ToDictionary(id => id, _ => new DeviceWake([], StoredDeviceRuns.None, []));
 
         public IReadOnlyDictionary<Guid, DeviceWakeParts> Asked { get; } = asked.ToDictionary();
 
@@ -279,7 +280,7 @@ public sealed class DeviceWakeLoaderTests
             await Task.Yield();
             var wakes = asked.Keys.ToDictionary(
                 id => id,
-                id => new DeviceWake([new StoredDeviceSource(id, null, null, null, null, startedAt)], StoredDeviceRuns.None));
+                id => new DeviceWake([new StoredDeviceSource(id, null, null, null, null, startedAt)], StoredDeviceRuns.None, []));
             Interlocked.Decrement(ref running);
             return wakes;
         }

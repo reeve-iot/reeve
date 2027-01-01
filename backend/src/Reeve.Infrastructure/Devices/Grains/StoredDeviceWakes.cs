@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Hosting;
 
@@ -12,19 +13,29 @@ internal sealed class StoredDeviceWakes(IServiceScopeFactory scopes, IMachineRun
     {
         await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var sources = await SourcesAsync(database, [.. asked.Keys]);
+        var sources = await SourcesAsync(database, Asking(asked, DeviceWakeParts.Sources));
+        var commands = (await StoredCommandLogs.NewestAsync(
+                database, Asking(asked, DeviceWakeParts.Commands), CancellationToken.None))
+            .ToLookup(row => row.LogicalDeviceId, FinishedDeviceCommand.Of);
         var waiting = await StoredWaitingRuns.ReadAsync(
-            runs, database,
-            [.. asked.Where(device => device.Value.HasFlag(DeviceWakeParts.WaitingRuns)).Select(device => device.Key)],
-            CancellationToken.None);
+            runs, database, Asking(asked, DeviceWakeParts.WaitingRuns), CancellationToken.None);
         return asked.Keys.ToDictionary(
             deviceId => deviceId,
-            deviceId => new DeviceWake([.. sources[deviceId]], waiting.GetValueOrDefault(deviceId, StoredDeviceRuns.None)));
+            deviceId => new DeviceWake(
+                [.. sources[deviceId]], waiting.GetValueOrDefault(deviceId, StoredDeviceRuns.None), [.. commands[deviceId]]));
     }
+
+    private static Guid[] Asking(IReadOnlyDictionary<Guid, DeviceWakeParts> asked, DeviceWakeParts part) =>
+        [.. asked.Where(device => device.Value.HasFlag(part)).Select(device => device.Key)];
 
     private static async Task<ILookup<Guid, StoredDeviceSource>> SourcesAsync(ReeveDbContext database, Guid[] deviceIds)
     {
         Guid?[] ids = [.. deviceIds.Cast<Guid?>()];
+        if (ids.Length == 0)
+        {
+            return Array.Empty<StoredDeviceSource>().ToLookup(source => source.SourceId);
+        }
+
         var stored = await database.DeviceSources
             .AsNoTracking()
             .Where(source => ids.Contains(source.LogicalDeviceId))

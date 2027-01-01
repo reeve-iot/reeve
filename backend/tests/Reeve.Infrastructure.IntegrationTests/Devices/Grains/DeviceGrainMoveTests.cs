@@ -108,7 +108,7 @@ public sealed class DeviceGrainMoveTests : IAsyncLifetime
         carried.FinishedCommands.Should().Equal(finished);
         later.Commands.Should().BeEmpty();
         later.FinishedCommands.Should().Equal(finished);
-        last.FinishedCommands.Should().BeEmpty();
+        last.FinishedCommands.Should().Equal(finished);
         last.WaitingRuns.Should().Equal(run);
     }
 

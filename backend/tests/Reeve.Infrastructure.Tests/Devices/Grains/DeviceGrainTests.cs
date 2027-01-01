@@ -1,6 +1,8 @@
 using System.Net;
 using AwesomeAssertions;
 using Orleans.Runtime;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Tests.Devices.Grains;
@@ -9,6 +11,8 @@ namespace Reeve.Infrastructure.Tests.Devices.Grains;
 public sealed class DeviceGrainTests : IAsyncLifetime
 {
     private const string Temperature = "thermostat.currentTemperature";
+    private const DeviceWakeParts Everything =
+        DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns | DeviceWakeParts.Commands;
 
     private DeviceGrainCluster cluster = null!;
     private Guid device;
@@ -62,16 +66,20 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         (await cluster.HostOfAsync(device)).Should().Be(cluster.Second);
         carried.Commands.Should().Equal(accepted);
         carried.FinishedCommands.Should().Equal(finished);
+        cluster.CarriedToSecond(device).Finished.Should().ContainSingle().Which.Age.Should().Be(TimeSpan.FromMilliseconds(1500));
+        cluster.CarriedToSecond(device).HistoryLoaded.Should().BeTrue();
         later.Commands.Should().BeEmpty();
         later.FinishedCommands.Should().Equal(finished);
-        last.FinishedCommands.Should().BeEmpty();
+        last.FinishedCommands.Should().Equal(finished);
     }
 
     [Fact]
-    public async Task Only_the_latest_twenty_finished_commands_are_held()
+    public async Task Only_the_twenty_finished_commands_created_last_are_held()
     {
-        var finished = Enumerable.Range(0, 21).Select(index => Finished($"command-{index}")).ToArray();
-        foreach (var command in finished)
+        var finished = Enumerable.Range(0, 21)
+            .Select(index => Finished($"command-{index}", cluster.Time.GetUtcNow().AddSeconds(index - 21)))
+            .ToArray();
+        foreach (var command in finished.Reverse())
         {
             await cluster.Grain(device).FinishedAsync(command);
         }
@@ -79,6 +87,83 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         var reading = await cluster.Grain(device).ReadAsync([]);
 
         reading.FinishedCommands.Should().Equal(finished.Skip(1));
+    }
+
+    [Fact]
+    public async Task A_finished_command_is_still_held_a_day_later()
+    {
+        var finished = Finished("set");
+        await cluster.Grain(device).FinishedAsync(finished);
+
+        cluster.Time.Advance(TimeSpan.FromDays(1));
+        var reading = await cluster.Grain(device).ReadAsync([]);
+
+        reading.FinishedCommands.Should().Equal(finished);
+    }
+
+    [Fact]
+    public async Task A_finished_command_older_than_the_logs_retention_is_left_out()
+    {
+        var oldest = cluster.Time.GetUtcNow() - CommandCleanUpStep.Retention;
+        var expired = Finished("expired", oldest.AddSeconds(-1));
+        var expiring = Finished("expiring", oldest.AddMinutes(1));
+        var recent = Finished("recent");
+        foreach (var command in new[] { expired, expiring, recent })
+        {
+            await cluster.Grain(device).FinishedAsync(command);
+        }
+
+        var before = await cluster.Grain(device).ReadAsync([]);
+        cluster.Time.Advance(TimeSpan.FromMinutes(2));
+        var after = await cluster.Grain(device).ReadAsync([]);
+
+        before.FinishedCommands.Should().Equal(expiring, recent);
+        after.FinishedCommands.Should().Equal(recent);
+    }
+
+    [Fact]
+    public async Task A_report_and_its_own_stored_row_are_held_once()
+    {
+        var row = Row(device);
+        await cluster.AddCommandLogAsync(row);
+        await cluster.Grain(device).ResetAsync();
+
+        await cluster.Grain(device).FinishedAsync(FinishedDeviceCommand.Of(row));
+        var reading = await cluster.Grain(device).ReadAsync([]);
+
+        reading.FinishedCommands.Should().Equal(FinishedDeviceCommand.Of(row));
+    }
+
+    [Fact]
+    public async Task A_command_right_before_a_reset_is_held_by_the_next_activation()
+    {
+        var row = Row(device);
+        cluster.FirstCommandLog.Add(row);
+        await cluster.Grain(device).FinishedAsync(FinishedDeviceCommand.Of(row));
+
+        await cluster.Grain(device).ResetAsync();
+        var reading = await cluster.Grain(device).ReadAsync([]);
+
+        reading.FinishedCommands.Should().Equal(FinishedDeviceCommand.Of(row));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_grain_that_arrives_loads_the_commands_only_without_their_history(bool historyLoaded)
+    {
+        var (arriving, _) = await cluster.AddDeviceAsync();
+        var row = Row(arriving);
+        await cluster.AddCommandLogAsync(row);
+        var carried = Finished("carried", cluster.Time.GetUtcNow().AddSeconds(1));
+        cluster.ArrivesWith(arriving, new DeviceGrainState(
+            [], [], [], [new CarriedFinishedCommand(carried, TimeSpan.Zero)], historyLoaded));
+
+        var reading = await cluster.Grain(arriving).ReadAsync([]);
+
+        reading.FinishedCommands.Should().Equal(
+            historyLoaded ? new[] { carried } : [FinishedDeviceCommand.Of(row), carried]);
+        cluster.Wakes.Of(arriving).Should().Equal(historyLoaded ? Array.Empty<DeviceWakeParts>() : [DeviceWakeParts.Commands]);
     }
 
     [Fact]
@@ -198,7 +283,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
 
         await cluster.Grain(device).ReadAsync([source]);
 
-        cluster.Wakes.Of(device).Should().Equal(DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns);
+        cluster.Wakes.Of(device).Should().Equal(Everything);
     }
 
     [Fact]
@@ -208,12 +293,21 @@ public sealed class DeviceGrainTests : IAsyncLifetime
 
         await cluster.Grain(device).ReadAsync([added]);
 
-        cluster.Wakes.Of(device).Should().Equal(
-            DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns, DeviceWakeParts.Sources);
+        cluster.Wakes.Of(device).Should().Equal(Everything, DeviceWakeParts.Sources);
     }
 
-    private static FinishedDeviceCommand Finished(string name) => new(
-        Guid.NewGuid(), null, null, name, null, default, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+    private FinishedDeviceCommand Finished(string name) => Finished(name, cluster.Time.GetUtcNow());
+
+    private static FinishedDeviceCommand Finished(string name, DateTimeOffset at) => new(
+        Guid.NewGuid(), null, null, name, null, default, null, at, at);
+
+    private DeviceCommandLog Row(Guid deviceId)
+    {
+        var row = new DeviceCommandLog(
+            Guid.NewGuid(), deviceId, null, "set", "[]", CommandExecutionStatus.Pending, cluster.Time.GetUtcNow());
+        row.Complete(CommandExecutionStatus.Accepted, cluster.Time.GetUtcNow(), null);
+        return row;
+    }
 
     private DeviceReport Report(double temperature) =>
         new(source, null, $$"""{"currentTemperature":{{temperature}}}""", cluster.Time.GetUtcNow(), null, [Temperature]);
