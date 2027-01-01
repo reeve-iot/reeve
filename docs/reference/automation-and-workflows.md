@@ -899,7 +899,7 @@ when it is evaluated again:
 | Helpers, with or without `${trigger.…}` | When one of those [helpers](helpers.md#runs-that-wait-on-a-helper) changes |
 | The time (`${now.…}`) | Every 5 seconds, and when a helper it also reads changes |
 | A helper that does not exist, when the wait starts | Every 5 seconds, and when a helper it also reads changes |
-| Neither helpers nor the time | Not again, as its answer cannot change: the wait ends `timed_out` at its timeout |
+| Neither helpers nor the time | No change and no schedule asks for it, as its answer cannot change: the wait ends `timed_out` at its timeout |
 
 The run stores nothing between the start and the end of the wait, however often the expression is evaluated. The wait
 ends `satisfied` at the first evaluation that is true, and `timed_out` at its timeout otherwise. A read of a helper that
