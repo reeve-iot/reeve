@@ -327,6 +327,8 @@ Fixed:
 - **Deleted users and merged devices leave nothing behind.** Deleting a user now deletes their personal dashboards, and
   merging two devices removes the merge suggestions of the device that is merged away. The upgrade removes such
   leftovers that already exist.
+- **Deleting a device is announced only to those who could see it.** The live message with the id of the deleted device
+  also reached signed-in users the device was hidden from.
 - **One device that does not answer no longer holds up the whole Matter bridge.** Commands to other devices, scenes,
   camera pictures and pairing messages waited up to 30 seconds for each such device. Every device now has a queue of its
   own, and a command the controller has already reported as failed no longer runs late. The bridge's "Command timeout"
