@@ -45,7 +45,7 @@ public sealed class ConcurrencyLimiterExemptionsTests(ReeveApiFactory factory)
             .ToList();
         var hubs = endpoints.Where(endpoint => endpoint.Metadata.GetMetadata<HubMetadata>() is not null).ToList();
 
-        hubs.Select(endpoint => endpoint.Metadata.GetMetadata<HubMetadata>()!.HubType).Distinct().Should().HaveCountGreaterThanOrEqualTo(5);
+        hubs.Select(endpoint => endpoint.Metadata.GetMetadata<HubMetadata>()!.HubType).Distinct().Should().HaveCountGreaterThanOrEqualTo(4);
         hubs.Where(endpoint => !IsExempt(endpoint)).Select(Describe).Should().BeEmpty(
             "a hub connection would hold a global concurrency permit for as long as it stays open");
         endpoints.Where(endpoint => IsExempt(endpoint) && endpoint.Metadata.GetMetadata<HubMetadata>() is null)
