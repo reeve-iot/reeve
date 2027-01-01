@@ -760,10 +760,10 @@ public sealed class SystemControlsFeedTests
         var onTheWire = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationToken fetchToken = default;
+        var cancelledOnTheWire = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Api.DevicesHandler = token =>
         {
-            fetchToken = token;
+            token.Register(() => cancelledOnTheWire.TrySetResult());
             onTheWire.TrySetResult();
             return release.Task;
         };
@@ -773,16 +773,15 @@ public sealed class SystemControlsFeedTests
         await onTheWire.Task;
 
         h.Feed.Dispose();
-        var cancelledByDispose = fetchToken.IsCancellationRequested;
+        var cancelledByDispose = async () => await cancelledOnTheWire.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancelledByDispose.Should().NotThrowAsync(
+            "Dispose must cancel the reads still on the wire the way PublishSignedOutAsync does; leaving them " +
+            "holds a socket, the household's response buffer and this feed alive for InitialSnapshotTimeout " +
+            "after the owner let go");
 
         release.SetResult([Light(), TwoGangOutlet()]);
         await subscription.WhenPumpIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
         InFlightSnapshotLoads(h.Feed).Should().Be(0, "the resumed catalogue load ran through to its end");
-
-        cancelledByDispose.Should().BeTrue(
-            "Dispose must cancel the reads still on the wire the way PublishSignedOutAsync does; leaving them " +
-            "holds a socket, the household's response buffer and this feed alive for InitialSnapshotTimeout " +
-            "after the owner let go");
 
         SnapshotSize(h.Feed, "published").Should().Be(
             0,
