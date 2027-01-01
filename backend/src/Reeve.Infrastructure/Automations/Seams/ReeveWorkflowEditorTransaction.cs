@@ -8,7 +8,8 @@ namespace Reeve.Infrastructure.Automations.Seams;
 
 public sealed class ReeveWorkflowEditorTransaction(
     ReeveDbContext hostDb,
-    WorkflowDbContext workflowDb) : IWorkflowEditorTransaction
+    WorkflowDbContext workflowDb,
+    WorkflowWriteCompanionSlot companions) : IWorkflowEditorTransaction
 {
     public bool JoinsAnotherTransaction => JoinsAnother(hostDb, workflowDb);
 
@@ -17,7 +18,7 @@ public sealed class ReeveWorkflowEditorTransaction(
 
     public async Task<IWorkflowEditorTransactionScope> BeginAsync(WorkflowWriteIntent intent, CancellationToken cancellationToken = default)
     {
-        var scope = await BeginAsync(cancellationToken).ConfigureAwait(false);
+        var scope = await BeginAccompaniedAsync(intent, cancellationToken).ConfigureAwait(false);
         if (WorkflowFolderMetadata.FolderOf(intent.HostMetadata) is not { } folder)
             return scope;
 
@@ -34,7 +35,56 @@ public sealed class ReeveWorkflowEditorTransaction(
         return scope;
     }
 
-    public async Task<IWorkflowEditorTransactionScope> BeginAsync(CancellationToken cancellationToken = default)
+    public Task<IWorkflowEditorTransactionScope> BeginAsync(CancellationToken cancellationToken = default) =>
+        BeginAccompaniedAsync(null, cancellationToken);
+
+    private async Task<IWorkflowEditorTransactionScope> BeginAccompaniedAsync(
+        WorkflowWriteIntent? intent, CancellationToken cancellationToken)
+    {
+        if (companions.Current is not { } companion || !companion.TakesPartIn(intent))
+            return await JoinOrOwnAsync(cancellationToken).ConfigureAwait(false);
+
+        var own = JoinsAnotherTransaction
+            ? null
+            : await hostDb.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        IWorkflowEditorTransactionScope? inner = null;
+        try
+        {
+            inner = await JoinOrOwnAsync(cancellationToken).ConfigureAwait(false);
+            var write = await companion.JoinAsync(cancellationToken).ConfigureAwait(false);
+            return new AccompaniedScope(hostDb, workflowDb, own, inner, write);
+        }
+        catch
+        {
+            await EndAsync(hostDb, workflowDb, own, inner, committed: false).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static async ValueTask EndAsync(
+        ReeveDbContext hostDb, WorkflowDbContext workflowDb, IDbContextTransaction? own,
+        IWorkflowEditorTransactionScope? inner, bool committed)
+    {
+        try
+        {
+            if (inner is not null)
+                await inner.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            if (own is not null)
+            {
+                await own.DisposeAsync().ConfigureAwait(false);
+                if (!committed)
+                {
+                    hostDb.ChangeTracker.Clear();
+                    workflowDb.ChangeTracker.Clear();
+                }
+            }
+        }
+    }
+
+    private async Task<IWorkflowEditorTransactionScope> JoinOrOwnAsync(CancellationToken cancellationToken)
     {
         var outer = hostDb.Database.CurrentTransaction;
         if (outer is null)
@@ -93,6 +143,27 @@ public sealed class ReeveWorkflowEditorTransaction(
     {
         context.Database.SetDbConnection(null, contextOwnsConnection: true);
         context.Database.SetConnectionString(connectionString);
+    }
+
+    private sealed class AccompaniedScope(
+        ReeveDbContext hostDb,
+        WorkflowDbContext workflowDb,
+        IDbContextTransaction? own,
+        IWorkflowEditorTransactionScope inner,
+        Func<CancellationToken, Task> write) : IWorkflowEditorTransactionScope
+    {
+        private bool committed;
+
+        public async Task CommitAsync(CancellationToken cancellationToken = default)
+        {
+            await write(cancellationToken).ConfigureAwait(false);
+            await inner.CommitAsync(cancellationToken).ConfigureAwait(false);
+            if (own is not null)
+                await own.CommitAsync(cancellationToken).ConfigureAwait(false);
+            committed = true;
+        }
+
+        public ValueTask DisposeAsync() => EndAsync(hostDb, workflowDb, own, inner, committed);
     }
 
     private sealed class OwnedScope(WorkflowDbContext context, IDbContextTransaction transaction)

@@ -16,6 +16,8 @@ import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useYankedConfirm } from '../ui/useYankedConfirm'
 import { YankedChips } from '../ui/YankedChips'
+import { widgetSdkRefusal } from './widgetSdk'
+import { WidgetSdkAlert } from './WidgetSdkAlert'
 
 interface WidgetDetailDialogProps {
   repoId: string
@@ -38,6 +40,7 @@ export function WidgetDetailDialog({ repoId, widgetId, onClose }: WidgetDetailDi
   })
 
   const widget = detailQuery.data
+  const refusal = widgetSdkRefusal(widget?.sdkCompatibility)
   const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   return (
@@ -70,6 +73,8 @@ export function WidgetDetailDialog({ repoId, widgetId, onClose }: WidgetDetailDi
                 <YankedChips {...widget} />
               </Box>
             )}
+
+            {refusal && <WidgetSdkAlert refusal={refusal} />}
 
             {widget.isTampered && (
               <Alert severity="error" icon={<WarningAmberIcon />}>
@@ -136,7 +141,7 @@ export function WidgetDetailDialog({ repoId, widgetId, onClose }: WidgetDetailDi
         {widget && (
           <Button
             variant="contained"
-            disabled={widget.isTampered || installMutation.isPending || (widget.installedVersion === widget.version)}
+            disabled={widget.isTampered || refusal !== null || installMutation.isPending || (widget.installedVersion === widget.version)}
             onClick={() => confirmIfYanked(widget, () => installMutation.mutate())}
           >
             {installMutation.isPending ? 'Installing…' : widget.installedVersion ? 'Update' : 'Install'}

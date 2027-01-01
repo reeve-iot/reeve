@@ -1,10 +1,12 @@
-import type { DeviceView } from '../contract/refs'
+import type { DeviceView, HistoryAnswer } from '../contract/frame'
 import type { FrameBinding } from './bindings'
 import type { FrameHost } from './frameHost'
+import { ownValue } from './legacyValue'
+import { placeholderCapabilities, placeholderValues } from './placeholder'
 
 export interface MockData {
   value: (key: string) => unknown
-  history: (key: string) => unknown
+  history: (key: string) => HistoryAnswer
 }
 
 export interface PreviewManifest {
@@ -20,11 +22,10 @@ function placeholderDevice(id: string): DeviceView {
     roomName: null,
     type: 'Unknown',
     availability: 'Online',
-    freshness: 'fresh',
     silent: false,
     canControl: true,
-    descriptor: null,
-    values: {},
+    capabilities: placeholderCapabilities,
+    values: placeholderValues,
   }
 }
 
@@ -35,7 +36,7 @@ export function createMockHost(data: MockData): FrameHost {
       return () => {}
     },
     watchValue: (_id, key, listener) => {
-      listener({ status: 'ready', value: data.value(key), stale: false })
+      listener({ status: 'ready', value: ownValue<unknown>(placeholderValues, key) ?? data.value(key), stale: false })
       return () => {}
     },
     query: async (question) => data.history(question.key ?? ''),

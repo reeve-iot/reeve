@@ -231,6 +231,12 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions[ErrorCodeKey] = WorkflowHostStartingException.ErrorCode;
         if (exception is WidgetUpdateRefusedException updateRefused)
             problem.Extensions[ErrorCodeKey] = updateRefused.Code;
+        if (exception is WidgetSdkIncompatibleException widgetSdk)
+        {
+            problem.Extensions[ErrorCodeKey] = widgetSdk.Reason;
+            problem.Extensions["requiredSdkVersion"] = widgetSdk.RequiredSdkVersion;
+            problem.Extensions["providedSdkVersion"] = widgetSdk.ProvidedSdkVersion;
+        }
         if (exception is LocationReporterLimitException)
             problem.Extensions[ErrorCodeKey] = LocationReporterLimitException.ErrorCode;
         if (exception is CapabilitySwitchedOffException switchedOff)
@@ -434,6 +440,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             WidgetRepositoryNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             WidgetInstallationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             WidgetUpdateRefusedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WidgetSdkIncompatibleException => (StatusCodes.Status409Conflict, ConflictTitle),
             WidgetRepositoryInUseException => (StatusCodes.Status409Conflict, ConflictTitle),
             OidcProviderNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             ExternalIdentityLinkNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),

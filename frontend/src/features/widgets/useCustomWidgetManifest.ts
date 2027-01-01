@@ -33,7 +33,23 @@ export function useCustomWidgetManifest(widget: CustomWidgetSource) {
   return {
     manifest: installedQuery.data ?? null,
     isLoading: installedQuery.isLoading,
-    error: installedQuery.error ?? null,
+    error: installedQuery.data === undefined ? installedQuery.error : null,
     hasSource,
+  }
+}
+
+export function useCustomWidgetSdkVerdict(widget: CustomWidgetSource, manifest: WidgetManifest | null) {
+  const declaresFloor = manifest?.minSdkVersion !== undefined
+
+  const query = useQuery({
+    queryKey: queryKeys.widgetInstalledCompatibility(widget.installationId ?? ''),
+    queryFn: ({ signal }) => apiClient.widgets.getInstalledCompatibility(widget.installationId as string, signal),
+    enabled: declaresFloor,
+  })
+
+  return {
+    verdict: declaresFloor ? (query.data?.sdkCompatibility ?? null) : null,
+    isPending: declaresFloor && query.isPending,
+    error: declaresFloor && query.data === undefined ? query.error : null,
   }
 }

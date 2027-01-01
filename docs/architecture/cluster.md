@@ -862,6 +862,10 @@ and are refused while an install or update of the type has not committed.
 
 ### A plugin's sign-in is refreshed on demand by one grain
 
+The tokens of a sign-in in a config flow are stored in the transaction that creates or updates the instance, so a start
+reads them. An update that brings new tokens also takes the instance's request for a new sign-in back, with its audit
+entry, in that transaction, and clears the alert after the commit, before it waits for the start.
+
 `IPluginOAuthGrain`, one activation per plugin instance, refreshes the instance's OAuth tokens. Nothing scans for tokens that
 run out: a plugin that asks for its token gets the stored one while more than `Plugins:OAuth:RefreshAheadSeconds` are left,
 and otherwise the replica that serves the call asks the grain and reads the row again. The grain runs one refresh at a

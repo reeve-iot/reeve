@@ -210,7 +210,7 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 ### The widget host
 
-`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, `frame/` serves a sandboxed widget over a message port, `runtime/` is the script inside that frame, and `contract/` holds the types. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
+`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, `frame/` serves a sandboxed widget over a message port, `runtime/` is the script inside that frame, and `contract/` holds the types; `contract/frame.ts` holds the ones a widget author sees. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
 
 - Lint keeps `features/dashboard/widgets` off TanStack Query, `lib/api`, `lib/queryKeys`, `lib/fetchExternal`, the shared device readers and command modules, and the SignalR modules (a type may still be imported from a `use*RealtimeSync` module). A reader the host does not serve is a hook of its own feature: `features/weather/useWeather.ts` for the forecast, `features/widgets/useCustomWidgetManifest.ts` for an installed widget's manifest. Settings forms in `features/dashboard/configuration` read as pages do.
 - Lint also fixes the import direction: `contract` ← `host` ← `react` ← dashboard widgets, and `contract` ← `frame`. No layer imports from `features/dashboard`. `runtime` imports its own files and only types from `contract` and `frame/messages`.
@@ -341,16 +341,24 @@ Third-party widgets run as sandboxed iframes without same-origin. They use messa
 
 ### The frame
 
-`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview. The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration.
+`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview, whose placeholder device has every capability of the canonical catalogue with a made-up value (`placeholder.ts`). The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration. A change of Reeve's theme does not.
 
 `/widget-sdk.js` is `features/widget-sdk/runtime` bundled alone into one classic script by `frontend/widget-runtime.ts`, both in a build and by the dev server. It ships neither React nor Zod.
 
 1. The script creates a `MessageChannel`, keeps one end and posts `reeve:hello` with the other to its parent. The target origin is `location.origin`, the origin of the runtime page's address, which is the application's: the runtime page is served from the same origin as the application, although the sandboxed document's own origin is opaque.
 2. One listener for the page finds the session by `event.source`. It takes a hello only when `event.origin` is `"null"`, so the sender is still sandboxed without `allow-same-origin`, and exactly one port came with it. Anything else is ignored.
-3. The first message the session posts on that port is `reeve:welcome` with the manifest's version and the configuration. The runtime is connected once it has it.
-4. Everything else goes through the port: `watch`, `stop`, `act`, `query`, `log` and `height`.
+3. The first message the session posts on that port is `reeve:welcome` with the API version the manifest asks for and the configuration, and for version 2 the theme. The runtime is connected once it has it.
+4. Everything else goes through the port: `watch`, `stop`, `act`, `query`, `log` and `height`, and from the host the answers and, for version 2, `theme`.
 
 Nothing is posted to `*`, and the configuration never goes through `window.postMessage`. The runtime has no window message listener.
+
+### Theme
+
+In a sandboxed frame `prefers-color-scheme` follows the operating system, not the theme chosen in Reeve. A version 2 frame is therefore told the theme, always as `light` or `dark`; where Reeve follows the system, the resolved one is sent.
+
+- The welcome carries `theme`, and each later change is one `theme` message on the same port. The runtime sets `color-scheme` on the `<html>` of the widget, before `connect()` resolves and at each change. The widget API has no member for it.
+- The session gives the iframe element the same `color-scheme`, because a browser paints an opaque canvas behind a frame whose scheme differs from that of its element. A widget without a background of its own so shows the card behind it. Until the welcome, and after the frame went to another page, the element is `light`, as a page that sets no scheme is.
+- A version 1 frame gets none of this.
 
 ### Session states
 
@@ -365,11 +373,12 @@ Ending the login declines every waiting confirmation, so such a command is not s
 
 ### Security rules
 
-- The version is read from the manifest only, never from the frame: absent or `1`, or `2`. Any other value shows that the widget needs a newer version, and no frame.
+- The API version is read from the manifest only, never from the frame: a manifest with `minSdkVersion` gets version 2 (`window.reeve`), one without it version 1 (`ReeveWidgetSDK`). The browser does not compare the version it names.
+- Whether a widget runs on this Reeve is the server's verdict (`sdkCompatibility`); `widgetSdkRefusal` (`features/widgets/widgetSdk.ts`) turns it into the words every surface shows. `CustomWidgetRunner` asks `GET .../compatibility` only for a manifest with `minSdkVersion`, and creates no frame until the answer is in. A verdict that cannot be read is treated like a manifest that cannot be read.
 - Messages are parsed with strict Zod schemas. Only a device watch, a history query, a command by value, a log line and a height can be expressed.
 - Each message is checked in this order: schema, capability (version 2: `realtime`, `action-execute`, `history-query`), bound device, then the widget host with the viewer's own rights and the confirmation of critical commands. Version 1 watches a key and version 2 a device; the other form is refused as malformed.
 - The bound devices are the GUID values of the manifest's `Device` and `DeviceList` bindings, compared exactly.
-- A view sent to a frame carries no device model. A log line's text is an argument, never the format.
+- A view sent to a version 2 frame is `DeviceView` of `contract/frame.ts` and nothing more: no device model, descriptor or source. A version 2 history answer is cut to `HistoryAnswer` and a version 2 command answers nothing; version 1 receives the REST bodies. A log line's text is an argument, never the format.
 - A frame watches only what the widget asks for; nothing is read ahead for a bound device.
 
 ### Bindings and catalogue
@@ -377,7 +386,7 @@ Ending the login declines every waiting confirmation, so such a command is not s
 - Bindings live in `widget.dataBindings`, separate from `widget.config`, and are merged with bindings winning.
 - Widget binding matching widens by unit only, from the canonical catalogue, because an outlet publishes power under a different key than a standalone meter. A key the catalogue does not declare, or declares without a unit, matches exactly.
 - Widgets use the canonical command path only. A non-canonical key answers 400 and is rejected before dispatch.
-- The runtime reduces a history `range` to valid window fields and a finite positive limit. A malformed one falls back to the default window.
+- For version 1 the runtime reduces a history `range` to valid window fields and a positive whole limit; a malformed one falls back to the default window. A version 2 question with a malformed `range` is refused.
 - A device whose critical flags cannot be read is treated as all-critical.
 - The backend proxies a device camera tile and does not expose its workload.
 - The gallery preview mounts the production runtime page with the same sandbox. The "preview" badge is a CSS overlay.

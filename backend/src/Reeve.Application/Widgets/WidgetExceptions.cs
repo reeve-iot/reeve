@@ -38,6 +38,16 @@ public sealed class WidgetUpdateRefusedException : Exception
 public sealed class WidgetTamperedOrUnavailableException(string widgetId)
     : Exception($"Widget '{widgetId}' is tampered or unavailable.");
 
+public sealed class WidgetSdkIncompatibleException(string reason, string message, string requiredSdkVersion, string providedSdkVersion)
+    : Exception(message)
+{
+    public string Reason { get; } = reason;
+
+    public string RequiredSdkVersion { get; } = requiredSdkVersion;
+
+    public string ProvidedSdkVersion { get; } = providedSdkVersion;
+}
+
 public sealed class InvalidWidgetManifestException(string reason)
     : Exception($"Invalid widget manifest: {reason}.");
 

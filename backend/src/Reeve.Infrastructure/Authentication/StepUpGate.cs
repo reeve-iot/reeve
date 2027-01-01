@@ -13,15 +13,18 @@ internal sealed class StepUpGate : IAsyncDisposable
     public static async Task<StepUpGate> PassAsync(
         ReeveDbContext dbContext, Func<CancellationToken, Task<bool>>? commitGate, CancellationToken cancellationToken)
     {
-        if (commitGate is null)
-        {
-            return new StepUpGate(null);
-        }
+        return commitGate is null
+            ? new StepUpGate(null)
+            : await PassInTransactionAsync(dbContext, commitGate, cancellationToken);
+    }
 
+    public static async Task<StepUpGate> PassInTransactionAsync(
+        ReeveDbContext dbContext, Func<CancellationToken, Task<bool>>? commitGate, CancellationToken cancellationToken)
+    {
         var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            return await commitGate(cancellationToken)
+            return commitGate is null || await commitGate(cancellationToken)
                 ? new StepUpGate(transaction)
                 : throw new StepUpRequiredException();
         }

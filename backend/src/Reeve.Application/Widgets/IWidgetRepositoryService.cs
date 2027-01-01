@@ -16,6 +16,7 @@ public interface IWidgetRepositoryService
     Task<WidgetInstallationDto> UpdateWidgetAsync(Guid userId, Guid installationId, CancellationToken cancellationToken = default);
     Task UninstallWidgetAsync(Guid userId, Guid installationId, CancellationToken cancellationToken = default);
     Task<string> GetInstalledManifestJsonAsync(Guid installationId, CancellationToken cancellationToken = default);
+    Task<InstalledWidgetCompatibilityDto> GetInstalledCompatibilityAsync(Guid installationId, CancellationToken cancellationToken = default);
     Task<InstalledWidgetRuntimeContent> GetInstalledRuntimeAsync(Guid installationId, CancellationToken cancellationToken = default);
     Task<InstalledWidgetFileContent> GetInstalledFileAsync(Guid installationId, string fileName, CancellationToken cancellationToken = default);
     Task<IReadOnlyCollection<WidgetUpdateAvailableDto>> CheckForUpdatesAsync(CancellationToken cancellationToken = default);

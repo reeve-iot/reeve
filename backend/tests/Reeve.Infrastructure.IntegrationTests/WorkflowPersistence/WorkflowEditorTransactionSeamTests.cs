@@ -73,7 +73,7 @@ public sealed class WorkflowEditorTransactionSeamTests
 
         await using (var transaction = await host.Database.BeginTransactionAsync())
         {
-            var seam = new ReeveWorkflowEditorTransaction(host, workflow);
+            var seam = new ReeveWorkflowEditorTransaction(host, workflow, WorkflowContextForTests.CompanionsFor(host));
             await using (await seam.BeginAsync())
             {
                 workflow.Database.GetDbConnection().Should().BeSameAs(
@@ -94,7 +94,7 @@ public sealed class WorkflowEditorTransactionSeamTests
         await using var host = await TestDbContextFactory.CreateAsync();
 
         await using var transaction = await host.Database.BeginTransactionAsync();
-        var seam = new ReeveWorkflowEditorTransaction(host, host.WorkflowStore());
+        var seam = new ReeveWorkflowEditorTransaction(host, host.WorkflowStore(), WorkflowContextForTests.CompanionsFor(host));
         await (await seam.BeginAsync()).DisposeAsync();
 
         var read = async () => await host.Users.CountAsync();
@@ -155,7 +155,7 @@ public sealed class WorkflowEditorTransactionSeamTests
                 .Options);
 
         await using var transaction = await host.Database.BeginTransactionAsync();
-        var seam = new ReeveWorkflowEditorTransaction(host, overTheSameConnection);
+        var seam = new ReeveWorkflowEditorTransaction(host, overTheSameConnection, WorkflowContextForTests.CompanionsFor(host));
 
         await using (await seam.BeginAsync())
         {
@@ -175,7 +175,7 @@ public sealed class WorkflowEditorTransactionSeamTests
 
         await using (var transaction = await host.Database.BeginTransactionAsync())
         {
-            var seam = new ReeveWorkflowEditorTransaction(host, workflow);
+            var seam = new ReeveWorkflowEditorTransaction(host, workflow, WorkflowContextForTests.CompanionsFor(host));
             var thrown = async () =>
             {
                 await using (await seam.BeginAsync())
@@ -190,5 +190,58 @@ public sealed class WorkflowEditorTransactionSeamTests
 
         var read = async () => await workflow.Workflows.CountAsync();
         await read.Should().NotThrowAsync();
+    }
+
+    public enum CompanionFailure
+    {
+        Joining,
+        Writing,
+    }
+
+    [Theory]
+    [InlineData(CompanionFailure.Joining)]
+    [InlineData(CompanionFailure.Writing)]
+    public async Task A_companion_that_fails_leaves_no_row_no_transaction_and_both_contexts_usable(CompanionFailure failure)
+    {
+        await using var host = await TestDbContextFactory.CreateAsync();
+        var workflow = host.WorkflowStore();
+        var workflowId = Guid.NewGuid();
+        var slot = new WorkflowWriteCompanionSlot();
+        var seam = new ReeveWorkflowEditorTransaction(host, workflow, slot);
+
+        using (slot.Accompany(new FailingCompanion(host, workflowId, failure)))
+        {
+            var write = async () =>
+            {
+                await using var scope = await seam.BeginAsync();
+                await scope.CommitAsync();
+            };
+
+            await write.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        slot.Current.Should().BeNull();
+        host.Database.CurrentTransaction.Should().BeNull();
+        workflow.Database.CurrentTransaction.Should().BeNull();
+        workflow.Database.GetDbConnection().Should().NotBeSameAs(host.Database.GetDbConnection());
+        host.ChangeTracker.Entries().Should().BeEmpty();
+        (await host.WorkflowEnabledStates.AsNoTracking().AnyAsync(state => state.WorkflowId == workflowId)).Should().BeFalse();
+        var read = async () => await workflow.Workflows.CountAsync();
+        await read.Should().NotThrowAsync();
+    }
+
+    private sealed class FailingCompanion(ReeveDbContext host, Guid workflowId, CompanionFailure failure) : IWorkflowWriteCompanion
+    {
+        public bool TakesPartIn(WorkflowWriteIntent? intent) => true;
+
+        public Task<Func<CancellationToken, Task>> JoinAsync(CancellationToken cancellationToken) =>
+            failure == CompanionFailure.Joining
+                ? throw new InvalidOperationException("joining failed")
+                : Task.FromResult<Func<CancellationToken, Task>>(async token =>
+                {
+                    host.WorkflowEnabledStates.Add(new Reeve.Domain.Entities.WorkflowEnabledState(workflowId, true));
+                    await host.SaveChangesAsync(token);
+                    throw new InvalidOperationException("writing failed");
+                });
     }
 }

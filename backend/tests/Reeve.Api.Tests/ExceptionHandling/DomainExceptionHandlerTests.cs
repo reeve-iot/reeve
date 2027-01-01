@@ -146,6 +146,22 @@ public sealed class DomainExceptionHandlerTests
         WidgetUpdateRefusedException.UpToDate("clock", "1.0.0"),
     };
 
+    [Theory]
+    [InlineData("sdk_too_old")]
+    [InlineData("sdk_major_mismatch")]
+    public async Task A_widget_the_sdk_does_not_meet_answers_409_with_its_reason_code_and_both_versions(string reason)
+    {
+        var refusal = new WidgetSdkIncompatibleException(reason, "Widget 'Clock' needs Reeve SDK 2.5.0.", "2.5.0", "2.0.0");
+
+        var (context, body) = await HandleRawAsync(refusal);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        body.GetProperty("errorCode").GetString().Should().Be(reason);
+        body.GetProperty("requiredSdkVersion").GetString().Should().Be("2.5.0");
+        body.GetProperty("providedSdkVersion").GetString().Should().Be("2.0.0");
+        body.GetProperty("detail").GetString().Should().Be(refusal.Message);
+    }
+
     [Fact]
     public async Task A_location_report_over_the_reporter_limit_answers_409_with_the_limit_code_and_a_lost_race_answers_409_without_it()
     {

@@ -195,14 +195,29 @@ export const homeUseResponseSchema = z.object({
 })
 export type HomeUseResponse = z.infer<typeof homeUseResponseSchema>
 
+export const widgetSdkCompatibilitySchema = z.object({
+  compatible: z.boolean(),
+  reason: z.string().nullable(),
+  requiredSdkVersion: z.string().nullable(),
+  providedSdkVersion: z.string(),
+  message: z.string().nullable(),
+})
+export type WidgetSdkCompatibility = z.infer<typeof widgetSdkCompatibilitySchema>
+
 export const installedWidgetChoiceSchema = z.object({
   installationId: guidSchema,
   repositoryId: guidSchema,
   widgetId: z.string(),
   displayName: z.string(),
   installedVersion: z.string(),
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable().optional(),
 })
 export type InstalledWidgetChoice = z.infer<typeof installedWidgetChoiceSchema>
+
+export const installedWidgetCompatibilitySchema = z.object({
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable(),
+})
+export type InstalledWidgetCompatibility = z.infer<typeof installedWidgetCompatibilitySchema>
 
 export const mainMeterDeviceSchema = z.object({
   deviceId: guidSchema,
@@ -653,6 +668,7 @@ export const widgetDetailsSchema = z.object({
   manifestJson: z.string(),
   yanked: z.boolean(),
   installedYanked: z.boolean(),
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable().optional(),
 })
 export type WidgetDetails = z.infer<typeof widgetDetailsSchema>
 
@@ -679,6 +695,7 @@ export const widgetGalleryDetailSchema = z.object({
   sourceUrl: z.string().nullable(),
   yanked: z.boolean(),
   installedYanked: z.boolean(),
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable().optional(),
 })
 export type WidgetGalleryDetail = z.infer<typeof widgetGalleryDetailSchema>
 
@@ -691,6 +708,7 @@ export const widgetGalleryInstalledSchema = z.object({
   installedUtc: z.iso.datetime({ offset: true }),
   dashboardReferenceCount: z.number().int(),
   installedYanked: z.boolean(),
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable().optional(),
 })
 export type WidgetGalleryInstalled = z.infer<typeof widgetGalleryInstalledSchema>
 
@@ -714,6 +732,7 @@ export const widgetGalleryItemSchema = z.object({
   origin: z.string(),
   yanked: z.boolean(),
   installedYanked: z.boolean(),
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable().optional(),
 })
 export type WidgetGalleryItem = z.infer<typeof widgetGalleryItemSchema>
 
@@ -730,6 +749,7 @@ export const widgetGalleryUpdateCheckSchema = z.object({
   installedVersion: z.string(),
   latestVersion: z.string(),
   latestYanked: z.boolean(),
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable().optional(),
 })
 export type WidgetGalleryUpdateCheck = z.infer<typeof widgetGalleryUpdateCheckSchema>
 
@@ -790,6 +810,7 @@ export const widgetSummarySchema = z.object({
   updateAvailable: z.boolean(),
   yanked: z.boolean(),
   installedYanked: z.boolean(),
+  sdkCompatibility: widgetSdkCompatibilitySchema.nullable().optional(),
 })
 export type WidgetSummary = z.infer<typeof widgetSummarySchema>
 

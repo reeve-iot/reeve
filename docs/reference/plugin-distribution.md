@@ -426,9 +426,10 @@ A manifest states which hosts it runs on in two places, and the host checks both
   `minSdkVersion` below, or in another major than, the `Reeve.PluginAbstractions` version in its signed `deps.json`
   is refused as `sdk_floor_below_build`.
 
-Widgets and blueprints are not plugin manifests. A widget's `minBackendVersion` is checked against the application
-version and drives the gallery's compatibility filter. A blueprint's `minPlatformVersion` is shown to the user and checked
-by nothing.
+Widgets and blueprints are not plugin manifests. A [widget](custom-widgets.md#the-sdk-version-a-widget-needs) may
+name a `minSdkVersion`, which the same rule judges at install and update. A widget without one may name a
+`minBackendVersion`, which is checked against the application version and only drives the gallery's compatibility
+filter. A blueprint's `minPlatformVersion` is shown to the user and checked by nothing.
 
 Two checks on a .NET plugin's references remain, because they depend on what the running host provides.
 

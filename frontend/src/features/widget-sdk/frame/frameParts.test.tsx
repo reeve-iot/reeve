@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
+import {
+  canonicalCapabilityCatalog,
+  type CanonicalCapabilityDescriptor,
+} from '../../../contracts/generated/canonicalDevices'
+import type { DeviceView, Snapshot } from '../contract/frame'
 import type { HostDeviceView } from '../contract/refs'
-import type { Snapshot } from '../contract/sdk'
 import { boundDeviceIds, frameSdkVersion } from './bindings'
 import { frameHostOf, type ViewerHost } from './frameHost'
 import { legacyValue } from './legacyValue'
@@ -28,11 +32,9 @@ describe('boundDeviceIds', () => {
 })
 
 describe('frameSdkVersion', () => {
-  it('is read from the manifest only: absent and 1 are 1, 2 is 2, anything else is unknown', () => {
+  it('is version 2 for a manifest that names a minimum SDK and version 1 for one that does not', () => {
     expect(frameSdkVersion(undefined)).toBe(1)
-    expect(frameSdkVersion(2)).toBe(2)
-    expect(frameSdkVersion(1)).toBe(1)
-    expect([0, 3, '1', '2', null].map(frameSdkVersion)).toEqual([null, null, null, null, null])
+    expect(frameSdkVersion('1.20.0')).toBe(2)
   })
 })
 
@@ -68,6 +70,7 @@ describe('frameHostOf', () => {
     availability: 'Online',
     freshness: 'fresh',
     silent: false,
+    silenceKnown: true,
     canControl: true,
     descriptor: null,
     values: { 'light.isOn': true },
@@ -93,7 +96,7 @@ describe('frameHostOf', () => {
 
     const [{ value, stale }] = listener.mock.calls[0]
     expect(Object.keys(value).sort()).toEqual(
-      ['availability', 'canControl', 'descriptor', 'freshness', 'id', 'name', 'roomId', 'roomName', 'silent', 'type', 'values'],
+      ['availability', 'canControl', 'capabilities', 'id', 'name', 'roomId', 'roomName', 'silent', 'type', 'values'],
     )
     expect(stale).toBe(true)
   })
@@ -120,7 +123,13 @@ describe('frameHostOf', () => {
 })
 
 describe('mock host', () => {
-  const host = createMockHost({ value: (key) => `value of ${key}`, history: (key) => ({ of: key }) })
+  const answered = (key: string) => ({
+    fromUtc: `from ${key}`,
+    toUtc: `to ${key}`,
+    telemetry: [],
+    stateEvents: [],
+  })
+  const host = createMockHost({ value: (key) => `value of ${key}`, history: answered })
 
   it('answers from placeholder data and sends nothing', async () => {
     const value = vi.fn()
@@ -131,10 +140,65 @@ describe('mock host', () => {
 
     expect(value).toHaveBeenCalledWith({ status: 'ready', value: 'value of power', stale: false })
     expect(device.mock.calls[0][0]).toMatchObject({ status: 'ready', value: { id: guid(1) } })
-    await expect(host.query({ kind: 'history', deviceId: guid(1), key: 'power' })).resolves.toEqual({ of: 'power' })
+    await expect(host.query({ kind: 'history', deviceId: guid(1), key: 'power' })).resolves.toEqual(answered('power'))
     await expect(
       host.act({ kind: 'deviceCommand', deviceId: guid(1), form: 'byValue', values: {} }),
     ).resolves.toEqual({ success: true })
+  })
+
+  function placeholder() {
+    const device = vi.fn()
+    host.watchDevice(guid(1), device)
+    const [{ value }] = device.mock.calls[0] as [Extract<Snapshot<DeviceView>, { status: 'ready' }>]
+    return value
+  }
+
+  function keyed(key: string): unknown {
+    const value = vi.fn()
+    host.watchValue(guid(1), key, value)
+    return value.mock.calls[0][0].value
+  }
+
+  it('gives the placeholder device every catalogue capability with a value it allows', () => {
+    const { capabilities, values } = placeholder()
+    const catalogue: CanonicalCapabilityDescriptor[] = Object.values(canonicalCapabilityCatalog).flat()
+
+    expect(capabilities.map(({ key, kind }) => [key, kind])).toEqual(catalogue.map(({ key, kind }) => [key, kind]))
+    for (const { key, kind, min, max, allowedTokens, isCommand } of catalogue) {
+      const value = values[key]
+      if (isCommand || kind === 'TokenSet' || kind === 'Channel') expect(value, key).toBeUndefined()
+      else if (kind === 'Number') {
+        expect(value, key).toBeGreaterThanOrEqual(min ?? -Infinity)
+        expect(value, key).toBeLessThanOrEqual(max ?? Infinity)
+      } else if (kind === 'Enum') expect(allowedTokens, key).toContain(value)
+      else if (kind === 'Toggle') expect(value, key).toBeTypeOf('boolean')
+      else if (kind === 'Color') expect(value, key).toEqual({ red: 255, green: 180, blue: 80 })
+      else expect(value, key).toBeTypeOf('string')
+    }
+  })
+
+  it('raises no alarm with the values of the placeholder device', () => {
+    const { values } = placeholder()
+
+    expect(values).toMatchObject({
+      'sensor.carbonMonoxide': 0,
+      'smokecodetector.coPpm': 0,
+      'gasdetector.gasConcentration': 0,
+      'appliance.error': '',
+      'evcharger.fault': '',
+    })
+  })
+
+  it('values each channel of the placeholder device, and a version 1 watch reads the same', () => {
+    const { capabilities, values } = placeholder()
+
+    const channels = capabilities.find(({ key }) => key === 'switch.channels')?.channels
+    expect(channels?.map(({ number }) => number)).toEqual([1, 2])
+    expect(values['switch.channels[2].isOn']).toBeTypeOf('boolean')
+    expect(values['outlet.channels[1].brightness']).toBeTypeOf('number')
+    for (const [key, value] of Object.entries(values)) expect(keyed(key), key).toEqual(value)
+    expect(keyed('vendor_key')).toBe('value of vendor_key')
+    expect(keyed('constructor')).toBe('value of constructor')
   })
 
   it('configures a preview with the defaults and one placeholder device per device binding', () => {

@@ -1,5 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ThemeModeToggle } from '../../../components/ThemeModeToggle'
 import { renderWithTheme } from '../../../test/render'
 import { WidgetFrame, type FrameManifest } from './WidgetFrame'
 import { useAuthStore } from '../../auth/authStore'
@@ -14,7 +15,31 @@ const manifest: FrameManifest = {
   capabilities: ['realtime'],
 }
 
-afterEach(() => vi.restoreAllMocks())
+const version2: FrameManifest = { ...manifest, minSdkVersion: '1.20.0' }
+
+function switchTheme() {
+  fireEvent.click(screen.getByLabelText('Toggle color scheme'))
+}
+
+function systemTheme(initial: 'light' | 'dark') {
+  const listeners = new Set<(event: { matches: boolean }) => void>()
+  const query = {
+    matches: initial === 'dark',
+    addListener: (listener: (event: { matches: boolean }) => void) => listeners.add(listener),
+    removeListener: (listener: (event: { matches: boolean }) => void) => listeners.delete(listener),
+  }
+  vi.stubGlobal('matchMedia', () => query)
+  return (next: 'light' | 'dark') => {
+    query.matches = next === 'dark'
+    act(() => listeners.forEach((listener) => listener(query)))
+  }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
 
 function iframe() {
   return screen.getByTitle('Lamp widget') as HTMLIFrameElement
@@ -39,11 +64,17 @@ function mount(props: Partial<Parameters<typeof WidgetFrame>[0]> = {}) {
     host: fake.host,
     ...props,
   }
-  const view = renderWithTheme(<WidgetFrame {...base} />)
+  const tree = (next: Partial<Parameters<typeof WidgetFrame>[0]> = {}) => (
+    <>
+      <ThemeModeToggle />
+      <WidgetFrame {...base} {...next} />
+    </>
+  )
+  const view = renderWithTheme(tree())
   return {
     ...fake,
     unmount: view.unmount,
-    rerender: (next: Partial<Parameters<typeof WidgetFrame>[0]>) => view.rerender(<WidgetFrame {...base} {...next} />),
+    rerender: (next: Partial<Parameters<typeof WidgetFrame>[0]>) => view.rerender(tree(next)),
   }
 }
 
@@ -55,11 +86,16 @@ describe('WidgetFrame', () => {
     expect(iframe()).toHaveAttribute('src', '/runtime.html')
   })
 
-  it('shows no frame for a version it does not know', () => {
-    mount({ manifest: { ...manifest, sdk: 3 } })
+  it.each([
+    ['without minSdkVersion', {}, 1],
+    ['with minSdkVersion', { minSdkVersion: '1.20.0' }, 2],
+  ])('serves a manifest %s as that version of the API', async (_name, declared, sdk) => {
+    mount({ manifest: { ...manifest, ...declared } })
 
-    expect(screen.getByText('This widget needs a newer version of Reeve')).toBeInTheDocument()
-    expect(screen.queryByTitle('Lamp widget')).not.toBeInTheDocument()
+    const { frame } = sayHello()
+
+    expect((await frame.welcome).sdk).toBe(sdk)
+    frame.port.close()
   })
 
   it('merges the bindings into the configuration it hands over, over the port alone', async () => {
@@ -119,6 +155,54 @@ describe('WidgetFrame', () => {
 
     expect(watches[0].stopped).toBe(true)
     expect(later.posted).not.toHaveBeenCalled()
+  })
+
+  it('shows a version 2 widget in the theme of Reeve, and a change of it in the same frame', async () => {
+    mount({ manifest: version2 })
+    switchTheme()
+    const before = iframe()
+    expect(before.style.colorScheme).toBe('light')
+    const { frame } = sayHello()
+
+    expect(await frame.welcome).toMatchObject({ sdk: 2, theme: 'dark' })
+    expect(iframe().style.colorScheme).toBe('dark')
+    switchTheme()
+    await frame.settled()
+
+    expect(iframe()).toBe(before)
+    expect(iframe().style.colorScheme).toBe('light')
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([{ type: 'theme', theme: 'light' }])
+    frame.port.close()
+  })
+
+  it('follows the system where Reeve does', async () => {
+    const turn = systemTheme('dark')
+    localStorage.setItem('mui-mode', 'system')
+    mount({ manifest: version2 })
+    const { frame } = sayHello()
+
+    expect(await frame.welcome).toMatchObject({ theme: 'dark' })
+    turn('light')
+    await frame.settled()
+
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([{ type: 'theme', theme: 'light' }])
+    expect(iframe().style.colorScheme).toBe('light')
+    frame.port.close()
+  })
+
+  it('gives a version 1 widget no theme, neither in the frame nor on it', async () => {
+    mount()
+    switchTheme()
+    const style = iframe().getAttribute('style')
+    const { frame } = sayHello()
+    switchTheme()
+    await frame.settled()
+
+    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', lamp } })
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([])
+    expect(iframe().getAttribute('style')).toBe(style)
+    expect(iframe().style.colorScheme).toBeFalsy()
+    frame.port.close()
   })
 
   it('tells the session about the loads of the frame', async () => {

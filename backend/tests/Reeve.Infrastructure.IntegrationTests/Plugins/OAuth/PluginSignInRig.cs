@@ -91,12 +91,6 @@ internal sealed class PluginSignInRig : IAsyncDisposable
         services.GetRequiredService<PluginOAuthClientTokenStore>().SaveAsync(
             InstanceId, new OAuthClientTokenSet(access, refresh, Time.GetUtcNow() + lifetime, "scope"), CancellationToken.None);
 
-    public async Task SignInAgainAsync(string access, string? refresh, TimeSpan lifetime)
-    {
-        await SignInAsync(access, refresh, lifetime);
-        await services.GetRequiredService<OAuthReauthAlert>().ReauthorisedAsync(InstanceId, Guid.NewGuid(), CancellationToken.None);
-    }
-
     public async Task<OAuthFreshness> EnsureFreshAsync(bool force = false, CancellationToken stopping = default)
     {
         await using var scope = services.CreateAsyncScope();

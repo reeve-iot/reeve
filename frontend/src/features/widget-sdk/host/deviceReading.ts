@@ -39,7 +39,8 @@ export function openDeviceReading(client: QueryClient, changed: () => void, { id
       if (error) return isRemovedTarget(error) ? { status: 'missing' } : { status: 'failed', message: error.message }
       if (!data) return { status: 'loading' }
       const listing = silenceListing(list?.result().data ?? [], data.id)
-      return { status: 'ready', value: viewOf(data, isSilentDevice(data.deviceType, listing)), stale }
+      const known = !silenceDependsOnListing(data.deviceType) || (list?.result().isFetched ?? false)
+      return { status: 'ready', value: viewOf(data, isSilentDevice(data.deviceType, listing), known), stale }
     },
     observes: (query) => detail.observes(query) || (list?.observes(query) ?? false),
     reopen: (query) => {

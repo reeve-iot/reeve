@@ -184,6 +184,77 @@ public sealed class AuthServiceTests
         await action.Should().ThrowAsync<InvalidCredentialsException>();
     }
 
+    [Theory]
+    [InlineData("change")]
+    [InlineData("bootstrap")]
+    [InlineData("create")]
+    [InlineData("create behind a gate")]
+    public async Task A_password_change_whose_sessions_cannot_be_ended_is_not_made(string change)
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_password_change_whose_sessions_cannot_be_ended_is_not_made) + change);
+        var context = await SeedSignedInAccountAsync(dbContext, change);
+        var held = await dbContext.LocalCredentials.AsNoTracking().Select(credential => credential.PasswordHash).ToListAsync();
+        await RefusingTrigger.RefuseAsync(dbContext, "DELETE", "auth.user_sessions");
+        var sessionStore = Substitute.For<ISessionStore>();
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => ChangeOwnPasswordAsync(context, sessionStore, change));
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.LocalCredentials.Select(credential => credential.PasswordHash).ToListAsync()).Should().Equal(held);
+        (await dbContext.UserSessions.CountAsync()).Should().Be(1);
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(Arg.Any<Guid>());
+    }
+
+    [Theory]
+    [InlineData("change")]
+    [InlineData("bootstrap")]
+    [InlineData("create")]
+    [InlineData("create behind a gate")]
+    public async Task A_password_change_removes_the_session_rows_and_announces_them(string change)
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_password_change_removes_the_session_rows_and_announces_them) + change);
+        var context = await SeedSignedInAccountAsync(dbContext, change);
+        var sessionStore = Substitute.For<ISessionStore>();
+
+        await ChangeOwnPasswordAsync(context, sessionStore, change);
+
+        dbContext.ChangeTracker.Clear();
+        var credential = await dbContext.LocalCredentials.SingleAsync();
+        context.PasswordHasher.VerifyPassword("NewPassword!456", credential.PasswordHash).Should().BeTrue();
+        (await dbContext.UserSessions.AnyAsync()).Should().BeFalse();
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(context.User.Id);
+    }
+
+    private static async Task<SeededAuthContext> SeedSignedInAccountAsync(ReeveDbContext dbContext, string change)
+    {
+        var password = change is "change" or "bootstrap" ? "ChangeMeNow!123" : null;
+        var context = await SeedUserAsync(dbContext, "member", password, mustChangePassword: change == "bootstrap", SeedIds.HouseholdMemberRoleId);
+        dbContext.UserSessions.Add(new UserSession
+        {
+            Key = Guid.NewGuid().ToString("N"),
+            UserId = context.User.Id,
+            UserName = context.User.UserName,
+            CreatedAt = context.Clock.UtcNow,
+            ExpiresAt = context.Clock.UtcNow.AddDays(1),
+        });
+        await dbContext.SaveChangesAsync();
+        return context;
+    }
+
+    private static Task ChangeOwnPasswordAsync(SeededAuthContext context, ISessionStore sessionStore, string change)
+    {
+        var service = context.CreateAuthService(sessionStore: sessionStore);
+        return change switch
+        {
+            "change" => service.ChangePasswordAsync(context.User.Id, "ChangeMeNow!123", "NewPassword!456"),
+            "bootstrap" => service.ChangeBootstrapPasswordAsync(
+                context.TokenService.IssueBootstrapPasswordChangeToken(context.User, context.Clock.UtcNow).Token, "ChangeMeNow!123", "NewPassword!456"),
+            "create" => service.CreatePasswordAsync(context.User.Id, "NewPassword!456"),
+            "create behind a gate" => service.CreatePasswordAsync(context.User.Id, "NewPassword!456", _ => Task.FromResult(true)),
+            _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
+        };
+    }
+
     [Fact]
     public async Task LogoutAsync_records_audit_entry_for_current_user()
     {
@@ -454,7 +525,7 @@ public sealed class AuthServiceTests
         {
             StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
             CallbackBaseUrl = "http://localhost:5000"
-        }), new LoginAttemptGate(clock, Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded);
+        }), new LoginAttemptGate(clock, Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded, Substitute.For<Reeve.Application.Authentication.ISessionStore>());
         var challenge = await authService.CreateOidcChallengeAsync(new OidcChallengeRequest(providerId));
 
         var response = await authService.HandleOidcCallbackAsync(new OidcCallbackQuery(challenge.State, "code-456", null, null), challenge.SignedPkcePayload);
@@ -1501,14 +1572,14 @@ public sealed class AuthServiceTests
     {
         private readonly LoginAttemptGate loginGate = LoginAttemptGates.InMemory(Clock, new LoginLockoutOptions { MaxAttempts = MaxAttempts });
 
-        public AuthService CreateAuthService(bool administratorPasswordSignIn = false, LoginLockoutOptions? lockout = null, Reeve.Application.Configuration.IOidcSettingsReader? oidcReader = null, ITotpService? totpService = null)
+        public AuthService CreateAuthService(bool administratorPasswordSignIn = false, LoginLockoutOptions? lockout = null, Reeve.Application.Configuration.IOidcSettingsReader? oidcReader = null, ITotpService? totpService = null, ISessionStore? sessionStore = null)
         {
             return new AuthService(DbContext, PasswordHasher, new PasswordPolicyValidator(), TokenService, Clock, oidcReader ?? new Reeve.Tests.Shared.OidcConfigFromStore(StoreOf(DbContext)), Options.Create(new OidcOptions
             {
                 StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
                 CallbackBaseUrl = "http://localhost:5000",
                 AdministratorPasswordSignIn = administratorPasswordSignIn
-            }), lockout is null ? loginGate : LoginAttemptGates.InMemory(Clock, lockout), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(DbContext, AccessViews.Over(DbContext), HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded);
+            }), lockout is null ? loginGate : LoginAttemptGates.InMemory(Clock, lockout), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(DbContext, AccessViews.Over(DbContext), HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded, sessionStore ?? Substitute.For<ISessionStore>());
         }
     }
 

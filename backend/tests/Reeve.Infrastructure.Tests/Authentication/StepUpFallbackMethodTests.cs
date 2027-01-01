@@ -459,7 +459,7 @@ public sealed class StepUpFallbackMethodTests
                     new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock),
                 new InMemoryOidcHandoffStore(clock),
                 Options.Create(new BabyMonitorOptions()),
-                Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded);
+                Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded, Substitute.For<Reeve.Application.Authentication.ISessionStore>());
         }
     }
 }

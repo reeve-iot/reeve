@@ -33,7 +33,7 @@ public sealed class RepositoryHostRefusalTests
         db: null!, auditWriter: null!, clock: null!, httpClientFactory: null!, objectStorageProvider: null!,
         hostPolicy: HostPolicy(), credentialStore: null!, ociClient: null!, ssrfGuard: Egress(egressHosts),
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>());
+        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static ResourceIndexService Indexes(params string[] egressHosts) => new(
         db: null!, hostPolicy: HostPolicy(), repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), materialization: null!, auditWriter: null!,

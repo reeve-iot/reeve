@@ -15,12 +15,10 @@ namespace Reeve.Api.Controllers;
 [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
 public sealed class UserPasswordController(
     IAuthService authService,
-    ISessionStore sessionStore,
     IAuditWriter auditWriter,
     IStepUpService stepUpService) : ReeveControllerBase
 {
     private readonly IAuthService authService = authService;
-    private readonly ISessionStore sessionStore = sessionStore;
     private readonly IAuditWriter auditWriter = auditWriter;
     private readonly IStepUpService stepUpService = stepUpService;
 
@@ -51,11 +49,9 @@ public sealed class UserPasswordController(
         {
             await authService.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, cancellationToken: cancellationToken);
 
-            await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
-
             await auditWriter.WriteAsync(
                 new AuditEntry(userId, "auth.password.self-service.changed", "User", userId),
-                cancellationToken);
+                CancellationToken.None);
 
             return NoContent();
         }
@@ -116,11 +112,9 @@ public sealed class UserPasswordController(
                 commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.CreatePassword, token),
                 cancellationToken: cancellationToken);
 
-            await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
-
             await auditWriter.WriteAsync(
                 new AuditEntry(userId, "auth.password.self-service.created", "User", userId),
-                cancellationToken);
+                CancellationToken.None);
 
             return NoContent();
         }

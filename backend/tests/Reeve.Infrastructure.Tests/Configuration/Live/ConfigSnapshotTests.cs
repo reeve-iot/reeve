@@ -78,7 +78,7 @@ public sealed class ConfigSnapshotTests
         await LoadAsync(1);
         var failing = snapshot.ReloadAsync(new HashSet<Type> { typeof(int) }, CancellationToken.None);
         (await loads.NextAsync()).SetException(new InvalidOperationException("no database"));
-        await failing.Guarded().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await failing.Invoking(task => task.Guarded()).Should().ThrowAsync<InvalidOperationException>().WithMessage("no database");
 
         var next = snapshot.ReloadAsync(new HashSet<Type> { typeof(string) }, CancellationToken.None);
         (await loads.NextAsync()).SetResult([2]);

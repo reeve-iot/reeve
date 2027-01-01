@@ -22,8 +22,12 @@ internal sealed class WidgetGalleryService(
     IOptions<WidgetGalleryOptions> options,
     IObjectStorageProvider objectStorageProvider,
     IAppVersionProvider appVersion,
-    IFeatureConfig<IndexesConfig> indexes) : IWidgetGalleryService
+    IFeatureConfig<IndexesConfig> indexes,
+    IHostRuntimeVersion host) : IWidgetGalleryService
 {
+    private const string Compatible = "compatible";
+    private const string NeedsUpdate = "needs-update";
+
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private IObjectStorage WidgetStorage => objectStorageProvider.ForCore("widgets");
@@ -59,7 +63,9 @@ internal sealed class WidgetGalleryService(
             if (manifestEntry == null)
                 continue;
 
-            var extendedManifest = await ReadExtendedManifestAsync(entry, cancellationToken);
+            var contentJson = await ReadBlobAsync(entry.ContentKey, cancellationToken);
+            var extendedManifest = contentJson != null ? ParseExtended(contentJson) : null;
+            var sdk = WidgetSdkCompatibility.Judge(contentJson, manifestEntry.Name, host);
             var category = extendedManifest?.Category;
             var screenshotUrl = extendedManifest?.Screenshots?.FirstOrDefault();
 
@@ -74,18 +80,19 @@ internal sealed class WidgetGalleryService(
 
             var installedVersion = latestInstall?.InstalledVersion;
 
-            if (!MatchesCompatibility(filter, extendedManifest))
+            if (!MatchesCompatibility(filter, extendedManifest, sdk))
                 continue;
 
             var installCount = aggregator.GetCount(entry.RepositoryId, entry.WidgetId);
 
             var listing = withdrawals.Of(entry.Repository);
-            var updateAvailable = listing.OffersUpdate(installedVersion, entry.Version);
+            var updateAvailable = Admits(sdk) && listing.OffersUpdate(installedVersion, entry.Version);
             result.Add(BuildItem(entry, manifestEntry, installedVersion, updateAvailable, category, screenshotUrl, installCount) with
             {
                 Origin = listing.Origin(indexNames),
                 Yanked = listing.IsWithdrawn(entry.Version),
                 InstalledYanked = listing.IsWithdrawn(installedVersion),
+                SdkCompatibility = sdk,
             });
         }
 
@@ -134,6 +141,8 @@ internal sealed class WidgetGalleryService(
         var listing = (await IndexWithdrawals.LoadAsync(db, [entry.Repository.OwnerIndexId], cancellationToken))
             .Of(entry.Repository);
 
+        var sdk = WidgetSdkCompatibility.Judge(contentJson, manifestEntry.Name, host);
+
         string? sourceUrl = null;
         if (!string.IsNullOrWhiteSpace(entry.Repository.Url))
         {
@@ -152,7 +161,7 @@ internal sealed class WidgetGalleryService(
             manifestEntry.Description,
             entry.IsTampered,
             installedVersion,
-            listing.OffersUpdate(installedVersion, entry.Version),
+            Admits(sdk) && listing.OffersUpdate(installedVersion, entry.Version),
             contentJson ?? "{}",
             category,
             screenshotUrl,
@@ -162,7 +171,10 @@ internal sealed class WidgetGalleryService(
             extendedManifest?.ChangelogUrl,
             sourceUrl,
             listing.IsWithdrawn(entry.Version),
-            listing.IsWithdrawn(installedVersion));
+            listing.IsWithdrawn(installedVersion))
+        {
+            SdkCompatibility = sdk,
+        };
     }
 
     public async Task<IReadOnlyCollection<WidgetGalleryInstalledDto>> GetInstalledAsync(CancellationToken cancellationToken = default)
@@ -177,6 +189,7 @@ internal sealed class WidgetGalleryService(
         var result = new List<WidgetGalleryInstalledDto>();
         foreach (var inst in installations)
         {
+            var sdk = await JudgeInstalledAsync(inst.Id, inst.WidgetId, cancellationToken);
             result.Add(new WidgetGalleryInstalledDto(
                 inst.Id,
                 inst.RepositoryId,
@@ -185,7 +198,10 @@ internal sealed class WidgetGalleryService(
                 inst.InstalledVersion,
                 inst.InstalledUtc,
                 0,
-                withdrawals.Of(inst.Repository).IsWithdrawn(inst.InstalledVersion)));
+                withdrawals.Of(inst.Repository).IsWithdrawn(inst.InstalledVersion))
+            {
+                SdkCompatibility = sdk,
+            });
         }
 
         return result;
@@ -208,14 +224,16 @@ internal sealed class WidgetGalleryService(
         var result = new List<InstalledWidgetChoiceDto>(installations.Count);
         foreach (var installation in installations)
         {
-            var manifestJson = await ReadBlobAsync(WidgetInstallation.InstallationManifestKey(installation.Id), cancellationToken);
-            var name = manifestJson == null ? null : ParseManifest(manifestJson)?.Name;
+            var name = await ReadInstalledNameAsync(installation.Id, installation.WidgetId, cancellationToken);
             result.Add(new InstalledWidgetChoiceDto(
                 installation.Id,
                 installation.RepositoryId,
                 installation.WidgetId,
-                string.IsNullOrWhiteSpace(name) ? installation.WidgetId : name,
-                installation.InstalledVersion));
+                name,
+                installation.InstalledVersion)
+            {
+                SdkCompatibility = await JudgeAsync(WidgetInstallation.InstallationContentKey(installation.Id), name, cancellationToken),
+            });
         }
 
         return result;
@@ -237,11 +255,37 @@ internal sealed class WidgetGalleryService(
         var latestVersion = latest?.Version ?? installation.InstalledVersion;
         var listing = (await IndexWithdrawals.LoadAsync(db, [installation.Repository.OwnerIndexId], cancellationToken))
             .Of(installation.Repository);
-        var hasUpdate = latest is { IsTampered: false } && listing.OffersUpdate(installation.InstalledVersion, latestVersion);
+        var sdk = latest is null ? null : await JudgeAsync(latest.ContentKey, installation.WidgetId, cancellationToken);
+        var hasUpdate = latest is { IsTampered: false } && Admits(sdk) && listing.OffersUpdate(installation.InstalledVersion, latestVersion);
 
         return new WidgetGalleryUpdateCheckDto(
-            hasUpdate, installation.InstalledVersion, latestVersion, listing.IsWithdrawn(latestVersion));
+            hasUpdate, installation.InstalledVersion, latestVersion, listing.IsWithdrawn(latestVersion))
+        {
+            SdkCompatibility = sdk,
+        };
     }
+
+    private async Task<string> ReadInstalledNameAsync(Guid installationId, string widgetId, CancellationToken cancellationToken)
+    {
+        var manifestJson = await ReadBlobAsync(WidgetInstallation.InstallationManifestKey(installationId), cancellationToken);
+        var name = manifestJson == null ? null : ParseManifest(manifestJson)?.Name;
+        return string.IsNullOrWhiteSpace(name) ? widgetId : name;
+    }
+
+    private async Task<WidgetSdkCompatibilityDto?> JudgeAsync(string contentKey, string widgetName, CancellationToken cancellationToken) =>
+        WidgetSdkCompatibility.Judge(await ReadBlobAsync(contentKey, cancellationToken), widgetName, host);
+
+    private async Task<WidgetSdkCompatibilityDto?> JudgeInstalledAsync(Guid installationId, string widgetId, CancellationToken cancellationToken)
+    {
+        var contentJson = await ReadBlobAsync(WidgetInstallation.InstallationContentKey(installationId), cancellationToken);
+        if (!WidgetSdkCompatibility.NeedsJudging(contentJson))
+            return null;
+
+        var name = await ReadInstalledNameAsync(installationId, widgetId, cancellationToken);
+        return WidgetSdkCompatibility.Judge(contentJson, name, host);
+    }
+
+    private static bool Admits(WidgetSdkCompatibilityDto? sdk) => sdk is not { Compatible: false };
 
     private async Task<string?> ReadBlobAsync(string key, CancellationToken ct)
     {
@@ -287,12 +331,6 @@ internal sealed class WidgetGalleryService(
         return manifestJson == null ? null : ParseManifest(manifestJson);
     }
 
-    private async Task<WidgetExtendedManifest?> ReadExtendedManifestAsync(WidgetCacheEntry entry, CancellationToken cancellationToken)
-    {
-        var contentJson = await ReadBlobAsync(entry.ContentKey, cancellationToken);
-        return contentJson != null ? ParseExtended(contentJson) : null;
-    }
-
     private static bool MatchesCategory(WidgetGalleryFilterDto filter, WidgetManifestEntry manifestEntry, string? category)
     {
         if (!string.IsNullOrWhiteSpace(filter.Category) &&
@@ -318,12 +356,14 @@ internal sealed class WidgetGalleryService(
         return nameMatch || descMatch || tagMatch;
     }
 
-    private bool MatchesCompatibility(WidgetGalleryFilterDto filter, WidgetExtendedManifest? extendedManifest)
+    private bool MatchesCompatibility(WidgetGalleryFilterDto filter, WidgetExtendedManifest? extendedManifest, WidgetSdkCompatibilityDto? sdk)
     {
         if (string.IsNullOrWhiteSpace(filter.CompatibilityStatus))
             return true;
 
-        var compat = ComputeCompatibilityStatus(extendedManifest);
+        var compat = sdk is null
+            ? ComputeCompatibilityStatus(extendedManifest)
+            : sdk.Compatible ? Compatible : NeedsUpdate;
         return string.Equals(compat, filter.CompatibilityStatus, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -341,10 +381,10 @@ internal sealed class WidgetGalleryService(
 
     private string ComputeCompatibilityStatus(WidgetExtendedManifest? manifest)
     {
-        if (manifest == null) return "compatible";
+        if (manifest == null) return Compatible;
         var range = CompatibilityRange.Parse(manifest.MinBackendVersion, manifest.MaxBackendVersion);
-        if (!range.IsConstrained) return "compatible";
-        return range.Includes(appVersion.Version) ? "compatible" : "needs-update";
+        if (!range.IsConstrained) return Compatible;
+        return range.Includes(appVersion.Version) ? Compatible : NeedsUpdate;
     }
 
     private sealed class WidgetExtendedManifest

@@ -97,7 +97,7 @@ public sealed class WorkflowServiceTests
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private WorkflowService CreateServiceWithNotifyBlock(Reeve.Infrastructure.Persistence.ReeveDbContext db,
@@ -105,21 +105,21 @@ public sealed class WorkflowServiceTests
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private WorkflowService CreateServiceWithDeviceBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _deviceBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _deviceBlockRegistry), _clock, _deviceBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_deviceBlockRegistry, null), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _deviceBlockRegistry), _clock, _deviceBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_deviceBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private WorkflowService CreateServiceWithBuiltInBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _builtInBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private async Task AdmitRunAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid workflowId, Guid owner)
@@ -750,7 +750,7 @@ public sealed class WorkflowServiceTests
             .Should().Be(switchedOn ? 1 : 0);
         var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, alerts,
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
 
         await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
 
@@ -808,7 +808,7 @@ public sealed class WorkflowServiceTests
             Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
         var workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, alerts,
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         var automations = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: alerts,
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
@@ -918,7 +918,7 @@ public sealed class WorkflowServiceTests
         var service = new WorkflowService(db, db.WorkflowStore(), editor,
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator,
             Substitute.For<IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null),
-            DeploymentCapabilities.All);
+            DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         var request = new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: !publishesADraft);
 
         if (publishesADraft)
@@ -1247,7 +1247,7 @@ public sealed class WorkflowServiceTests
             [new IfElseBlockFactory(), new RoomBlockFactory()],
             [], true);
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All);
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
 
         var blockTypes = await service.GetBlockTypesAsync(CancellationToken.None);
 
@@ -1310,6 +1310,162 @@ public sealed class WorkflowServiceTests
 
         await act.Should().ThrowAsync<WorkflowNotFoundException>();
     }
+
+    public enum PublishingOperation
+    {
+        UpdateWithAutoPublish,
+        Publish,
+        Rollback,
+    }
+
+    [Theory]
+    [InlineData(PublishingOperation.UpdateWithAutoPublish)]
+    [InlineData(PublishingOperation.Publish)]
+    [InlineData(PublishingOperation.Rollback)]
+    public async Task A_publish_whose_inputs_hold_cannot_be_stored_publishes_nothing_and_holds_when_asked_again(
+        PublishingOperation operation)
+    {
+        var db = TestDbContextFactory.Create(
+            nameof(A_publish_whose_inputs_hold_cannot_be_stored_publishes_nothing_and_holds_when_asked_again) + operation);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var seededInputs = operation == PublishingOperation.Rollback ? RoomAndTargetParameters : RoomParameter;
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, seededInputs, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var alerts = Substitute.For<IDeviceModelAlerts>();
+        var service = CreateServiceWithNotifyBlock(db, alerts);
+        var update = new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV2, RoomAndTargetParameters, null,
+            AutoPublish: operation == PublishingOperation.UpdateWithAutoPublish);
+        if (operation == PublishingOperation.Publish)
+            await service.UpdateWorkflowAsync(userId, workflow.Id, update);
+        if (operation == PublishingOperation.Rollback)
+            await service.UpdateWorkflowAsync(userId, workflow.Id,
+                new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV2, RoomParameter, null, AutoPublish: true));
+        var currentBefore = await CurrentVersionAsync(db, workflow.Id);
+        await RefusingTrigger.RefuseAsync(db, "INSERT", "automation.automation_holds");
+        Func<Task> publish = operation switch
+        {
+            PublishingOperation.UpdateWithAutoPublish => () => service.UpdateWorkflowAsync(userId, workflow.Id, update),
+            PublishingOperation.Publish => () => service.PublishWorkflowAsync(userId, workflow.Id),
+            _ => () => service.RollbackWorkflowAsync(userId, workflow.Id, 1),
+        };
+
+        await RefusingTrigger.ShouldBeRefusedAsync(publish);
+
+        (await CurrentVersionAsync(db, workflow.Id)).Should().Be(currentBefore);
+        (await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(row => row.Id == workflow.Id)).DraftVersionId
+            .Should().NotBeNull();
+        (await db.AutomationHolds.AsNoTracking().AnyAsync(hold => hold.AutomationId == automationId)).Should().BeFalse();
+        await alerts.DidNotReceiveWithAnyArgs().AutomationHoldsChangedAsync(default!, default, default);
+
+        await RefusingTrigger.AllowAsync(db, "automation.automation_holds");
+        if (operation == PublishingOperation.Rollback)
+            await service.RollbackWorkflowAsync(userId, workflow.Id, 1);
+        else
+            await service.PublishWorkflowAsync(userId, workflow.Id);
+
+        (await CurrentVersionAsync(db, workflow.Id)).Should().NotBe(currentBefore!.Value);
+        (await db.AutomationHolds.AsNoTracking().SingleAsync(hold => hold.AutomationId == automationId)).Reason
+            .Should().Be(AutomationDisabledReasons.WorkflowInputsChanged);
+        await alerts.ReceivedWithAnyArgs(1).AutomationHoldsChangedAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task A_publish_that_changes_no_inputs_places_nothing()
+    {
+        var db = TestDbContextFactory.Create(nameof(A_publish_that_changes_no_inputs_places_nothing));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var alerts = Substitute.For<IDeviceModelAlerts>();
+        var service = CreateServiceWithNotifyBlock(db, alerts);
+        await RefusingTrigger.RefuseAsync(db, "INSERT", "automation.automation_holds");
+
+        var updated = await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV2, RoomParameter, null, AutoPublish: true));
+
+        updated.VersionPublished.Should().BeTrue();
+        updated.Cascade.Should().BeNull();
+        await alerts.DidNotReceiveWithAnyArgs().AutomationHoldsChangedAsync(default!, default, default);
+    }
+
+    private static Task<Guid?> CurrentVersionAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid workflowId) =>
+        db.WorkflowStore().Workflows.AsNoTracking().Where(row => row.Id == workflowId).Select(row => row.CurrentVersionId)
+            .SingleAsync();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_workflow_whose_switch_row_cannot_be_stored_does_not_exist(bool imports)
+    {
+        var db = TestDbContextFactory.Create(nameof(A_workflow_whose_switch_row_cannot_be_stored_does_not_exist) + imports);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        await db.SaveChangesAsync();
+        var service = CreateServiceWithNotifyBlock(db);
+        Func<Task<CreateWorkflowResponse>> add = imports
+            ? () => service.ImportWorkflowAsync(userId, ImportOf(NotifyDefinitionV1, "New one"))
+            : () => service.CreateWorkflowAsync(userId, new CreateWorkflowRequest("New one", null, NotifyDefinitionV1, null, null));
+        await RefusingTrigger.RefuseAsync(db, "INSERT", "automation.workflow_enabled_states");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(add);
+
+        (await db.WorkflowStore().Workflows.AsNoTracking().AnyAsync(row => row.Name == "New one")).Should().BeFalse();
+
+        await RefusingTrigger.AllowAsync(db, "automation.workflow_enabled_states");
+        var added = await add();
+
+        (await db.WorkflowEnabledStates.AsNoTracking().SingleAsync(state => state.WorkflowId == added.Workflow.Id)).IsEnabled
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_import_with_an_unmapped_device_arrives_switched_off()
+    {
+        var db = TestDbContextFactory.Create(nameof(An_import_with_an_unmapped_device_arrives_switched_off));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        await db.SaveChangesAsync();
+        var service = CreateServiceWithDeviceBlocks(db);
+
+        var imported = await service.ImportWorkflowAsync(userId, ImportOf(DefinitionNamingDevice(Guid.NewGuid()), "Unmapped"));
+
+        (await db.WorkflowEnabledStates.AsNoTracking().SingleAsync(state => state.WorkflowId == imported.Workflow.Id)).IsEnabled
+            .Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_import_in_a_host_transaction_stores_the_switch_row_with_it(bool commits)
+    {
+        var db = TestDbContextFactory.Create(nameof(An_import_in_a_host_transaction_stores_the_switch_row_with_it) + commits);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        await db.SaveChangesAsync();
+        var service = CreateServiceWithNotifyBlock(db);
+        Guid workflowId;
+
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            workflowId = (await service.ImportWorkflowAsync(userId, ImportOf(NotifyDefinitionV1, "Bundled"))).Workflow.Id;
+            if (commits)
+                await transaction.CommitAsync();
+        }
+
+        db.ClearBoth();
+        (await db.WorkflowStore().Workflows.AsNoTracking().AnyAsync(row => row.Id == workflowId)).Should().Be(commits);
+        (await db.WorkflowEnabledStates.AsNoTracking().AnyAsync(state => state.WorkflowId == workflowId)).Should().Be(commits);
+    }
+
+    private static string DefinitionNamingDevice(Guid deviceId) =>
+        $$$"""{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"TestDeviceBlock","position":{"x":0,"y":0},"configuration":{"DeviceId":"{{{deviceId}}}"}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+
+    private WorkflowImportRequest ImportOf(string definitionJson, string name) =>
+        new(new WorkflowExportDto("1.0", _now, name, null, definitionJson, null, null, null, null), null, null, null, null);
 
     [Fact]
     public async Task ValidateWorkflowImportAsync_returns_empty_results_for_empty_definition()

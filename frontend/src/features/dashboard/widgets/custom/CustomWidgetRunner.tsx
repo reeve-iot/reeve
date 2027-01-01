@@ -2,7 +2,12 @@ import { useMemo, useState } from 'react'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import type { CustomWidget } from '../../types'
 import { useAuthStore } from '../../../auth/authStore'
-import { customWidgetRuntimeUrl, useCustomWidgetManifest } from '../../../widgets/useCustomWidgetManifest'
+import {
+  customWidgetRuntimeUrl,
+  useCustomWidgetManifest,
+  useCustomWidgetSdkVerdict,
+} from '../../../widgets/useCustomWidgetManifest'
+import { widgetSdkRefusal } from '../../../widgets/widgetSdk'
 import { boundDeviceIds } from '../../../widget-sdk/frame/bindings'
 import { frameHostOf } from '../../../widget-sdk/frame/frameHost'
 import { WidgetFrame } from '../../../widget-sdk/frame/WidgetFrame'
@@ -23,6 +28,7 @@ interface CustomWidgetRunnerProps {
 
 export function CustomWidgetRunner({ widget, isDesignMode = false, readOnly = false }: CustomWidgetRunnerProps) {
   const { manifest, isLoading, error, hasSource } = useCustomWidgetManifest(widget)
+  const sdk = useCustomWidgetSdkVerdict(widget, manifest)
   const viewer = useWidgetHost()
   const liveHost = useMemo(() => frameHostOf(viewer), [viewer])
   const userId = useAuthStore((state) => state.user?.id)
@@ -45,7 +51,7 @@ export function CustomWidgetRunner({ widget, isDesignMode = false, readOnly = fa
     )
   }
 
-  if (isLoading) {
+  if (isLoading || sdk.isPending) {
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', minHeight: 100 }}>
         <CircularProgress size={24} />
@@ -53,15 +59,26 @@ export function CustomWidgetRunner({ widget, isDesignMode = false, readOnly = fa
     )
   }
 
-  if (error) {
+  const readError = error ?? sdk.error
+  if (readError) {
     return (
       <Box sx={{ p: 2, color: 'errorText.main' }}>
-        <Typography variant="body2">{manifestErrorText(error)}</Typography>
+        <Typography variant="body2">{manifestErrorText(readError)}</Typography>
       </Box>
     )
   }
 
   if (!manifest) return null
+
+  const refusal = widgetSdkRefusal(sdk.verdict)
+  if (refusal) {
+    return (
+      <Box sx={{ p: 2, height: '100%', overflow: 'auto', color: 'errorText.main' }}>
+        <Typography variant="subtitle2">{refusal.label}</Typography>
+        <Typography variant="body2">{refusal.message}</Typography>
+      </Box>
+    )
+  }
 
   return (
     <WidgetFrame

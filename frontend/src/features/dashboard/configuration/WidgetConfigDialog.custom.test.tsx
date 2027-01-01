@@ -6,6 +6,7 @@ import { queryClient } from '../../../lib/queryClient'
 import { apiClient } from '../../../lib/api'
 import { WidgetConfigDialog } from './WidgetConfigDialog'
 import type { CustomWidget } from '../types'
+import { TOO_OLD_MESSAGE, tooOld } from '../../../test/widgetSdk'
 
 const emptyCustomWidget: CustomWidget = {
   id: 'w1',
@@ -82,5 +83,18 @@ describe('WidgetConfigDialog — custom widget', () => {
     await user.click(await screen.findByRole('option', { name: /Room Light Group/i }))
 
     expect(await screen.findByLabelText(/title/i)).toBeInTheDocument()
+  })
+
+  it('says why a widget does not fit and offers no preview of it', async () => {
+    vi.spyOn(apiClient.widgets, 'getInstalledChoices').mockResolvedValue([{ ...installed[0], sdkCompatibility: tooOld }])
+    const user = setupUser()
+    render(<WidgetConfigDialog open widget={emptyCustomWidget} onClose={() => {}} onSave={() => {}} />)
+
+    await user.click(within(await screen.findByTestId('custom-widget-source')).getByRole('combobox'))
+    await user.click(await screen.findByRole('option', { name: /Room Light Group v1\.0\.0 — Needs a newer Reeve backend/ }))
+
+    expect(await screen.findByText(TOO_OLD_MESSAGE)).toBeInTheDocument()
+    expect(await screen.findByLabelText(/title/i)).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Preview' })).toBeDisabled()
   })
 })

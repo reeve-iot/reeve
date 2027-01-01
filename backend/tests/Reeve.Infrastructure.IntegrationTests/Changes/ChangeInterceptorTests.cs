@@ -12,6 +12,7 @@ using Npgsql;
 using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Integrations;
@@ -22,6 +23,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Editor;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using Xunit;
@@ -341,6 +343,44 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
         await transaction.CommitAsync();
 
         changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
+    }
+
+    [Fact]
+    public async Task A_row_that_joins_a_write_of_the_workflow_editor_is_announced_together_with_it_or_not_at_all()
+    {
+        var announced = new List<(ChangeSet Changes, bool Stored)>();
+        var channel = Substitute.For<IChangeChannel>();
+        channel.PublishAsync(Arg.Any<ChangeSet>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await using var observer = Open();
+            announced.Add((call.Arg<ChangeSet>(), await observer.WorkflowEnabledStates.AnyAsync()));
+        });
+        var interceptor = new ChangeInterceptor(() => channel, NullLogger<ChangeInterceptor>.Instance);
+        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseNpgsql(connectionString).UseTimescaleDb().AddChangeInterceptor(interceptor).Options);
+        await using var workflowDb = WorkflowContextForTests.Over(connectionString, interceptor, BulkWriteTagger.Shared);
+        var companions = new WorkflowWriteCompanionSlot();
+        var editor = WorkflowContextForTests.EditorFor(
+            db, new WorkflowBlockRegistry([], [], true),
+            transaction: new ReeveWorkflowEditorTransaction(db, workflowDb, companions), workflowContext: workflowDb);
+        using var accompanied = companions.Accompany(new SwitchRowOfNewWorkflow(db, workflowDb, enabled: true));
+        var create = () => editor.CreateAsync(userId, new CreateWorkflowRequest(
+            "Night", null, SeededWorkflow.StartOnly, null, null, null, null, null, null, null, null, null));
+
+        await RefusingTrigger.RefuseAsync(db, "INSERT", "automation.workflow_enabled_states");
+        await RefusingTrigger.ShouldBeRefusedAsync(create);
+        await RefusingTrigger.AllowAsync(db, "automation.workflow_enabled_states");
+        announced.Should().BeEmpty();
+
+        var created = await create();
+
+        var (changesOfBoth, stored) = announced
+            .Where(item => item.Changes.EntitiesOf(ConfigGroup.Workflows)!.Contains(typeof(WorkflowEnabledState)))
+            .Should().ContainSingle().Subject;
+        stored.Should().BeTrue();
+        changesOfBoth.EntitiesOf(ConfigGroup.Workflows).Should().BeEquivalentTo(
+            [typeof(ReeveWorkflow.Core.Model.Workflow), typeof(WorkflowEnabledState)]);
+        changesOfBoth.Changes.Should().Contain(new Change(ChangeKind.Workflow, created.Workflow.Id));
     }
 
     [Fact]

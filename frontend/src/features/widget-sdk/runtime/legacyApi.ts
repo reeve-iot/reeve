@@ -8,7 +8,7 @@ interface Subscription {
   delivered: { value: unknown } | null
 }
 
-const DECLARES_VERSION_2 = 'This widget declares "sdk": 2 in the manifest: use window.reeve.connect()'
+const DECLARES_VERSION_2 = 'This widget declares "minSdkVersion" in the manifest: use window.reeve.connect()'
 
 function commandValues(action: string, params: unknown): Record<string, unknown> {
   if (params !== null && typeof params === 'object' && !Array.isArray(params)) {
@@ -36,7 +36,7 @@ export function legacyApi(connection: Promise<Connection>) {
     connection.then((opened) => (opened.sdk === 1 ? opened : Promise.reject(new Error(DECLARES_VERSION_2))))
 
   const run = (use: (opened: Connection) => void) => {
-    void version1().then(use, (refusal: Error) => console.warn(refusal.message))
+    void version1().then(use, (error_: Error) => console.warn(error_.message))
   }
 
   const open = (opened: Connection, deviceId: string, key: string): Subscription => {

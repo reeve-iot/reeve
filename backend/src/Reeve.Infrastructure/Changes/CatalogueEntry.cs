@@ -12,31 +12,34 @@ internal abstract record IdSource
 
     public sealed record OwnKey : IdSource;
 
-    public sealed record Owner(string Property) : IdSource;
+    public sealed record Owner(string Property) : IdSource
+    {
+        public override string? Column => Property;
+    }
 
-    public sealed record Left(string Property) : IdSource;
+    public sealed record Left(string Property) : IdSource
+    {
+        public override string? Column => Property;
+    }
 
     public sealed record Unnamed : IdSource;
 
-    public string? Column => this switch
-    {
-        Owner owner => owner.Property,
-        Left left => left.Property,
-        _ => null,
-    };
+    public virtual string? Column => null;
 }
 
 internal abstract record ColumnFilter(IReadOnlySet<string> Properties)
 {
-    public sealed record AllExcept(IReadOnlySet<string> Properties) : ColumnFilter(Properties);
-
-    public sealed record Only(IReadOnlySet<string> Properties) : ColumnFilter(Properties);
-
-    public bool Counts(string property) => this switch
+    public sealed record AllExcept(IReadOnlySet<string> Properties) : ColumnFilter(Properties)
     {
-        Only => Properties.Contains(property),
-        _ => !Properties.Contains(property),
-    };
+        public override bool Counts(string property) => !Properties.Contains(property);
+    }
+
+    public sealed record Only(IReadOnlySet<string> Properties) : ColumnFilter(Properties)
+    {
+        public override bool Counts(string property) => Properties.Contains(property);
+    }
+
+    public abstract bool Counts(string property);
 }
 
 internal sealed record GroupRule(ConfigGroup Group, IReadOnlyList<string> Properties);
