@@ -335,7 +335,9 @@ The directory holds the host's migration chain, applied at boot. A few operation
 `plugin_installations`, `plugin_auto_update_subscriptions` and `rooms`, the retention policy on the
 `device_telemetry_hourly` aggregate, the two foreign keys into `automation.workflows`, the two journal indexes on
 the workflow library's execution tables, and the `dashboards.view` grant to the Household Member role. Every column
-default is declared in the model, so a regeneration keeps them.
+default is declared in the model, so a regeneration keeps them. The third foreign key into `automation.workflows`, the
+cascading one of `workflow_enabled_states`, is written by hand in `RemoveWorkflowSwitchWithWorkflow`: the library's table
+is not in the host's model.
 
 ### Raw SQL in a migration
 

@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20270101173519_AddBusinessEvents")]
-partial class _20270101173519_AddBusinessEvents
+[Migration("20270101223722_AddBusinessEvents")]
+partial class _20270101223722_AddBusinessEvents
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -5585,7 +5585,7 @@ partial class _20270101173519_AddBusinessEvents
                     .HasColumnType("integer")
                     .HasColumnName("attempts");
 
-                b.Property<string[]>("FailingDomains")
+                b.PrimitiveCollection<string[]>("FailingDomains")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("failing_domains");

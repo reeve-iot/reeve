@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Reeve.Infrastructure.Migrations;
 
 /// <inheritdoc />
-public partial class _20270101173519_AddBusinessEvents : Migration
+public partial class _20270101223722_AddBusinessEvents : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
