@@ -63,9 +63,12 @@ internal sealed class BulkWriteTagger : IQueryExpressionInterceptor
     {
         var row = bulk.Method.GetGenericArguments()[0];
         var entity = model.FindEntityType(row) ?? throw Unreadable($"a bulk statement over {row.Name}, which is not an entity");
-        var groups = bulk.Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)
-            ? ConfigTables.OfDelete(entity)
-            : ConfigTables.OfUpdate(entity, AssignedBy(bulk.Arguments[1])).ToHashSet();
+        IReadOnlySet<ConfigGroup> groups = bulk.Method.Name switch
+        {
+            nameof(EntityFrameworkQueryableExtensions.ExecuteDelete) => ConfigTables.OfDelete(entity),
+            _ when ConfigTables.OfRow(entity).Any() => ConfigTables.OfUpdate(entity, AssignedBy(bulk.Arguments[1])).ToHashSet(),
+            _ => new HashSet<ConfigGroup>(),
+        };
         if (groups.Count == 0)
         {
             return bulk;

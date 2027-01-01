@@ -258,6 +258,33 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_setter_named_at_run_time_runs_on_an_entity_no_rule_watches()
+    {
+        await using var db = Open();
+        var name = nameof(AuditEntry.EventType);
+
+        await db.Set<AuditEntry>().ExecuteUpdateAsync(row => row.SetProperty(entry => EF.Property<string>(entry, name), "renamed"));
+
+        changes.Taken().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_upsert_that_declares_nothing_is_stopped_on_a_context_that_announces()
+    {
+        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseNpgsql(connectionString)
+            .UseTimescaleDb()
+            .AddInterceptors(Interceptor())
+            .Options);
+
+        await FluentActions.Awaiting(() => db.RuntimeSettings
+                .Upsert(new RuntimeSettingsEntity { Category = "test", Key = "undeclared", Value = "1", UpdatedUtc = Moment })
+                .On(row => new { row.Category, row.Key })
+                .RunAsync())
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*declares nothing*");
+    }
+
+    [Fact]
     public async Task A_declared_statement_is_announced_and_the_next_one_of_the_context_is_not()
     {
         await using var db = Open();

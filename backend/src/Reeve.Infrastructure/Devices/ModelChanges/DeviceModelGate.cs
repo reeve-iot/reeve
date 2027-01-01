@@ -4,15 +4,15 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Application.Generations;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
+using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Application.Generations;
-using Reeve.Infrastructure.Configuration.Watching;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 

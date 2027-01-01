@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration.Watching;
 
@@ -24,11 +25,15 @@ internal sealed class ConfigWriteGuard : IObserver<DiagnosticListener>, IObserve
             {
                 CommandSource: CommandSource.ExecuteSqlRaw or CommandSource.FromSqlQuery, Context: { } context,
             } eventData
-            && !eventData.Command.CommandText.Contains(LibraryUpsertAlias, StringComparison.Ordinal))
+            && (!eventData.Command.CommandText.Contains(LibraryUpsertAlias, StringComparison.Ordinal) || Announces(context)))
         {
             Check(context, eventData.Command, eventData);
         }
     }
+
+    private static bool Announces(DbContext context) =>
+        context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors?
+            .OfType<ConfigChangeInterceptor>().Any() is true;
 
     public void OnCompleted()
     {

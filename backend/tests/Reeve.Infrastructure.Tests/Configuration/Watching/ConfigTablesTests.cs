@@ -49,9 +49,12 @@ public sealed class ConfigTablesTests
 
     public static TheoryData<Type, ConfigGroup[]> Deletions => new()
     {
-        { typeof(LogicalDevice), [ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.References] },
+        {
+            typeof(LogicalDevice),
+            [ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.References, ConfigGroup.Matter, ConfigGroup.BabyMonitor]
+        },
         { typeof(Scene), [ConfigGroup.Matter, ConfigGroup.References, ConfigGroup.Access] },
-        { typeof(User), [ConfigGroup.Access, ConfigGroup.Geofences] },
+        { typeof(User), [ConfigGroup.Access, ConfigGroup.Geofences, ConfigGroup.Deliveries, ConfigGroup.BabyMonitor] },
         { typeof(Home), [ConfigGroup.Home, ConfigGroup.Devices, ConfigGroup.Matter] },
         { typeof(WorkflowVersion), [ConfigGroup.Workflows, ConfigGroup.References] },
     };
@@ -64,7 +67,7 @@ public sealed class ConfigTablesTests
     [Theory]
     [MemberData(nameof(Deletions))]
     public void A_delete_reaches_the_groups_its_foreign_keys_change(Type entity, ConfigGroup[] groups) =>
-        ConfigTables.OfDelete(EntityOf(entity)).Should().Contain(groups);
+        ConfigTables.OfDelete(EntityOf(entity)).Should().BeEquivalentTo(groups);
 
     [Fact]
     public void A_delete_of_a_row_nothing_depends_on_belongs_to_its_own_groups() =>

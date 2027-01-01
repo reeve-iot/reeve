@@ -1028,7 +1028,7 @@ A write service saves and does nothing else. `ConfigChangeInterceptor` watches t
 - A write goes through one of the three contexts. A command on a connection of its own is not seen, nor is a change the database makes by itself other than through a foreign key.
 - A delete also announces what its foreign keys change, as the EF model declares them: everything behind `Cascade`, and for `SetNull` the groups that watch the key's property.
 - A bulk statement that affected no row announces nothing.
-- A bulk statement names the property it sets directly (`row => row.Name`, or `EF.Property` with a constant name) and runs over an entity, not over a projection. Any other shape throws when EF compiles the query.
+- A bulk statement names the property it sets directly (`row => row.Name`, or `EF.Property` with a constant name) and runs over an entity, not over a projection. When the entity is watched, any other shape of its setters throws when EF compiles the query, and a bulk statement over anything that is not an entity always throws.
 - The infrastructure and API integration tests check every raw command a context runs: one that writes a watched column without declaring its group fails. This covers only the paths a test runs.
 
 Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, which loads the attached helpers, so that their detachment is saved and announced beside the device.

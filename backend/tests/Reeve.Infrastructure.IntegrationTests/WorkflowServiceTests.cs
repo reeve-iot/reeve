@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +14,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
