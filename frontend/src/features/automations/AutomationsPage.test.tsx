@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,8 +14,8 @@ import {
 } from '../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
-import { flushPending } from '../../test/settle'
-import { relayDeviceModelFindingsChanged } from '../../lib/deviceFindingsEvents'
+
+import { changesFrom } from '../../test/changes'
 import { findingEditorRoute } from '../alerts/findingLinks'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 
@@ -405,7 +405,8 @@ describe('AutomationsPage', () => {
       expect(screen.getByText(modelSentence)).toBeInTheDocument()
 
       findingsCleared = true
-      act(() => relayDeviceModelFindingsChanged({ deviceId, objects: [{ objectType: 'automation', objectId: testIds.testAutomation }] }))
+      const tellChanged = changesFrom()
+      tellChanged('DeviceFinding')
 
       await waitFor(() => expect(screen.queryByTestId('model-finding-badge')).not.toBeInTheDocument())
       expect(screen.getByText(modelSentence)).toBeInTheDocument()
@@ -503,9 +504,7 @@ describe('AutomationsPage', () => {
       expect(await screen.findByText(modelSentence)).toBeInTheDocument()
 
       holds = []
-      const connections = (globalThis as Record<string, unknown>).__signalRConns as Array<{ url: string; on: { mock: { calls: Array<[string, (payload: unknown) => void]> } } }>
-      const adminHub = connections.filter((connection) => connection.url.endsWith('/hubs/admin')).at(-1)!
-      act(() => adminHub.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]({ alertId: testIds.testAutomation }))
+      changesFrom()('Automation')
 
       await waitFor(() => expect(screen.queryByText(modelSentence)).not.toBeInTheDocument())
       expect(screen.getByText('Enabled')).toBeInTheDocument()
@@ -529,24 +528,12 @@ describe('AutomationsPage', () => {
       const history = [...queryKeys.automationExecutions(testIds.testAutomation), 'page-0']
       queryClient.setQueryData(history, { items: [] })
       const before = list.mock.calls.length
+      const tellChanged = changesFrom()
 
-      act(() => relayDeviceModelFindingsChanged({ deviceId, objects: [{ objectType: 'automation', objectId: testIds.testAutomation }] }))
+      tellChanged('DeviceFinding')
 
       await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(before))
       expect(queryClient.getQueryState(history)?.isInvalidated).toBe(false)
-    })
-
-    it('ignores a push about a scene', async () => {
-      const list = vi.spyOn(apiClient.automations, 'list').mockResolvedValue(automationsFixture)
-      vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
-      await renderApp({ path: '/app/automations' })
-      await screen.findByText('Test Automation')
-      const before = list.mock.calls.length
-
-      act(() => relayDeviceModelFindingsChanged({ deviceId, objects: [{ objectType: 'scene', objectId: testIds.testAutomation }] }))
-      await flushPending()
-
-      expect(list.mock.calls).toHaveLength(before)
     })
 
     it('shows no badge for an automation without findings', async () => {

@@ -1,7 +1,7 @@
 import { HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, type RestartLoop } from './hubConnection'
 
-const METHODS = ['WorkloadStatusChanged', 'AlertsChanged', 'HelperValueChanged'] as const
+const METHODS = ['AlertsChanged'] as const
 
 type AdminHubMethod = (typeof METHODS)[number]
 type EventHandler = (payload: unknown) => void

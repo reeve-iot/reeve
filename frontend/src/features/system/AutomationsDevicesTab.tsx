@@ -5,7 +5,6 @@ import type { Alert } from '../../contracts/alertContracts'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { AutomationHoldNotice } from '../automations/AutomationHoldList'
-import { useRefreshAutomationsOnAlerts } from '../automations/useRefreshAutomationsOnAlerts'
 import { FINDING_OBJECT_LABELS, findingEditorRoute } from '../alerts/findingLinks'
 import { useCanViewModelFindings, useModelFindings } from '../alerts/useModelFindings'
 import { BoxesSkeleton, BoxStack, LoadFailure, SystemTab, type BoxEntry } from './BoxStack'
@@ -61,7 +60,6 @@ function alertExtra(alert: Alert) {
 
 function Content() {
   const status = useSystemStatus()
-  useRefreshAutomationsOnAlerts()
   if (!status.data) return status.error ? null : <BoxesSkeleton />
   const entries: BoxEntry[] = []
   for (const id of BOX_IDS) {

@@ -8,7 +8,7 @@ import { render } from '../../../test/render'
 import { server } from '../../../test/server'
 import { flushPending, settleQueries } from '../../../test/settle'
 import { signInWith } from '../../../test/widgetWatch'
-import { useDeviceRealtimeSync } from '../../devices/useDeviceRealtimeSync'
+import { useDataHub } from '../../realtime/useDataHub'
 import { noteRealtimeConnected, noteRealtimeLost, noteRealtimeUpToDate, resetRealtimeConnection } from '../../devices/realtimeConnectionStore'
 import { BASIC_AVAILABILITY_REFETCH_MS } from '../../devices/typedDevicesQuery'
 import type { HostDeviceView } from '../contract/refs'
@@ -450,7 +450,7 @@ describe('a push while the device is being read', () => {
 
   async function connectHub() {
     signInWith()
-    renderHook(() => useDeviceRealtimeSync())
+    renderHook(() => useDataHub())
     await flushPending()
     const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: ReturnType<typeof vi.fn> }
     return connection.on.mock.calls.find((call) => call[0] === 'deviceStateChanged')![1] as (event: unknown) => void

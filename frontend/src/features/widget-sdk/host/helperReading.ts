@@ -2,7 +2,7 @@ import { QueryObserver, replaceEqualDeep, type QueryClient } from '@tanstack/rea
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
-import { helperQueryOptions, subscribe } from '../../helpers/helperRealtime'
+import { helperQueryOptions } from '../../helpers/helperRealtime'
 import type { HelperRef, HelperView } from '../contract/refs'
 import { canChangeHelper, deviceDecidingAccess, helperView, type HelperAccess } from './helperView'
 import { mayAny, observe, type Reading } from './reading'
@@ -16,18 +16,8 @@ function observeDevice(client: QueryClient, id: string, changed: () => void) {
 }
 
 export function openHelperReading(client: QueryClient, changed: () => void, { id }: HelperRef): Reading<HelperView> {
-  let unsubscribeHub: (() => void) | null = null
   let device: ReturnType<typeof observeDevice> | null = null
   let value: HelperView | undefined
-
-  const followHub = () => {
-    const mayRead = mayAny('helpers.manage', 'dashboards.view')
-    if (mayRead) unsubscribeHub ??= subscribe(client)
-    else {
-      unsubscribeHub?.()
-      unsubscribeHub = null
-    }
-  }
 
   const entry = () => list.result().data?.find((helper) => helper.id === id)
 
@@ -40,7 +30,6 @@ export function openHelperReading(client: QueryClient, changed: () => void, { id
     device = needed === null ? null : observeDevice(client, needed, changed)
   }
 
-  followHub()
   const list = observe(
     () =>
       new QueryObserver(client, {
@@ -89,15 +78,12 @@ export function openHelperReading(client: QueryClient, changed: () => void, { id
       else device?.reopen()
     },
     permissionsChanged: () => {
-      followHub()
-      followDevice()
+          followDevice()
     },
     close: () => {
       settleAbsence()
       list.close()
       device?.close()
-      unsubscribeHub?.()
-      unsubscribeHub = null
     },
   }
 }

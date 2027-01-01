@@ -1,3 +1,4 @@
+import { changesFrom } from '../../test/changes'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -658,6 +659,18 @@ describe('WorkflowsPage — publish cascade', () => {
     await user.click(within(notice).getByRole('button', { name: /close/i }))
     expect(screen.queryByTestId('workflow-open-error')).not.toBeInTheDocument()
     expect(router.state.location.search).toBe('')
+  })
+
+  it('says a workflow deleted while open no longer exists, once it is read again', async () => {
+    mockEditorEnvironment()
+    await renderApp({ path: `/app/workflows?edit=${summaryA.id}` })
+    await waitFor(() => expect(screen.getByTestId('editor-workflow-id')).toHaveTextContent(summaryA.id))
+    vi.spyOn(apiClient.workflows, 'get').mockRejectedValue(new ApiError('Not Found', 404))
+
+    changesFrom()('Workflow')
+
+    expect(await screen.findByTestId('workflow-open-error', {}, { timeout: 4_000 })).toHaveTextContent('This workflow does not exist')
+    expect(screen.queryByTestId('mock-workflow-editor')).not.toBeInTheDocument()
   })
 
   it('says why a workflow could not be opened when the server fails', async () => {

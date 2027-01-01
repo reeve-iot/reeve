@@ -20,14 +20,6 @@ async function flushAsync() {
   }
 }
 
-function fire(conn: MockConn, method: string, payload: unknown = {}) {
-  const handler = conn.on.mock.calls.find((call) => call[0] === method)?.[1] as
-    | ((payload: unknown) => void)
-    | undefined
-  expect(handler).toBeDefined()
-  handler!(payload)
-}
-
 describe('adminHub — shared connection', () => {
   const releases: Array<() => void> = []
 
@@ -52,33 +44,20 @@ describe('adminHub — shared connection', () => {
     subscribe(['AlertsChanged'], () => {})
     const first = getLastConn()
 
-    subscribe(['WorkloadStatusChanged'], () => {})
+    subscribe(['AlertsChanged'], () => {})
     await flushAsync()
 
     expect(getLastConn()).toBe(first)
     expect(first.start).toHaveBeenCalledTimes(1)
   })
 
-  it('routes a push only to the subscribers that asked for that method', async () => {
-    const alerts = vi.fn()
-    const workloads = vi.fn()
-    subscribe(['AlertsChanged'], alerts)
-    subscribe(['WorkloadStatusChanged'], workloads)
-    await flushAsync()
-
-    fire(getLastConn(), 'AlertsChanged')
-
-    expect(alerts).toHaveBeenCalledTimes(1)
-    expect(workloads).not.toHaveBeenCalled()
-  })
-
-  it('listens for every method the server sends, so none is unknown to a page that does not use it', async () => {
+  it('listens for what the server sends as soon as it connects', async () => {
     subscribe(['AlertsChanged'], () => {})
     await flushAsync()
 
     const registered = getLastConn().on.mock.calls.map((call) => call[0])
 
-    expect(registered).toEqual(['WorkloadStatusChanged', 'AlertsChanged', 'HelperValueChanged'])
+    expect(registered).toEqual(['AlertsChanged'])
   })
 
   it('tells subscribers when the connection comes up so they can re-read what they missed', async () => {
@@ -142,14 +121,14 @@ describe('adminHub — shared connection', () => {
     getLastConn().state = 'Connected'
     const onConnected = vi.fn()
 
-    subscribe(['WorkloadStatusChanged'], () => {}, onConnected)
+    subscribe(['AlertsChanged'], () => {}, onConnected)
 
     expect(onConnected).toHaveBeenCalledExactlyOnceWith({ firstStart: false })
   })
 
   it('stops the connection once the last subscriber releases it', async () => {
     const release = subscribe(['AlertsChanged'], () => {})
-    const other = subscribe(['WorkloadStatusChanged'], () => {})
+    const other = subscribe(['AlertsChanged'], () => {})
     await flushAsync()
 
     const conn = getLastConn()

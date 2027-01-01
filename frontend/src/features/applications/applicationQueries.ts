@@ -1,9 +1,7 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
-import { subscribeToAdminHub } from '../../lib/adminHub'
 import { queryKeys } from '../../lib/queryKeys'
-import { workloadQueryKeys } from '../workloads/queryKeys'
 
 export function manifestJsonOf(deploymentJson: string | null | undefined): string | null {
   return deploymentJson ? `{"deployment":${deploymentJson}}` : null
@@ -31,19 +29,6 @@ export function useRefreshLaggingType(typeLags: boolean): void {
   useEffect(() => {
     if (typeLags) void queryClient.invalidateQueries({ queryKey: queryKeys.applications.types })
   }, [typeLags, queryClient])
-}
-
-export function useApplicationsRealtimeSync(): void {
-  const queryClient = useQueryClient()
-
-  useEffect(() => {
-    const invalidate = () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.list })
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
-    }
-
-    return subscribeToAdminHub(['WorkloadStatusChanged'], invalidate, invalidate)
-  }, [queryClient])
 }
 
 export function useSingletonApplication(typeId: string, enabled = true) {

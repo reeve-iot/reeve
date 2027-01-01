@@ -1,5 +1,6 @@
+import { changesFrom } from '../../test/changes'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { render } from '../../test/render'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -31,11 +32,12 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <BasicAutomationsPage />
     </QueryClientProvider>,
   )
+  return client
 }
 
 afterEach(() => {
@@ -92,12 +94,11 @@ describe('BasicAutomationsPage', () => {
     useAuthStore.getState().setAuthenticated(buildUser(['automations.manage']))
     let holds = [{ reason: 'device model', detail: null, placedAtUtc: '2026-08-05T10:00:00Z' }]
     vi.spyOn(apiClient.automations, 'list').mockImplementation(async () => [{ ...automation(MORNING_ID, 'Morning routine'), holds }] as never)
-    renderPage()
+    const client = renderPage()
     expect(await screen.findByText('On hold because a device it uses changed.')).toBeInTheDocument()
 
     holds = []
-    const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: { mock: { calls: Array<[string, (payload: unknown) => void]> } } }
-    act(() => connection.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]({ alertId: MORNING_ID }))
+    changesFrom(client)('Automation')
 
     await waitFor(() => expect(screen.queryByText('On hold because a device it uses changed.')).not.toBeInTheDocument())
   })

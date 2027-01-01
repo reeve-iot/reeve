@@ -40,7 +40,6 @@ import { ConfigFlowDialog } from './ConfigFlowDialog'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
 import { workloadQueryKeys } from '../workloads/queryKeys'
-import { useWorkloadRealtimeSync } from '../workloads/useWorkloadRealtimeSync'
 import { unsettledWorkloadOf } from './pluginWorkloadHealth'
 import { formatTimestamp } from '../../lib/formatDate'
 
@@ -524,7 +523,6 @@ export function PluginsPage() {
     enabled: canView,
     throwOnError: false,
   })
-  useWorkloadRealtimeSync()
   const operationOf = usePluginOperations(canView)
 
   const [activeTab, setActiveTab] = useState<TabValue>('instances')

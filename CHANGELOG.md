@@ -9,6 +9,8 @@ checked against.
 
 Added:
 
+- **What somebody else changes shows at once.** The web application updates names, rooms, scenes, dashboards,
+  automations, permissions, plugin status and the like without a reload.
 - **A new API for custom widgets.** A widget whose manifest names `minSdkVersion` gets `window.reeve`, with live device
   views, commands, history and the theme, and is held to the `capabilities` it declares. Its types and a test mock are
   the npm package `@reeve-iot/widget-sdk`. Widgets without `minSdkVersion` keep the earlier API

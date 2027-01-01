@@ -2,10 +2,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { screen, waitFor, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../../test/userEvent'
-import { act } from '@testing-library/react'
+
 import { http, HttpResponse } from 'msw'
 import { server } from '../../../test/server'
-import { relayDeviceModelFindingsChanged } from '../../../lib/deviceFindingsEvents'
+import { changesFrom } from '../../../test/changes'
 import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/http'
 import { queryClient } from '../../../lib/queryClient'
@@ -1330,7 +1330,8 @@ describe('LogicalDeviceDetailPage typed-list invalidation', () => {
       expect(screen.getByText('Channel 2 no longer exists')).toBeInTheDocument()
 
       open = [...open, finding('34343434-3434-4343-8343-343434343434', 'scene', 'Scene lost a feature')]
-      act(() => relayDeviceModelFindingsChanged({ deviceId: testIds.logicalKitchenLight, objects: [{ objectType: 'scene', objectId: otherDevice }] }))
+      const tellChanged = changesFrom()
+      tellChanged('DeviceFinding')
 
       expect(await screen.findByText('Scene lost a feature')).toBeInTheDocument()
     })

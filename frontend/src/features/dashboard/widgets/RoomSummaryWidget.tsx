@@ -18,7 +18,7 @@ import { RoomStatusBand } from './room/RoomStatusBand'
 import { RoomQuickActions } from './room/RoomQuickActions'
 import { RoomDeviceCard } from './room/RoomDeviceCard'
 import { describeSceneActivation } from '../../scenes/sceneActivationNotice'
-import type { AutomationNotification } from '../../devices/useDeviceRealtimeSync'
+import type { AutomationNotification } from '../../realtime/useDataHub'
 import { useAct } from '../../widget-sdk/react/useAct'
 import { useWatch } from '../../widget-sdk/react/useWatch'
 

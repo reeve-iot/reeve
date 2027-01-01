@@ -180,13 +180,15 @@ that cannot be sent is logged and not repeated; the client gets the definition w
 
 ## Client rules
 
-- **On a reconnect or a restart after a drop, invalidate the device-detail queries currently in the cache at
-  once, one per visible device, and refetch each device list once, at a random moment within five seconds.**
-  Pushes missed during the gap are not replayed, and a list query does not refetch by itself when its stale time
-  expires, so the lists (typed devices, physical devices, the paged logical lists, the scene forms' bulk device
-  read) are read again once, together with every query on screen whose last read failed. The random delay
-  spreads the clients that reconnect together after a backend restart; a list refetch per device or per push is
-  a thundering herd on a large inventory. The first connection refetches no list.
+- **After a reconnect or a restart after a drop, and after `changesMissed`, everything is read again by one rule.**
+  Pushes missed during the gap are not replayed. At a random moment within five seconds the web application reads
+  `me`, marks every query stale and reads what is on screen once. The random delay spreads the clients that
+  reconnect together after a backend restart. The first connection reads only the cached device details and the
+  helpers read before it.
+- **After [`changed`](#what-changed), read what shows that kind.** The web application collects messages for 100 ms,
+  reads the matching queries on screen and marks the others stale. A query in its first load is read again when
+  that load ends, otherwise the change is lost. A change of `Access` that concerns the signed-in user reads
+  everything, `me` included.
 - **A push is written to the cache again once a fetch of the same entry that was in flight when it landed
   settles.** A command's follow-up read can reach the database just before the device's state frame is ingested
   and still be answered after the push, which would put the older state over the newer one. The push is the newer

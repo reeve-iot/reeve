@@ -19,7 +19,7 @@ import { ApiError } from '../../lib/http'
 import { createGlobalMutationCache, queryClient as appQueryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore } from '../auth/authStore'
-import { useDeviceRealtimeSync, type AutomationNotification } from '../devices/useDeviceRealtimeSync'
+import { useDataHub, type AutomationNotification } from '../realtime/useDataHub'
 import { DeviceTile } from './DeviceTile'
 import {
   answerCriticalConfirmation,
@@ -2830,7 +2830,7 @@ describe('favourite star', () => {
 
 describe('a device-state push that lands while the post-command read is in flight', () => {
   function RealtimeHousehold({ queryFn }: { queryFn: () => Promise<TypedDeviceSummary[]> }) {
-    useDeviceRealtimeSync()
+    useDataHub()
     return <HouseholdTile queryFn={queryFn} />
   }
 

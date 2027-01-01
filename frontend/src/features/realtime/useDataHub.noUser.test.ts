@@ -2,7 +2,7 @@ import { renderHook, act } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { useAuthStore } from '../auth/authStore'
-import { useDeviceRealtimeSync } from './useDeviceRealtimeSync'
+import { useDataHub } from './useDataHub'
 
 type MockConn = {
   on: ReturnType<typeof vi.fn>
@@ -26,7 +26,7 @@ async function flushAsync() {
   }
 }
 
-describe('useDeviceRealtimeSync', () => {
+describe('useDataHub', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -51,7 +51,7 @@ describe('useDeviceRealtimeSync', () => {
   it('opens no connection when there is no authenticated user', async () => {
     useAuthStore.setState({ status: 'unknown', user: null })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     expect(getLastConn()).toBeUndefined()

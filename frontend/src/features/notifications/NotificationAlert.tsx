@@ -1,6 +1,6 @@
 import Alert, { type AlertProps } from '@mui/material/Alert'
 import Typography from '@mui/material/Typography'
-import type { AutomationNotification } from '../devices/useDeviceRealtimeSync'
+import type { AutomationNotification } from '../realtime/useDataHub'
 import { CameraEventMedia } from '../devices/camera/CameraEventMedia'
 import { Timestamp } from '../../lib/Timestamp'
 

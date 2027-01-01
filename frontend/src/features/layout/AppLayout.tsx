@@ -31,7 +31,7 @@ import { useAuthStore } from '../auth/authStore'
 import { endSession } from '../auth/endSession'
 import { filterNavByMode, mergePluginNavGroup, type NavigationItem } from './pluginNav'
 import { dashboardItem, navigationGroups } from './navConfig'
-import { useDeviceRealtimeSync, type AutomationNotification } from '../devices/useDeviceRealtimeSync'
+import { useDataHub, type AutomationNotification } from '../realtime/useDataHub'
 import { useAttention } from '../alerts/useAttention'
 import { AlertBubble } from '../alerts/AlertBubble'
 import { canSeeSystemPage } from '../system/systemTabs'
@@ -321,7 +321,7 @@ export function AppLayout() {
     document.getElementById('main-content')?.focus({ preventScroll: true })
   }, [location.key])
 
-  useDeviceRealtimeSync()
+  useDataHub()
   useDeepLinkConsumesCriticalLanding(POST_AUTH_LANDING_PATH)
 
   const permissions = useMemo(() => user?.permissions ?? [], [user?.permissions])

@@ -1,12 +1,15 @@
 import { renderHook, act } from '@testing-library/react'
 import { QueryObserver } from '@tanstack/react-query'
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
-import { subscribeToDeviceModelFindings } from '../../lib/deviceFindingsEvents'
+import { apiClient } from '../../lib/api'
 import { useAuthStore } from '../auth/authStore'
-import { useDeviceRealtimeSync } from './useDeviceRealtimeSync'
-import { devicePushEpoch } from './devicePushEpoch'
+import { useDataHub } from './useDataHub'
+
+beforeEach(() => {
+  vi.spyOn(apiClient.auth, 'me').mockImplementation(async () => useAuthStore.getState().user!)
+})
 
 type TestDevice = { id: string; deviceType?: string }
 
@@ -37,7 +40,7 @@ function seedTypedDevices(devices: TestDevice[]) {
   queryClient.setQueryData(queryKeys.typedDevices, devices)
 }
 
-describe('useDeviceRealtimeSync — connection', () => {
+describe('useDataHub — connection', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -64,7 +67,7 @@ describe('useDeviceRealtimeSync — connection', () => {
     seedTypedDevices([{ id: 'd1' }, { id: 'd2' }])
     queryClient.setQueryData(queryKeys.physicalDevices, [{ deviceSourceId: 's1', logicalDeviceId: 'd3' }])
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const conn = getLastConn()
@@ -89,7 +92,7 @@ describe('useDeviceRealtimeSync — connection', () => {
 
   it('exposes a per-device counter on window for e2e assertions', async () => {
     seedTypedDevices([{ id: 'd1' }])
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const conn = getLastConn()
@@ -110,39 +113,7 @@ describe('useDeviceRealtimeSync — connection', () => {
   })
 })
 
-describe('useDeviceRealtimeSync — findings relay', () => {
-  it('re-dispatches the findings push and every (re)connect as window events', async () => {
-    useAuthStore.setState({
-      status: 'authenticated',
-      user: {
-        id: '11111111-1111-1111-1111-111111111111', userName: 'test', displayName: 'Test User', email: null,
-        mustChangePassword: false, roles: [], permissions: [],
-      },
-    })
-    const pushes: unknown[] = []
-    let connects = 0
-    const unsubscribe = subscribeToDeviceModelFindings((payload) => pushes.push(payload), () => { connects += 1 })
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    const conn = getLastConn()
-    expect(connects).toBe(1)
-    const payload = { deviceId: 'd1', objects: [{ objectType: 'workflow', objectId: 'w1' }] }
-    const push = conn.on.mock.calls.find((c) => c[0] === 'deviceModelFindingsChanged')?.[1] as ((event: unknown) => void) | undefined
-    expect(push).toBeDefined()
-    push!(payload)
-    expect(pushes).toEqual([payload])
-
-    conn.onreconnected.mock.calls[0][0]()
-    expect(connects).toBe(2)
-
-    unsubscribe()
-    unmount()
-    useAuthStore.setState({ status: 'unknown', user: null })
-  })
-})
-
-describe('useDeviceRealtimeSync — canonical state merge', () => {
+describe('useDataHub — canonical state merge', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -187,7 +158,7 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
     queryClient.setQueryData(queryKeys.typedDevices, [
       { id: 'dev-1', deviceType: 'Light', capturedAtUtc: null },
     ])
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const handler = getStateChangedHandler()
@@ -225,7 +196,7 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
     const detail = { ...entry, state: { state: 'ON' }, recentCommands: [] }
     queryClient.setQueryData(queryKeys.typedDevices, [entry])
     queryClient.setQueryData(queryKeys.typedDevice('dev-1'), detail)
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
 
@@ -255,7 +226,7 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
       capturedAtUtc: null,
       recentCommands: [],
     })
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const handler = getStateChangedHandler()
@@ -281,7 +252,7 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
     queryClient.setQueryData(queryKeys.typedDevices, [
       { id: 'dev-3', deviceType: 'Light', capturedAtUtc: null, canonicalState, availabilityDescriptor: descriptor },
     ])
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const handler = getStateChangedHandler()
@@ -305,7 +276,7 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
   })
 })
 
-describe('useDeviceRealtimeSync — accessTokenFactory', () => {
+describe('useDataHub — accessTokenFactory', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -333,7 +304,7 @@ describe('useDeviceRealtimeSync — accessTokenFactory', () => {
     const getSpy = vi.spyOn(axiosApi, 'get').mockResolvedValue({ data: {} })
 
     seedTypedDevices([{ id: 'fe004-d1' }])
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     expect(getSpy).not.toHaveBeenCalledWith('/api/auth/me')
@@ -353,7 +324,7 @@ describe('useDeviceRealtimeSync — accessTokenFactory', () => {
       })
 
       seedTypedDevices([{ id: 'fe004-d3' }])
-      const { unmount } = renderHook(() => useDeviceRealtimeSync())
+      const { unmount } = renderHook(() => useDataHub())
       await act(async () => { await flushAsync() })
       const conn = getLastConn()
       const onClose = conn.onclose.mock.calls[0][0] as (error?: Error) => void
@@ -375,7 +346,7 @@ describe('useDeviceRealtimeSync — accessTokenFactory', () => {
   })
 })
 
-describe('useDeviceRealtimeSync — reconnect invalidation', () => {
+describe('useDataHub — reconnect invalidation', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -398,46 +369,33 @@ describe('useDeviceRealtimeSync — reconnect invalidation', () => {
     vi.restoreAllMocks()
   })
 
-  function listInvalidations(spy: MockInstance<typeof queryClient.invalidateQueries>) {
-    const keys = spy.mock.calls.map((call) => JSON.stringify(call[0]?.queryKey))
-    return {
-      typed: keys.filter((key) => key === JSON.stringify(queryKeys.typedDevices)).length,
-      physical: keys.filter((key) => key === JSON.stringify(queryKeys.physicalDevices)).length,
-      logical: keys.filter((key) => key === JSON.stringify(queryKeys.logicalDevices.list({}))).length,
-      perDevice: keys.filter((key) => key === JSON.stringify(queryKeys.typedDevice('p11-d1'))).length,
-      bulk: keys.filter((key) => key === JSON.stringify(queryKeys.typedDevicesBulk([]))).length,
-    }
+  function onScreen(key: readonly unknown[]) {
+    const read = vi.fn().mockResolvedValue([])
+    const release = new QueryObserver(queryClient, { queryKey: key, queryFn: read, staleTime: Infinity }).subscribe(() => {})
+    return { read, release }
   }
 
-  function seedLists() {
-    seedTypedDevices([{ id: 'p11-d1' }, { id: 'p11-d2' }])
-    queryClient.setQueryData(queryKeys.physicalDevices, [])
-    queryClient.setQueryData(queryKeys.logicalDevices.list({}), { items: [], totalCount: 0 })
-    queryClient.setQueryData(queryKeys.typedDevicesBulk(['p11-d1', 'p11-d2']), [])
-  }
-
-  it('refetches each device list and the scene bulk read once, spread after a reconnect, and the visible details at once', async () => {
-    seedLists()
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-    const conn = getLastConn()
-    const reconnected = conn.onreconnected.mock.calls[0][0] as (connectionId: string) => void
-
+  it('reads what is on screen once after reconnects in a row, within five seconds, and marks the rest stale', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
     vi.useFakeTimers()
     try {
-      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-      await act(async () => {
-        reconnected('first-id')
-        reconnected('second-id')
-        await flushAsync()
+      const shown = onScreen(queryKeys.typedDevices)
+      queryClient.setQueryData(queryKeys.physicalDevices, [])
+      const { unmount } = renderHook(() => useDataHub())
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      const conn = getLastConn()
+
+      act(() => {
+        conn.onreconnected.mock.calls[0][0]('first-id')
+        conn.onreconnected.mock.calls[0][0]('second-id')
       })
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_499) })
+      expect(shown.read).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
 
-      expect(listInvalidations(invalidateSpy)).toEqual({ typed: 0, physical: 0, logical: 0, perDevice: 2, bulk: 0 })
-
-      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
-
-      expect(listInvalidations(invalidateSpy)).toEqual({ typed: 1, physical: 1, logical: 1, perDevice: 2, bulk: 1 })
-      expect(queryClient.getQueryState(queryKeys.typedDevicesBulk(['p11-d1', 'p11-d2']))?.isInvalidated).toBe(true)
+      expect(shown.read).toHaveBeenCalledTimes(2)
+      expect(queryClient.getQueryState(queryKeys.physicalDevices)?.isInvalidated).toBe(true)
+      shown.release()
       unmount()
     } finally {
       vi.useRealTimers()
@@ -452,7 +410,7 @@ describe('useDeviceRealtimeSync — reconnect invalidation', () => {
     const count = () => { reconnects += 1 }
     window.addEventListener('reeve:realtime-reconnected', count)
     try {
-      const { unmount } = renderHook(() => useDeviceRealtimeSync())
+      const { unmount } = renderHook(() => useDataHub())
       await act(async () => { await flushAsync() })
       expect(reconnects).toBe(0)
 
@@ -480,7 +438,7 @@ describe('useDeviceRealtimeSync — reconnect invalidation', () => {
     vi.useFakeTimers()
     try {
       const release = observer.subscribe(() => {})
-      const { unmount } = renderHook(() => useDeviceRealtimeSync())
+      const { unmount } = renderHook(() => useDataHub())
       await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       expect(observer.getCurrentResult().isError).toBe(true)
 
@@ -495,40 +453,45 @@ describe('useDeviceRealtimeSync — reconnect invalidation', () => {
     }
   })
 
-  it('refetches the device lists after a restart, but not after the first connection', async () => {
+  it('reads everything again after a restart, but not after the first connection', async () => {
     const { api: axiosApi } = await import('../../lib/http')
     vi.spyOn(axiosApi, 'get').mockResolvedValue({ data: {} })
-    seedLists()
     vi.useFakeTimers()
     try {
-      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-      const { unmount } = renderHook(() => useDeviceRealtimeSync())
-      await act(async () => {
-        await flushAsync()
-        await vi.advanceTimersByTimeAsync(5_000)
-      })
-
-      expect(listInvalidations(invalidateSpy)).toMatchObject({ typed: 0, physical: 0, logical: 0, bulk: 0 })
+      const shown = onScreen(queryKeys.physicalDevices)
+      const { unmount } = renderHook(() => useDataHub())
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      expect(shown.read).toHaveBeenCalledTimes(1)
 
       const conn = getLastConn()
-      const onClose = conn.onclose.mock.calls[0][0] as (error?: Error) => void
       await act(async () => {
-        onClose(new Error('dropped'))
-        await vi.runOnlyPendingTimersAsync()
-        await flushAsync()
+        conn.onclose.mock.calls[0][0](new Error('dropped'))
+        await vi.advanceTimersByTimeAsync(11_000)
       })
-      expect(conn.start).toHaveBeenCalledTimes(2)
-      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
 
-      expect(listInvalidations(invalidateSpy)).toMatchObject({ typed: 1, physical: 1, logical: 1, bulk: 1 })
+      expect(conn.start).toHaveBeenCalledTimes(2)
+      expect(shown.read).toHaveBeenCalledTimes(2)
+      shown.release()
       unmount()
     } finally {
       vi.useRealTimers()
     }
   })
+
+  it('reads the visible device details again when the first connection comes up', async () => {
+    const detail = onScreen(queryKeys.typedDevice('p11-d1'))
+    await flushAsync()
+
+    const { unmount } = renderHook(() => useDataHub())
+    await act(async () => { await flushAsync() })
+
+    expect(detail.read).toHaveBeenCalledTimes(2)
+    detail.release()
+    unmount()
+  })
 })
 
-describe('useDeviceRealtimeSync — notification event dispatch', () => {
+describe('useDataHub — notification event dispatch', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -552,7 +515,7 @@ describe('useDeviceRealtimeSync — notification event dispatch', () => {
 
   it('dispatches reeve:notification CustomEvent on window when the SignalR notification handler fires', async () => {
     seedTypedDevices([])
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const conn = getLastConn()
@@ -591,7 +554,6 @@ const LOGICAL_ID = '77777777-7777-7777-7777-777777777777'
 const OTHER_LOGICAL_ID = '88888888-8888-8888-8888-888888888888'
 const SOURCE_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const SOURCE_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
-const SOURCE_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
 
 function physicalSummary(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -627,37 +589,7 @@ function physicalSummary(overrides: Record<string, unknown> = {}): Record<string
   }
 }
 
-function logicalSnapshot(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id: LOGICAL_ID,
-    deviceType: 'Light',
-    friendlyName: 'Hallway light',
-    roomId: null,
-    failoverPolicy: 'PreferPrimary',
-    activeSourceId: SOURCE_A,
-    updatedAtUtc: '2026-08-17T11:00:00Z',
-    sources: [
-      {
-        id: SOURCE_A,
-        pluginInstanceId: '99999999-9999-9999-9999-999999999999',
-        pluginTypeId: 'zigbee2mqtt',
-        pluginDisplayName: 'Zigbee2MQTT',
-        externalId: '0x0011',
-        displayName: '0x0011',
-        deviceType: 'Light',
-        firmwareVersion: null,
-        health: 'Degraded',
-        lastSeenAtUtc: '2026-08-17T11:00:00Z',
-        lastHeardAtUtc: '2026-08-17T11:00:00Z',
-        priority: 0,
-        capabilities: [],
-      },
-    ],
-    ...overrides,
-  }
-}
-
-describe('useDeviceRealtimeSync — physical-layer realtime', () => {
+describe('useDataHub — physical-layer realtime', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -695,86 +627,6 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     return queryClient.getQueryData(key) as Record<string, unknown> | undefined
   }
 
-  it('logicalDeviceRemoved evicts the typed-devices and physical-devices inventories, not only the logical one', async () => {
-    seedTypedDevices([{ id: LOGICAL_ID }])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { id: LOGICAL_ID, recentCommands: [] })
-    queryClient.setQueryData(queryKeys.physicalDevices, [physicalSummary()])
-    queryClient.setQueryData(queryKeys.logicalDevices.list({}), { items: [], totalCount: 0 })
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    const handler = getHandler('logicalDeviceRemoved')
-    expect(handler).toBeDefined()
-
-    act(() => {
-      handler!({ logicalDeviceId: LOGICAL_ID })
-    })
-
-    expect(queryClient.getQueryState(queryKeys.typedDevices)?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryData(queryKeys.typedDevice(LOGICAL_ID))).toBeUndefined()
-    expect(queryClient.getQueryState(queryKeys.physicalDevices)?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(queryKeys.logicalDevices.list({}))?.isInvalidated).toBe(true)
-
-    unmount()
-  })
-
-  it('physicalDeviceRemoved with logicalDeviceRemoved: false drops the source and refetches the logical device without evicting it', async () => {
-    queryClient.setQueryData(queryKeys.physicalDevices, [
-      physicalSummary(),
-      physicalSummary({ deviceSourceId: SOURCE_B, isActiveSource: false, priority: 1 }),
-    ])
-    queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_A), physicalSummary())
-    seedTypedDevices([{ id: LOGICAL_ID }])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { id: LOGICAL_ID, recentCommands: [] })
-    queryClient.setQueryData(queryKeys.logicalDevices.detail(LOGICAL_ID), { id: LOGICAL_ID })
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    const handler = getHandler('physicalDeviceRemoved')
-    expect(handler).toBeDefined()
-
-    act(() => {
-      handler!({ deviceSourceId: SOURCE_A, logicalDeviceId: LOGICAL_ID, logicalDeviceRemoved: false })
-    })
-
-    expect(queryClient.getQueryData(queryKeys.physicalDevice(SOURCE_A))).toBeUndefined()
-    expect(queryClient.getQueryState(queryKeys.physicalDevices)?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryData(queryKeys.typedDevice(LOGICAL_ID))).toBeDefined()
-    expect(queryClient.getQueryState(queryKeys.typedDevice(LOGICAL_ID))?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryData(queryKeys.typedDevices)).toBeDefined()
-    expect(queryClient.getQueryState(queryKeys.typedDevices)?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(queryKeys.logicalDevices.detail(LOGICAL_ID))?.isInvalidated).toBe(true)
-
-    unmount()
-  })
-
-  it('physicalDeviceRemoved with logicalDeviceRemoved: true evicts the logical inventories too', async () => {
-    seedTypedDevices([{ id: LOGICAL_ID }])
-    queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_A), physicalSummary())
-    queryClient.setQueryData(queryKeys.physicalDevices, [physicalSummary()])
-    queryClient.setQueryData(queryKeys.logicalDevices.list({}), { items: [], totalCount: 0 })
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('physicalDeviceRemoved')!({
-        deviceSourceId: SOURCE_A,
-        logicalDeviceId: LOGICAL_ID,
-        logicalDeviceRemoved: true,
-      })
-    })
-
-    expect(queryClient.getQueryData(queryKeys.physicalDevice(SOURCE_A))).toBeUndefined()
-    expect(queryClient.getQueryState(queryKeys.physicalDevices)?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(queryKeys.typedDevices)?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(queryKeys.logicalDevices.list({}))?.isInvalidated).toBe(true)
-
-    unmount()
-  })
-
   it('deviceStateChanged carrying a deviceSourceId patches that source only, never its sibling', async () => {
     queryClient.setQueryData(queryKeys.physicalDevices, [
       physicalSummary(),
@@ -783,7 +635,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_A), physicalSummary())
     queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_B), physicalSummary({ deviceSourceId: SOURCE_B }))
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -826,7 +678,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     })
     queryClient.setQueryData(queryKeys.logicalDevices.detail(LOGICAL_ID), detail('2026-08-17T10:00:00Z', '2026-08-17T10:00:00Z'))
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const frame = (lastSeenAtUtc: string) =>
@@ -854,7 +706,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       sources: [{ id: SOURCE_A, health: 'Degraded', lastSeenAtUtc: '2026-08-17T10:00:00Z', lastHeardAtUtc: '2026-08-17T10:00:00Z' }],
     })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -920,7 +772,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     queryClient.setQueryData(queryKeys.typedDevices, [typedEntry])
     queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { ...typedEntry, state: { state: 'ON' }, recentCommands: [] })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -965,7 +817,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       recentCommands: [],
     })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const canonicalState = { 'light.isOn': { kind: 'Toggle', boolean: true } }
@@ -1001,7 +853,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     const rows = [physicalSummary(), physicalSummary({ deviceSourceId: SOURCE_B, isActiveSource: false, priority: 1 })]
     queryClient.setQueryData(queryKeys.physicalDevices, rows)
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const frame = (capturedAtUtc: string) => ({
@@ -1043,7 +895,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       }),
     )
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -1079,7 +931,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     queryClient.setQueryData(queryKeys.physicalDevices, [physicalSummary()])
     queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_A), physicalSummary())
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -1099,31 +951,6 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     const detail = readEntry(queryKeys.physicalDevice(SOURCE_A))!
     expect(detail.capturedAtUtc).toBe('2026-08-17T10:00:00Z')
     expect(detail.state).toBeUndefined()
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged reaches the physical layer: the per-source health badge follows', async () => {
-    queryClient.setQueryData(queryKeys.physicalDevices, [
-      physicalSummary(),
-      physicalSummary({ deviceSourceId: SOURCE_B, logicalDeviceId: OTHER_LOGICAL_ID, health: 'Online' }),
-    ])
-    queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_A), physicalSummary())
-    queryClient.setQueryData(queryKeys.logicalDevices.detail(LOGICAL_ID), logicalSnapshot({ friendlyName: 'old' }))
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-
-    const list = readList(queryKeys.physicalDevices)!
-    expect(list.find((e) => e.deviceSourceId === SOURCE_A)!.health).toBe('Degraded')
-    expect(list.find((e) => e.deviceSourceId === SOURCE_B)!.health).toBe('Online')
-    expect(readEntry(queryKeys.physicalDevice(SOURCE_A))!.health).toBe('Degraded')
-    expect(queryClient.getQueryState(queryKeys.physicalDevices)?.isInvalidated).toBe(false)
-    expect(readEntry(queryKeys.logicalDevices.detail(LOGICAL_ID))!.friendlyName).toBe('Hallway light')
 
     unmount()
   })
@@ -1157,7 +984,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     })
     queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { id: LOGICAL_ID, recentCommands: [] })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     const handler = getHandler('deviceCommandStatusChanged')
@@ -1194,134 +1021,6 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     unmount()
   })
 
-  it('logicalDeviceChanged keeps the detail it just wrote from the snapshot', async () => {
-    queryClient.setQueryData(queryKeys.logicalDevices.detail(LOGICAL_ID), logicalSnapshot({ friendlyName: 'old' }))
-    queryClient.setQueryData(queryKeys.logicalDevices.list({}), { items: [], totalCount: 0 })
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-
-    expect(readEntry(queryKeys.logicalDevices.detail(LOGICAL_ID))!.friendlyName).toBe('Hallway light')
-    expect(queryClient.getQueryState(queryKeys.logicalDevices.detail(LOGICAL_ID))?.isInvalidated).toBe(false)
-    expect(queryClient.getQueryState(queryKeys.logicalDevices.list({}))?.isInvalidated).toBe(true)
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged carries the Basic tile preferences into the typed list and detail', async () => {
-    const hidden = { quickAction: 'none', stateLine: ['sensor.humidity'], visibility: 'hidden' }
-    seedTypedDevices([{ id: LOGICAL_ID }, { id: OTHER_LOGICAL_ID }])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { id: LOGICAL_ID, recentCommands: [] })
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({
-        logicalDeviceId: LOGICAL_ID,
-        snapshot: logicalSnapshot({ basicTilePreferences: hidden }),
-      })
-    })
-
-    const list = readList(queryKeys.typedDevices)!
-    expect(list.find((entry) => entry.id === LOGICAL_ID)!.basicTilePreferences).toEqual(hidden)
-    expect(list.find((entry) => entry.id === OTHER_LOGICAL_ID)!.basicTilePreferences).toBeUndefined()
-    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))!.basicTilePreferences).toEqual(hidden)
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-    expect(readList(queryKeys.typedDevices)!.find((entry) => entry.id === LOGICAL_ID)!.basicTilePreferences).toBeNull()
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged carries the average-temperature exclusion into the typed list and detail', async () => {
-    seedTypedDevices([{ id: LOGICAL_ID }, { id: OTHER_LOGICAL_ID }])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { id: LOGICAL_ID, recentCommands: [] })
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({
-        logicalDeviceId: LOGICAL_ID,
-        snapshot: logicalSnapshot({ excludeFromAverageTemperature: true }),
-      })
-    })
-
-    const list = readList(queryKeys.typedDevices)!
-    expect(list.find((entry) => entry.id === LOGICAL_ID)!.excludeFromAverageTemperature).toBe(true)
-    expect(list.find((entry) => entry.id === OTHER_LOGICAL_ID)!.excludeFromAverageTemperature).toBeUndefined()
-    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))!.excludeFromAverageTemperature).toBe(true)
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-    expect(readList(queryKeys.typedDevices)!.find((entry) => entry.id === LOGICAL_ID)!.excludeFromAverageTemperature).toBe(false)
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged leaves the removal notices a remove dialog fetched as they were', async () => {
-    const notices = [{ pluginDisplayName: 'Matter', notice: 'Leaves the fabric.' }]
-    queryClient.setQueryData(queryKeys.logicalDevices.detail(LOGICAL_ID), logicalSnapshot({ friendlyName: 'old' }))
-    queryClient.setQueryData(queryKeys.logicalDevices.removalNotices(LOGICAL_ID), notices)
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-
-    expect(queryClient.getQueryData(queryKeys.logicalDevices.removalNotices(LOGICAL_ID))).toEqual(notices)
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged carries the active source the snapshot names', async () => {
-    queryClient.setQueryData(queryKeys.logicalDevices.activeSource(LOGICAL_ID), SOURCE_B)
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-
-    expect(queryClient.getQueryData(queryKeys.logicalDevices.activeSource(LOGICAL_ID))).toBe(SOURCE_A)
-    expect(queryClient.getQueryState(queryKeys.logicalDevices.activeSource(LOGICAL_ID))?.isInvalidated).toBe(false)
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged refetches only the sources it names', async () => {
-    queryClient.setQueryData(queryKeys.physicalDevices, [physicalSummary()])
-    queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_A), physicalSummary())
-    queryClient.setQueryData(
-      queryKeys.physicalDevice(SOURCE_C),
-      physicalSummary({ deviceSourceId: SOURCE_C, logicalDeviceId: OTHER_LOGICAL_ID }),
-    )
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-
-    expect(queryClient.getQueryState(queryKeys.physicalDevice(SOURCE_A))?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(queryKeys.physicalDevices)?.isInvalidated).toBe(false)
-    expect(queryClient.getQueryState(queryKeys.physicalDevice(SOURCE_C))?.isInvalidated).toBe(false)
-
-    unmount()
-  })
-
   it('an availability push leaves the state-capture time, so a later push of the same frame still lands', async () => {
     const captured = '2026-08-17T10:00:00Z'
     const canonicalState = { 'light.isOn': { kind: 'Toggle', boolean: true } }
@@ -1333,7 +1032,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       recentCommands: [],
     })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -1378,7 +1077,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       recentCommands: [],
     })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -1447,7 +1146,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
   it('deviceStateChanged leaves every cached descriptor alone', async () => {
     const cached = describing('light.isOn')
     seedDefinedDevice(cached)
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -1467,83 +1166,6 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     unmount()
   })
 
-  it('deviceDefinitionChanged gives the device and each source their own definition, whatever their capture time', async () => {
-    seedDefinedDevice(describing('light.isOn'))
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-    const epoch = devicePushEpoch(LOGICAL_ID)
-    const active = describing('light.isOn', 'light.brightness')
-    const standby = describing('light.colorTemperature')
-
-    act(() => {
-      getHandler('deviceDefinitionChanged')!({
-        deviceId: LOGICAL_ID,
-        deviceType: 'Switch',
-        availabilityDescriptor: active,
-        sources: [
-          { deviceSourceId: SOURCE_A, deviceType: 'Switch', availabilityDescriptor: active },
-          { deviceSourceId: SOURCE_B, deviceType: 'Outlet', availabilityDescriptor: standby },
-        ],
-      })
-    })
-
-    const { typedRow, typedDetail, rowA, rowB, detailA, detailB } = definedDevice()
-    for (const entry of [typedRow, typedDetail, rowA, detailA]) {
-      expect(entry).toMatchObject({ deviceType: 'Switch', availabilityDescriptor: active })
-    }
-    for (const entry of [rowB, detailB]) {
-      expect(entry).toMatchObject({ deviceType: 'Outlet', availabilityDescriptor: standby })
-    }
-    expect(typedRow.capturedAtUtc).toBe('2026-08-17T10:00:00Z')
-    expect(devicePushEpoch(LOGICAL_ID)).toBeGreaterThan(epoch)
-
-    unmount()
-  })
-
-  it('deviceDefinitionChanged with a null descriptor clears the cached one', async () => {
-    seedDefinedDevice(describing('light.isOn'))
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('deviceDefinitionChanged')!({
-        deviceId: LOGICAL_ID,
-        deviceType: 'Light',
-        availabilityDescriptor: null,
-        sources: [
-          { deviceSourceId: SOURCE_A, deviceType: 'Light', availabilityDescriptor: null },
-          { deviceSourceId: SOURCE_B, deviceType: 'Light' },
-        ],
-      })
-    })
-
-    for (const entry of Object.values(definedDevice())) expect(entry.availabilityDescriptor).toBeNull()
-
-    unmount()
-  })
-
-  it('deviceDefinitionChanged ignores a source the cache does not hold', async () => {
-    const cached = describing('light.isOn')
-    seedDefinedDevice(cached)
-    const rows = readList(queryKeys.physicalDevices)
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('deviceDefinitionChanged')!({
-        deviceId: LOGICAL_ID,
-        deviceType: 'Light',
-        availabilityDescriptor: cached,
-        sources: [{ deviceSourceId: SOURCE_C, deviceType: 'Light', availabilityDescriptor: describing('light.brightness') }],
-      })
-    })
-
-    expect(readList(queryKeys.physicalDevices)).toBe(rows)
-    expect(readEntry(queryKeys.physicalDevice(SOURCE_C))).toBeUndefined()
-
-    unmount()
-  })
-
   it('an availability push older than the last one applied for the device is dropped, and another device is unaffected', async () => {
     const captured = '2026-08-17T10:00:00Z'
     queryClient.setQueryData(queryKeys.typedDevices, [
@@ -1557,7 +1179,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       recentCommands: [],
     })
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -1583,7 +1205,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     const captured = '2026-08-17T10:00:00Z'
     queryClient.setQueryData(queryKeys.typedDevices, [{ id: LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' }])
 
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
 
     act(() => {
@@ -1603,166 +1225,9 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     unmount()
   })
 
-  it('logicalDeviceChanged refetches the physical list only when the snapshot changes what the list holds', async () => {
-    const physicalListRefetchedAfter = async (list: Array<Record<string, unknown>>, snapshot: Record<string, unknown>) => {
-      queryClient.setQueryData(queryKeys.physicalDevices, list)
-      const { unmount } = renderHook(() => useDeviceRealtimeSync())
-      await act(async () => { await flushAsync() })
-      act(() => {
-        getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot })
-      })
-      unmount()
-      return queryClient.getQueryState(queryKeys.physicalDevices)?.isInvalidated
-    }
-    const sourceA = (logicalSnapshot().sources as Array<Record<string, unknown>>)[0]
-
-    expect(await physicalListRefetchedAfter([physicalSummary()], logicalSnapshot())).toBe(false)
-    expect(readList(queryKeys.physicalDevices)![0].health).toBe('Degraded')
-    expect(await physicalListRefetchedAfter([physicalSummary()], logicalSnapshot({
-      sources: [sourceA, { ...sourceA, id: SOURCE_B, priority: 1 }],
-    }))).toBe(true)
-    expect(await physicalListRefetchedAfter([
-      physicalSummary(),
-      physicalSummary({ deviceSourceId: SOURCE_B, priority: 1 }),
-    ], logicalSnapshot())).toBe(true)
-    expect(await physicalListRefetchedAfter([physicalSummary({ logicalDeviceId: OTHER_LOGICAL_ID })], logicalSnapshot())).toBe(true)
-    expect(await physicalListRefetchedAfter([physicalSummary()], logicalSnapshot({ roomId: OTHER_LOGICAL_ID }))).toBe(true)
-  })
-
-  it('logicalDeviceChanged marks a source going offline as offline in the list, and refetches the list once a burst of recoveries lands', async () => {
-    vi.useFakeTimers()
-    try {
-      const { unmount } = renderHook(() => useDeviceRealtimeSync())
-      await act(async () => { await flushAsync() })
-      const sourceA = (logicalSnapshot().sources as Array<Record<string, unknown>>)[0]
-      const snapshotWithHealth = (health: string) => logicalSnapshot({ sources: [{ ...sourceA, health }] })
-      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-      const physicalListInvalidations = () =>
-        invalidateSpy.mock.calls.filter(
-          (call) => JSON.stringify((call[0] as { queryKey?: unknown }).queryKey) === JSON.stringify(queryKeys.physicalDevices),
-        ).length
-      const push = (health: string) =>
-        act(() => {
-          getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: snapshotWithHealth(health) })
-        })
-
-      queryClient.setQueryData(queryKeys.physicalDevices, [physicalSummary({ freshness: 'fresh' })])
-      push('Offline')
-      expect(readList(queryKeys.physicalDevices)![0]).toMatchObject({ health: 'Offline', freshness: 'offline' })
-      expect(physicalListInvalidations()).toBe(0)
-
-      push('Online')
-      expect(physicalListInvalidations()).toBe(1)
-      for (let i = 0; i < 3; i++) {
-        queryClient.setQueryData(queryKeys.physicalDevices, [physicalSummary({ health: 'Offline', freshness: 'offline' })])
-        push('Online')
-      }
-      expect(physicalListInvalidations()).toBe(1)
-
-      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
-      expect(physicalListInvalidations()).toBe(2)
-      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
-      expect(physicalListInvalidations()).toBe(2)
-
-      unmount()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('logicalDeviceChanged refetches a source the snapshot has just taken over', async () => {
-    queryClient.setQueryData(
-      queryKeys.physicalDevice(SOURCE_B),
-      physicalSummary({ deviceSourceId: SOURCE_B, logicalDeviceId: OTHER_LOGICAL_ID }),
-    )
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({
-        logicalDeviceId: LOGICAL_ID,
-        snapshot: logicalSnapshot({
-          sources: [
-            ...(logicalSnapshot().sources as Array<Record<string, unknown>>),
-            { ...(logicalSnapshot().sources as Array<Record<string, unknown>>)[0], id: SOURCE_B },
-          ],
-        }),
-      })
-    })
-
-    expect(queryClient.getQueryState(queryKeys.physicalDevice(SOURCE_B))?.isInvalidated).toBe(true)
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged keeps the plugin attribution the snapshot cannot carry', async () => {
-    queryClient.setQueryData(queryKeys.logicalDevices.detail(LOGICAL_ID), {
-      ...logicalSnapshot(),
-      sources: [{ ...(logicalSnapshot().sources as Array<Record<string, unknown>>)[0], health: 'Online' }],
-    })
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({
-        logicalDeviceId: LOGICAL_ID,
-        snapshot: logicalSnapshot({
-          sources: [
-            {
-              ...(logicalSnapshot().sources as Array<Record<string, unknown>>)[0],
-              pluginTypeId: null,
-              pluginDisplayName: null,
-            },
-          ],
-        }),
-      })
-    })
-
-    const sources = readEntry(queryKeys.logicalDevices.detail(LOGICAL_ID))!.sources as Array<
-      Record<string, unknown>
-    >
-    expect(sources[0].pluginDisplayName).toBe('Zigbee2MQTT')
-    expect(sources[0].pluginTypeId).toBe('zigbee2mqtt')
-    expect(sources[0].health).toBe('Degraded')
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged does not create a detail entry the cache never held', async () => {
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-
-    expect(queryClient.getQueryData(queryKeys.logicalDevices.detail(LOGICAL_ID))).toBeUndefined()
-
-    unmount()
-  })
-
-  it('logicalDeviceChanged refetches a source it no longer names', async () => {
-    queryClient.setQueryData(
-      queryKeys.physicalDevice(SOURCE_B),
-      physicalSummary({ deviceSourceId: SOURCE_B, isActiveSource: false }),
-    )
-
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
-    await act(async () => { await flushAsync() })
-
-    act(() => {
-      getHandler('logicalDeviceChanged')!({ logicalDeviceId: LOGICAL_ID, snapshot: logicalSnapshot() })
-    })
-
-    expect(queryClient.getQueryState(queryKeys.physicalDevice(SOURCE_B))?.isInvalidated).toBe(true)
-
-    unmount()
-  })
 })
 
-describe('useDeviceRealtimeSync — a push that lands while a detail fetch is in flight', () => {
+describe('useDataHub — a push that lands while a detail fetch is in flight', () => {
   beforeEach(() => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
@@ -1817,7 +1282,7 @@ describe('useDeviceRealtimeSync — a push that lands while a detail fetch is in
     const response = deferred<T>()
     const queryFn = vi.fn(() => response.promise)
     queryClient.setQueryData(key, seed)
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
     queryClient.setQueryData(key, seed)
     const observer = new QueryObserver(queryClient, {
@@ -1869,25 +1334,6 @@ describe('useDeviceRealtimeSync — a push that lands while a detail fetch is in
     })
 
     expect((queryClient.getQueryData(key) as typeof off).state).toEqual({ on: true })
-    expect(held.queryFn).toHaveBeenCalledTimes(1)
-    held.finish()
-  })
-
-  it('keeps a pushed definition when the response in flight was read before it', async () => {
-    const key = queryKeys.typedDevice('dev-race')
-    const before = { deviceType: 'Light', capabilities: [] }
-    const after = { deviceType: 'Light', capabilities: [{ key: 'light.isOn', kind: 'Toggle', controllable: true, label: 'On' }] }
-    const held = await holdFetchOpen(key, { ...off, availabilityDescriptor: before })
-
-    act(() => handlerFor('deviceDefinitionChanged')({
-      deviceId: 'dev-race', deviceType: 'Light', availabilityDescriptor: after, sources: [],
-    }))
-    await act(async () => {
-      held.response.resolve({ ...off, availabilityDescriptor: before })
-      await waitForFetchToSettle(key)
-    })
-
-    expect((queryClient.getQueryData(key) as { availabilityDescriptor: unknown }).availabilityDescriptor).toEqual(after)
     expect(held.queryFn).toHaveBeenCalledTimes(1)
     held.finish()
   })
@@ -1988,7 +1434,7 @@ describe('useDeviceRealtimeSync — a push that lands while a detail fetch is in
   it('does nothing extra when no fetch was in flight', async () => {
     const queryFn = vi.fn(() => Promise.resolve(off))
     queryClient.setQueryData(queryKeys.typedDevice('dev-race'), off)
-    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
     queryClient.setQueryData(queryKeys.typedDevice('dev-race'), off)
     const observer = new QueryObserver(queryClient, {

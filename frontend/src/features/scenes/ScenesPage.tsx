@@ -16,7 +16,6 @@ import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
-import { useInvalidateOnModelFindings } from '../alerts/useInvalidateOnModelFindings'
 import { contentWidthSx } from '../../components/contentWidth'
 import { PageHeader } from '../../components/PageHeader'
 import { SceneCard } from './SceneCard'
@@ -73,12 +72,12 @@ export function ScenesPage() {
 
   const devicesQuery = useQuery(typedDevicesQueryOptions)
 
-  useInvalidateOnModelFindings([queryKeys.scenes, queryKeys.scene(editingSceneId ?? '')], ['scene'])
 
   const sceneDetailQuery = useQuery({
     queryKey: queryKeys.scene(editingSceneId ?? ''),
     queryFn: () => apiClient.scenes.get(editingSceneId!),
     enabled: !!editingSceneId,
+    gcTime: 0,
   })
 
   const closeForm = () => {

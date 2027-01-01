@@ -1,7 +1,7 @@
 import { MutationObserver, QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import type { AutomationNotification } from '../features/devices/useDeviceRealtimeSync'
+import type { AutomationNotification } from '../features/realtime/useDataHub'
 import { ApiError } from './http'
 import { createGlobalMutationCache, type ResidentFacingErrorCopy } from './queryClient'
 

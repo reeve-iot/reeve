@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import {
   Alert as MuiAlert, Badge, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText,
@@ -8,7 +8,6 @@ import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Alert } from '../../contracts/alertContracts'
 import { apiClient } from '../../lib/api'
-import { subscribeToAdminHub } from '../../lib/adminHub'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore } from '../auth/authStore'
 import { SEVERITY_TONE, worstSeverity } from './severity'
@@ -17,15 +16,7 @@ const SYSTEM_PATH = '/app/system'
 
 function useBubble() {
   const user = useAuthStore((state) => state.user)
-  const queryClient = useQueryClient()
-  const enabled = !!user
-  const query = useQuery({ queryKey: queryKeys.alertsBubble, queryFn: ({ signal }) => apiClient.alerts.bubble(signal), enabled, retry: false })
-  useEffect(() => {
-    if (!enabled) return undefined
-    const refresh = () => { void queryClient.invalidateQueries({ queryKey: queryKeys.alertsBubble }) }
-    return subscribeToAdminHub(['AlertsChanged'], refresh, refresh)
-  }, [queryClient, enabled])
-  return query
+  return useQuery({ queryKey: queryKeys.alertsBubble, queryFn: ({ signal }) => apiClient.alerts.bubble(signal), enabled: !!user, retry: false })
 }
 
 function BubbleItem({ alert, onClose }: { alert: Alert; onClose: () => void }) {

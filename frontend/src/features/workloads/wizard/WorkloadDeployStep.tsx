@@ -14,7 +14,6 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { workloadQueryKeys } from '../queryKeys'
-import { useWorkloadRealtimeSync } from '../useWorkloadRealtimeSync'
 import { WorkloadConsentPanel } from './WorkloadConsentPanel'
 import { WORKLOADS_APPROVE } from './wizardTypes'
 import type { WorkloadInstanceSummary } from '../../../contracts/generated/workloads'
@@ -84,7 +83,6 @@ export function WorkloadDeployStep({
 }: WorkloadDeployStepProps) {
   const retry = onRetry ?? onDeploy
   const [reviewOpen, setReviewOpen] = useState(false)
-  useWorkloadRealtimeSync()
 
   useEffect(() => {
     onValidityChange({
@@ -367,7 +365,7 @@ function WorkloadLiveProgress({ id, workloadId }: { id: string; workloadId: stri
   })
 
   const logsQuery = useQuery({
-    queryKey: [...workloadQueryKeys.logs(id), 'live'],
+    queryKey: workloadQueryKeys.logs(id, 'live'),
     queryFn: ({ signal }) =>
       apiClient.workloads.logs(id, { previous: false, tailLines: 200 }, signal),
     refetchInterval: LIVE_POLL_MS,
@@ -462,7 +460,7 @@ function WorkloadFailureDiagnostics({ id, workloadId }: { id: string; workloadId
   })
 
   const logsQuery = useQuery({
-    queryKey: [...workloadQueryKeys.logs(id), 'previous'],
+    queryKey: workloadQueryKeys.logs(id, 'previous'),
     queryFn: ({ signal }) => apiClient.workloads.logs(id, { previous: true, tailLines: 200 }, signal),
   })
 

@@ -19,7 +19,7 @@ import { SERVED_PORT_TYPE_VOCABULARY } from '../../../test/portTypeVocabulary'
 import { http, HttpResponse } from 'msw'
 import { api } from '../../../lib/api'
 import { ApiError } from '../../../lib/http'
-import { relayDeviceModelFindingsChanged } from '../../../lib/deviceFindingsEvents'
+import { changesFrom } from '../../../test/changes'
 import { buildUser } from '../../../test/fixtures'
 import { useAuthStore } from '../../auth/authStore'
 import { queryClient } from '../../../lib/queryClient'
@@ -1618,7 +1618,8 @@ describe('findings on sub-canvases', () => {
       expect(state.selectedNodeId).toBe('then-act')
 
       open = [...open, modelFinding('34343434-3434-4343-8343-343434343434', 'body-act', 'Channel 3 no longer exists')]
-      act(() => relayDeviceModelFindingsChanged({ deviceId, objects: [{ objectType: 'workflow', objectId: WORKFLOW_ID }] }))
+      const tellChanged = changesFrom()
+      tellChanged('DeviceFinding')
 
       expect(await screen.findByText('Channel 3 no longer exists')).toBeInTheDocument()
     })
