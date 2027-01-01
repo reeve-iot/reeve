@@ -62,13 +62,11 @@ public static partial class ServiceCollectionExtensions
 
         void ConfigurePrimaryContext(IServiceProvider serviceProvider, DbContextOptionsBuilder options, string connection)
         {
-            options.UseNpgsql(connection, npgsqlOptions =>
+            options.UseReeveDatabase(connection, npgsqlOptions =>
             {
                 npgsqlOptions.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30);
                 npgsqlOptions.MigrationsAssembly(typeof(ReeveDbContext).Assembly.FullName);
-            }).UseTimescaleDb()
-            .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, Persistence.ReeveModelCacheKeyFactory>()
-            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+            });
 
             var interceptors = serviceProvider.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>().ToArray();
             if (interceptors.Length > 0)
@@ -106,13 +104,10 @@ public static partial class ServiceCollectionExtensions
 
         services.AddDbContextPool<ReeveReadDbContext>((serviceProvider, options) =>
         {
-            options.UseNpgsql(readConnectionString, npgsqlOptions =>
+            options.UseReeveDatabase(readConnectionString, npgsqlOptions =>
             {
                 npgsqlOptions.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30);
-            }).UseTimescaleDb()
-            .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, Persistence.ReeveModelCacheKeyFactory>()
-            .UseQueryTrackingBehavior(Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking)
-            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+            }).UseQueryTrackingBehavior(Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking);
 
             var readInterceptors = serviceProvider.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>().ToArray();
             if (readInterceptors.Length > 0)

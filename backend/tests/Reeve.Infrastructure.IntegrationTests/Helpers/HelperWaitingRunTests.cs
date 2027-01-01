@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -706,7 +705,7 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
     }
 
     private ReeveDbContext Open() => new(
-        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(world.Cluster.ConnectionString).UseTimescaleDb().Options);
+        TestContextOptions.Plain(world.Cluster.ConnectionString).Options);
 
     private sealed class DerivedValue : IHelperEvaluator
     {

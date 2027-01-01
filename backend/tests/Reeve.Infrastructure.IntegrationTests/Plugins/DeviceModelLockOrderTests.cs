@@ -841,8 +841,9 @@ public sealed class DeviceModelLockOrderTests
             Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
             services.AddLogging();
             services.AddIngestViewCaching();
-            services.AddScoped(sp => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseNpgsql(connectionString).AddInterceptors(interceptor).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            services.AddScoped(sp => new ReeveDbContext(TestContextOptions.Watched(connectionString, sp)
+                .AddInterceptors(interceptor)
+                .Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton<Reeve.Application.Devices.IDeviceRealtimeNotifier, Reeve.Infrastructure.Devices.NoOpDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());

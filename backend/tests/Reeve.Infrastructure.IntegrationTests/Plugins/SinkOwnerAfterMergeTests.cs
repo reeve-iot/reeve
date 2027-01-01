@@ -238,7 +238,7 @@ public sealed class SinkOwnerAfterMergeTests
             services.AddLogging();
             services.AddIngestViewCaching();
             services.AddScoped(sp => new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+                TestContextOptions.Watched(connectionString, sp).Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton(notifier);
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());

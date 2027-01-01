@@ -347,7 +347,7 @@ public sealed class DeviceIngestViewInvalidationTests
         services.AddIngestViewCaching();
         services.AddSingleton<ISystemClock>(clock);
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().AddInterceptors(commands).Options));
+            TestContextOptions.Watched(connectionString, sp).AddInterceptors(commands).Options));
         return new Rig(seed, services.BuildServiceProvider(), clock, states, deviceId, sourceId);
     }
 

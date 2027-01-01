@@ -1,4 +1,3 @@
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -191,7 +190,7 @@ public sealed class PluginDeviceEventSinkOwnershipMaintenanceTests
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((sp, options) =>
         {
-            options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp);
+            options.WithIngestViewCaching(sp).UseReeveDatabase(connectionString);
         });
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();

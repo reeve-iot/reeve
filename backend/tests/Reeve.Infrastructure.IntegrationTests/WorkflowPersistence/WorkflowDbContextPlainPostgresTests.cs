@@ -24,6 +24,7 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
 
     private static WorkflowDbContext NewContext(string connectionString) =>
         new(new DbContextOptionsBuilder<WorkflowDbContext>()
+            .WithApplicationServices()
             .UseNpgsql(connectionString)
             .Options);
 
@@ -80,6 +81,7 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
     {
         var connectionString = await fixture.CreateDatabaseAsync();
         await using var host = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .WithApplicationServices()
             .UseNpgsql(connectionString)
             .Options);
 

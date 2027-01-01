@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,7 +15,7 @@ internal static class TestCommandLogs
     public static CommandLogWriter For(ReeveDbContext database) => Writers.GetValue(database, static source =>
     {
         var connectionString = source.Database.GetConnectionString();
-        return Over(() => new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().Options);
+        return Over(() => TestContextOptions.Plain(connectionString).Options);
     });
 
     public static void Use(ReeveDbContext database, CommandLogWriter writer) => Writers.AddOrUpdate(database, writer);

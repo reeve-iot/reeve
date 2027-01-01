@@ -118,7 +118,7 @@ public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests
         {
             var connectionString = db.Database.GetConnectionString();
             services = CreateProvider(db, clock, collection => collection.AddScoped(_ => new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).AddInterceptors(refusal).Options)));
+                TestContextOptions.Plain(connectionString).AddInterceptors(refusal).Options)));
             sink = CreateSink(services, instanceId, clock);
         }
 

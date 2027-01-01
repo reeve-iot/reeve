@@ -1,4 +1,3 @@
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -161,9 +160,7 @@ public sealed class BlockedEgressWriterTests
     {
         await using var source = await TestDbContextFactory.CreateAsync();
         var commands = new CommandCounter();
-        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(source.Database.GetConnectionString())
-            .UseTimescaleDb()
+        await using var db = new ReeveDbContext(TestContextOptions.Plain(source.Database.GetConnectionString())
             .AddInterceptors(commands)
             .Options);
         var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });

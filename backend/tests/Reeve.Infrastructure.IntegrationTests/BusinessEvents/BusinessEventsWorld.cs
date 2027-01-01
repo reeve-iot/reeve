@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,7 +72,7 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
     }
 
     public static ReeveDbContext PlainContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().Options);
+        new(TestContextOptions.Plain(connectionString).Options);
 
     public async Task ChangeAsync(Func<ReeveDbContext, IBusinessEvents, Task> change)
     {
@@ -85,13 +84,11 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
 
     public async Task ChangeAsync(IInterceptor also, Func<ReeveDbContext, IBusinessEvents, Task> change)
     {
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(Cluster.ConnectionString)
-            .UseTimescaleDb()
-            .AddInterceptors([.. Silo.Main.GetServices<IInterceptor>(), also])
-            .Options;
-        await using var db = new ReeveDbContext(options);
-        await change(db, Silo.Main.GetRequiredService<IBusinessEvents>());
+        await using var scope = Silo.Main.CreateAsyncScope();
+        var registered = scope.ServiceProvider.GetRequiredService<DbContextOptions<ReeveDbContext>>();
+        await using var db = new ReeveDbContext(
+            new DbContextOptionsBuilder<ReeveDbContext>(registered).AddInterceptors(also).Options);
+        await change(db, scope.ServiceProvider.GetRequiredService<IBusinessEvents>());
     }
 
     public Task RaiseAsync<TEvent>(params TEvent[] happened)
@@ -232,8 +229,7 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
         services.AddSingleton<IChangeChannel, ChangeChannel>();
         services.AddChangeWatch();
         services.AddDbContext<ReeveDbContext>((provider, options) => options
-            .UseNpgsql(Cluster.ConnectionString)
-            .UseTimescaleDb()
+            .UseReeveDatabase(Cluster.ConnectionString)
             .AddInterceptors(provider.GetServices<IInterceptor>()));
         services.AddBusinessEvents();
         services.AddBusinessEvent<Noted>("tests.noted");

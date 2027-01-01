@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,7 +31,7 @@ public sealed class ObjectStorageProviderStoreTests
         IReadOnlyDictionary<string, IObjectStorageBackend>? backends = null)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(db.Database.GetConnectionString()!));
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(db.Database.GetConnectionString()!).UseTimescaleDb());
         services.AddSingleton<IDataProtectionProvider>(TestDbContextFactory.DataProtectionProvider);
         services.AddSingleton<RuntimeSettingsEncryptor>();
         services.AddScoped<IRuntimeSettingsStore, RuntimeSettingsStore>();

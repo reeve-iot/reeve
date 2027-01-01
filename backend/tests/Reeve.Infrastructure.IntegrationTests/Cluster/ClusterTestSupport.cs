@@ -18,7 +18,7 @@ internal static class ClusterTestSupport
     {
         var connectionString =
             $"Host={TestDbContextFactory.PostgresHost};Port={TestDbContextFactory.PostgresPort};Database={dbName};Username=reeve;Password=reeve;Include Error Detail=true;Pooling=false;Command Timeout=120";
-        var options = new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options;
+        var options = TestContextOptions.Plain(connectionString).Options;
 
         var factory = Substitute.For<IServiceScopeFactory>();
         factory.CreateScope().Returns(_ =>

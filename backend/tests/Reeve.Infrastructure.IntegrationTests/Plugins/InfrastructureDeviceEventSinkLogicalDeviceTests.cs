@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -447,7 +446,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((sp, options) =>
         {
-            options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp);
+            options.WithIngestViewCaching(sp).UseReeveDatabase(connectionString);
         });
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(clock.AsTimeProvider());

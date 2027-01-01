@@ -1,7 +1,5 @@
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Infrastructure.Configuration.Live;
@@ -51,10 +49,7 @@ internal sealed class SnapshotPass : IAsyncDisposable
     private static ServiceProvider Services()
     {
         var services = new ServiceCollection();
-        services.AddDbContextPool<ReeveDbContext>(options => options
-            .UseNpgsql("Host=unused").UseTimescaleDb()
-            .ReplaceService<IModelCacheKeyFactory, ReeveModelCacheKeyFactory>()
-            .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning)));
+        services.AddDbContextPool<ReeveDbContext>(options => options.UseNpgsql("Host=unused").UseTimescaleDb());
         services.AddDbContextPool<WorkflowDbContext>(options => options.UseNpgsql("Host=unused").UseWorkflowPostgreSqlSchema());
         return services.BuildServiceProvider();
     }

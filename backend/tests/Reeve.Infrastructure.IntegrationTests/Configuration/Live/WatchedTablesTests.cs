@@ -117,14 +117,15 @@ public sealed class WatchedTablesTests
         services.AddSingleton<IManagedWorkloadSettings>(new ManagedWorkloadSettings(ProvidersManaged: false, OrchestratorManaged: false));
         services.AddSingleton(Substitute.For<IWorkloadOrchestratorSettingsRules>());
         services.AddSingleton<WorkloadSecretProtection>();
+        services.AddChangeWatch();
         services.AddDbContext<ReeveDbContext>(
-            (provider, options) => options.UseNpgsql(connectionString).AddInterceptors(provider.GetServices<IInterceptor>()),
+            (provider, options) => options.UseReeveDatabase(connectionString).AddInterceptors(provider.GetServices<IInterceptor>()),
             optionsLifetime: ServiceLifetime.Singleton);
         services.AddSingleton(new WorkloadsStoreOptions());
         services.AddDbContext<WorkloadsDbContext>(options => options.UseNpgsql(connectionString));
         services.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString))).AddPostgreSqlSchema();
         services.AddSingleton(Substitute.For<IClusterBus>());
-        services.AddConfigurationCore().AddConfigurationGroups().AddChangeWatch();
+        services.AddConfigurationCore().AddConfigurationGroups();
         return services.BuildServiceProvider();
     }
 }

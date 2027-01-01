@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -74,7 +73,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal IHostApplicationLifetime Lifetime => cluster.Silos[0].Main.GetRequiredService<IHostApplicationLifetime>();
 
-    internal CommandLogWriter CommandLog => commandLog ??= TestCommandLogs.Over(() => Options([]).Options);
+    internal CommandLogWriter CommandLog => commandLog ??= TestCommandLogs.Over(
+        () => TestContextOptions.Plain(ConnectionString).AddInterceptors(Commands).Options);
 
     public async ValueTask InitializeAsync()
     {
@@ -93,7 +93,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         await cluster.DisposeAsync();
     }
 
-    internal ReeveDbContext Database(params IInterceptor[] interceptors) => new(Options(interceptors).Options);
+    internal ReeveDbContext Database(params IInterceptor[] interceptors) =>
+        new(TestContextOptions.Plain(ConnectionString).AddInterceptors([Commands, .. interceptors]).Options);
 
     internal ServiceProvider Services(ILiveDeviceStates states, Action<IServiceCollection>? more = null)
     {
@@ -112,12 +113,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         services.AddLogging();
         services.AddSingleton<ILiveDeviceStates>(States);
         services.AddIngestViewCaching();
-        services.AddScoped(provider =>
-        {
-            var options = Options([]);
-            options.WithIngestViewCaching(provider);
-            return new ReeveDbContext(options.Options);
-        });
+        services.AddScoped(provider => new ReeveDbContext(
+            TestContextOptions.Watched(ConnectionString, provider).AddInterceptors(Commands).Options));
         services.AddSingleton<ISystemClock>(Clock);
         more?.Invoke(services);
         return services.BuildServiceProvider();
@@ -243,14 +240,6 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         manager.GetInputPlugin(device.PluginInstanceId).Returns(plugin);
         manager.GetPluginTypeId(device.PluginInstanceId).Returns("test.plugin");
         return (manager, plugin, sent);
-    }
-
-    private DbContextOptionsBuilder<ReeveDbContext> Options(IInterceptor[] interceptors)
-    {
-        var options = new DbContextOptionsBuilder<ReeveDbContext>();
-        options.UseNpgsql(ConnectionString).UseTimescaleDb().AddInterceptors([Commands, .. interceptors]);
-        options.WithApplicationServices();
-        return options;
     }
 }
 

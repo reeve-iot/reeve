@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -81,7 +82,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         bool managed = true)
     {
         services.AddSingleton(hold);
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString).UseTimescaleDb());
         services.AddSingleton(TestDbContextFactory.DataProtectionProvider);
         services.AddSingleton<ObjectStorageEncryptor>();
         services.AddSingleton(sp => databaseBackedCaps

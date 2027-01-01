@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -354,11 +353,7 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         collection.AddSingleton<IDataProtectionProvider>(TestDbContextFactory.DataProtectionProvider);
         collection.AddSingleton<IChangeChannel>(announced);
         collection.AddChangeWatch();
-        collection.AddScoped(provider => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .WithApplicationServices()
-            .UseNpgsql(connectionString)
-            .UseTimescaleDb()
-            .AddChangeInterceptor(provider.GetRequiredService<ChangeInterceptor>())
+        collection.AddScoped(provider => new ReeveDbContext(TestContextOptions.Watched(connectionString, provider.GetRequiredService<ChangeInterceptor>())
             .AddInterceptors(faults)
             .Options));
 
@@ -497,11 +492,7 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         announced.Reset();
     }
 
-    private ReeveDbContext Plain() => new(new DbContextOptionsBuilder<ReeveDbContext>()
-        .WithApplicationServices()
-        .UseNpgsql(connectionString)
-        .UseTimescaleDb()
-        .Options);
+    private ReeveDbContext Plain() => new(TestContextOptions.Plain(connectionString).Options);
 
     private async Task<Stored> StoredAsync()
     {

@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Security.Claims;
 using System.Threading.Channels;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,8 +78,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
     }
 
     public ReeveDbContext Open() =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(Cluster.ConnectionString).UseTimescaleDb()
-            .WithApplicationServices().Options);
+        new(TestContextOptions.Plain(Cluster.ConnectionString).Options);
 
     public async Task<LogicalDevice> AddDeviceAsync(params Guid[] instanceIds)
     {
@@ -237,9 +235,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddIngestViewCaching();
         services.AddSingleton<IInterceptor>(Faults);
         services.AddDbContext<ReeveDbContext>((provider, options) => options
-            .UseNpgsql(Cluster.ConnectionString)
-            .UseTimescaleDb()
-            .WithIngestViewCaching(provider)
+            .UseReeveDatabase(Cluster.ConnectionString)
             .AddInterceptors(provider.GetServices<IInterceptor>()));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();

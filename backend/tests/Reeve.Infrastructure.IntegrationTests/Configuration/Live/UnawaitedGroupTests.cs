@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Threading.Channels;
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -69,12 +68,13 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
             .AddSingleton<ConfigurationDatabase>()
             .AddSingleton<IChangeChannel>(groups)
             .AddSingleton(new WorkloadsStoreOptions())
-            .AddDbContext<ReeveDbContext>((provider, options) => options.UseNpgsql(connectionString).UseTimescaleDb()
+            .AddChangeWatch()
+            .AddDbContext<ReeveDbContext>((provider, options) => options.UseReeveDatabase(connectionString)
                 .AddInterceptors([saved, commands, .. provider.GetServices<IInterceptor>()]))
             .AddDbContext<WorkloadsDbContext>(options => options.UseNpgsql(connectionString).AddInterceptors(commands))
-            .AddDbContext<WorkflowDbContext>((provider, options) => options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema()
-                .AddInterceptors([saved, commands, .. provider.GetServices<IInterceptor>()]))
-            .AddChangeWatch()
+            .AddDbContext<WorkflowDbContext>((provider, options) => new WorkflowContextInterceptors(
+                    [saved, commands, .. provider.GetServices<IInterceptor>()])
+                .Configure(options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema()))
             .AddAlertsConfigGroup()
             .AddDeploymentsConfigGroup()
             .AddDeliveriesConfigGroup()

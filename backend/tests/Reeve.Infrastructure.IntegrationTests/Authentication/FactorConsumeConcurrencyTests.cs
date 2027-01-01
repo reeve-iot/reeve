@@ -161,7 +161,7 @@ public sealed class FactorConsumeConcurrencyTests
     public async Task A_database_that_does_not_answer_is_not_reported_as_an_expired_challenge()
     {
         await using var unreachable = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none").Options);
+            TestContextOptions.Plain("Host=127.0.0.1;Port=1;Database=none;Username=none").Options);
 
         var answer = () => TotpOver(unreachable).VerifyForLoginAsync("challenge", Verifier, "123456", backupCode: null);
         var redeem = () => new StepUpTokenStore(OneTimeOver(unreachable))

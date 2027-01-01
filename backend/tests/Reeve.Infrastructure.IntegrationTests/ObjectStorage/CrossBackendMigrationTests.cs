@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,7 +45,7 @@ public sealed class CrossBackendMigrationTests : IDisposable
     {
         var services = new ServiceCollection();
         var connectionString = db.Database.GetConnectionString()!;
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString).UseTimescaleDb());
 
         services.AddSingleton<IDataProtectionProvider>(TestDbContextFactory.DataProtectionProvider);
         services.AddSingleton<ObjectStorageEncryptor>();
@@ -232,7 +233,7 @@ public sealed class CrossBackendMigrationTests : IDisposable
             $"Host={TestDbContextFactory.PostgresHost};Port={TestDbContextFactory.PostgresPort};Database={missingDb};Username=reeve;Password=reeve;Pooling=false;Command Timeout=5";
 
         var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(badConnectionString));
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(badConnectionString).UseTimescaleDb());
         using var sp = services.BuildServiceProvider();
         var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
 

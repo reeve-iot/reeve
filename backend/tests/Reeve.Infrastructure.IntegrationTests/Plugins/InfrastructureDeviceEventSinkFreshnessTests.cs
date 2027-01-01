@@ -298,7 +298,7 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
         services.AddLogging();
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            TestContextOptions.Watched(connectionString, sp).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(clock.UtcNow));
         services.AddSingleton(notifier);

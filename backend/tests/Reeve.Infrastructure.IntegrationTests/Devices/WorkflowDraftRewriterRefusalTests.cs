@@ -44,7 +44,7 @@ public sealed class WorkflowDraftRewriterRefusalTests
         await seedStore.SaveChangesAsync();
 
         await using var workflowDb = new WorkflowDbContext(new DbContextOptionsBuilder<WorkflowDbContext>()
-            .UseNpgsql(db.Database.GetDbConnection()).UseWorkflowPostgreSqlSchema().Options);
+            .WithApplicationServices().UseNpgsql(db.Database.GetDbConnection()).UseWorkflowPostgreSqlSchema().Options);
         var editor = Substitute.For<Editor.IWorkflowEditor>();
         editor.UpdateAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => WriteThenRefuseAsync());

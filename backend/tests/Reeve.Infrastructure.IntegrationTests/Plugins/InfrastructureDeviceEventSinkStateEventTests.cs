@@ -300,7 +300,7 @@ public sealed class InfrastructureDeviceEventSinkStateEventTests
                 services.AddLogging();
                 services.AddIngestViewCaching();
                 services.AddScoped(sp => new ReeveDbContext(
-                    new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+                    TestContextOptions.Watched(connectionString, sp).Options));
                 services.AddSingleton<ISystemClock>(Clock);
                 services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
                 services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());

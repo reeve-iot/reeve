@@ -20,7 +20,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Testing;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -615,9 +614,8 @@ public sealed class DeviceRemovalHistoryTests
         services.AddLogging();
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((sp, options) => options
-            .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(testName))
-            .UseTimescaleDb()
             .WithIngestViewCaching(sp)
+            .UseReeveDatabase(TestDbContextFactory.ConnectionStringForTestDatabase(testName))
             .AddInterceptors(guard));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();

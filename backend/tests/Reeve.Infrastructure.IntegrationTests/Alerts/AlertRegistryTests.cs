@@ -683,7 +683,7 @@ public sealed class AlertRegistryTests
 
     private static IQueryable<AlertRow> Read(ReeveDbContext db) => db.AlertRows.AsNoTracking();
 
-    private static ReeveDbContext NewContext(string connection) => new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connection).Options);
+    private static ReeveDbContext NewContext(string connection) => new(TestContextOptions.Plain(connection).Options);
 
     private static AlertRaiseRequest Issue(Guid instance, string code, IssueSeverity severity, DateTimeOffset at, AlertPayload? payload = null) =>
         Request("plugin.issue", new Dictionary<string, string?> { ["pluginInstanceId"] = instance.ToString(), ["code"] = code }, severity, at, payload);

@@ -503,8 +503,7 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
     private async Task RetryTwiceAsync(int initialDelayMs)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<WorkflowDbContext>(options =>
-            Microsoft.EntityFrameworkCore.NpgsqlDbContextOptionsBuilderExtensions.UseNpgsql(options, world.Cluster.ConnectionString));
+        services.AddWorkflowContextOver(world.Cluster.ConnectionString);
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();

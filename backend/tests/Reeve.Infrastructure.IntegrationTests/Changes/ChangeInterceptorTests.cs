@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -356,9 +355,8 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
             announced.Add((call.Arg<ChangeSet>(), await observer.WorkflowEnabledStates.AnyAsync()));
         });
         var interceptor = new ChangeInterceptor(() => channel, NullLogger<ChangeInterceptor>.Instance);
-        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString).UseTimescaleDb().AddChangeInterceptor(interceptor).Options);
-        await using var workflowDb = WorkflowContextForTests.Over(connectionString, interceptor, BulkWriteTagger.Shared);
+        await using var db = new ReeveDbContext(TestContextOptions.Watched(connectionString, interceptor).Options);
+        await using var workflowDb = WorkflowContextForTests.Watched(connectionString, interceptor);
         var companions = new WorkflowWriteCompanionSlot();
         var editor = WorkflowContextForTests.EditorFor(
             db, new WorkflowBlockRegistry([], [], true),
@@ -552,19 +550,12 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
 
     private async Task<string> StoredNameAsync()
     {
-        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().Options);
+        await using var db = new ReeveDbContext(TestContextOptions.Plain(connectionString).Options);
         return await db.LogicalDevices.Where(row => row.Id == deviceId).Select(row => row.FriendlyName).SingleOrDefaultAsync() ?? string.Empty;
     }
 
-    private ReeveDbContext Open(params IInterceptor[] more)
-    {
-        var options = new DbContextOptionsBuilder<ReeveDbContext>();
-        options.UseNpgsql(connectionString).UseTimescaleDb().AddChangeInterceptor(Interceptor());
-        options.AddInterceptors(more);
-        return new ReeveDbContext(options.Options);
-    }
-
-    private ChangeInterceptor Interceptor() => new(() => changes, NullLogger<ChangeInterceptor>.Instance);
+    private ReeveDbContext Open(params IInterceptor[] more) =>
+        new(TestContextOptions.Watched(connectionString, changes).AddInterceptors(more).Options);
 
     internal sealed class LostAnswer : DbCommandInterceptor
     {

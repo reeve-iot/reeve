@@ -830,10 +830,7 @@ public sealed class HouseholdServiceTests
 
         var connectionString = seedContext.Database.GetConnectionString()!;
         var interceptor = new ConcurrentGangInsertInterceptor(connectionString, device.Id, "outlet.channels", 1, "Concurrent");
-        var interceptedOptions = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .AddInterceptors(interceptor)
-            .Options;
+        var interceptedOptions = TestContextOptions.Plain(connectionString).AddInterceptors(interceptor).Options;
         using var interceptedContext = new ReeveDbContext(interceptedOptions);
         var service = CreateService(interceptedContext, clock);
 
@@ -862,10 +859,7 @@ public sealed class HouseholdServiceTests
 
         var connectionString = seedContext.Database.GetConnectionString()!;
         var interceptor = new ConcurrentGangDeleteInterceptor(connectionString, device.Id, "outlet.channels", 1);
-        var interceptedOptions = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .AddInterceptors(interceptor)
-            .Options;
+        var interceptedOptions = TestContextOptions.Plain(connectionString).AddInterceptors(interceptor).Options;
         using var interceptedContext = new ReeveDbContext(interceptedOptions);
         var service = CreateService(interceptedContext, clock);
 
@@ -893,10 +887,7 @@ public sealed class HouseholdServiceTests
 
         var connectionString = seedContext.Database.GetConnectionString()!;
         var interceptor = new LoseBothRacesInterceptor(connectionString, device.Id);
-        var interceptedOptions = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .AddInterceptors(interceptor)
-            .Options;
+        var interceptedOptions = TestContextOptions.Plain(connectionString).AddInterceptors(interceptor).Options;
         using var interceptedContext = new ReeveDbContext(interceptedOptions);
         var service = CreateService(interceptedContext, clock);
 
@@ -1170,7 +1161,7 @@ public sealed class HouseholdServiceTests
             {
                 Fired = true;
                 await using var side = new ReeveDbContext(
-                    new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(_connectionString).Options);
+                    TestContextOptions.Plain(_connectionString).Options);
                 side.DeviceChannelLabels.Add(new DeviceChannelLabel(Guid.NewGuid(), _deviceId, _root, _index, _name));
                 await side.SaveChangesAsync(cancellationToken);
             }
@@ -1203,7 +1194,7 @@ public sealed class HouseholdServiceTests
             {
                 Fired = true;
                 await using var side = new ReeveDbContext(
-                    new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(_connectionString).Options);
+                    TestContextOptions.Plain(_connectionString).Options);
                 var row = await side.DeviceChannelLabels.SingleAsync(
                     l => l.LogicalDeviceId == _deviceId && l.CapabilityKey == _root && l.ChannelIndex == _index, cancellationToken);
                 side.DeviceChannelLabels.Remove(row);
@@ -1232,7 +1223,7 @@ public sealed class HouseholdServiceTests
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             await using var side = new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(_connectionString).Options);
+                TestContextOptions.Plain(_connectionString).Options);
 
             if (_calls == 0)
             {

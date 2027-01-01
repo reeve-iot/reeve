@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -395,7 +394,7 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
         Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
         services.AddLogging();
         services.AddIngestViewCaching();
-        services.AddDbContext<ReeveDbContext>((sp, options) => options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp));
+        services.AddDbContext<ReeveDbContext>((sp, options) => options.WithIngestViewCaching(sp).UseReeveDatabase(connectionString));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
