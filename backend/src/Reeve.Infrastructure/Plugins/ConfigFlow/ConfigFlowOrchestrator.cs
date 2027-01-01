@@ -44,8 +44,6 @@ public sealed partial class ConfigFlowOrchestrator(
     IPluginSystemUserResolver systemUserResolver,
     ILoggerFactory loggerFactory,
     OAuthStepHandler oauthStepHandler,
-    PluginOAuthClientTokenStore oauthClientTokenStore,
-    OAuthReauthAlert oauthReauthAlert,
     IOptions<PluginOAuthOptions> pluginOAuthOptions,
     IInstanceConfigReader instanceConfigReader,
     ReeveDbContext dbContext,
@@ -1261,6 +1259,9 @@ public sealed partial class ConfigFlowOrchestrator(
 
         var pluginFactory = pluginRegistry.Find(state.PluginTypeId);
         var displayName = pluginFactory?.DisplayName ?? state.PluginTypeId;
+        var tokens = oauthResult is null
+            ? null
+            : new OAuthClientTokenSet(oauthResult.AccessToken, oauthResult.RefreshToken, oauthResult.ExpiresAtUtc, oauthResult.Scope);
 
         if (state.IsOptionsFlow && state.OptionsFlowInstanceId is Guid existingId)
         {
@@ -1281,7 +1282,7 @@ public sealed partial class ConfigFlowOrchestrator(
             var current = await pluginManagementService.GetInstanceAsync(userId, existingId, ct);
             var updateRequest = new UpdatePluginInstanceRequest(current.DisplayName, current.IsEnabled, merged);
             var updated = await pluginManagementService.UpdateInstanceAsync(
-                userId, existingId, updateRequest, ct, ComputeFinishSensitiveFieldNames(state, merged));
+                userId, existingId, updateRequest, ct, ComputeFinishSensitiveFieldNames(state, merged), oauthTokens: tokens);
             instanceId = updated.Id;
 
             await auditWriter.WriteAsync(new AuditEntry(userId, "pluginoptionsflow.finished", PluginInstanceEntityType, instanceId,
@@ -1298,20 +1299,14 @@ public sealed partial class ConfigFlowOrchestrator(
 
             var sensitiveFieldNames = ComputeFinishSensitiveFieldNames(state, finalConfig);
 
-            var created = await pluginManagementService.CreateInstanceAsync(userId, request, ct, sensitiveFieldNames);
+            var created = await pluginManagementService.CreateInstanceAsync(userId, request, ct, sensitiveFieldNames, oauthTokens: tokens);
             instanceId = created.Id;
         }
 
         if (oauthResult is not null)
         {
-            await oauthClientTokenStore.SaveAsync(
-                instanceId,
-                new OAuthClientTokenSet(oauthResult.AccessToken, oauthResult.RefreshToken, oauthResult.ExpiresAtUtc, oauthResult.Scope),
-                ct);
             await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.oauth.token_persisted", PluginInstanceEntityType, instanceId,
                 new { flowId = state.FlowId, scope = oauthResult.Scope }), ct);
-            if (state.IsOptionsFlow)
-                await oauthReauthAlert.ReauthorisedAsync(instanceId, userId, ct);
         }
 
         return instanceId;

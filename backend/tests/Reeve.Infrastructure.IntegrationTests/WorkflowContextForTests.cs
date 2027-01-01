@@ -59,7 +59,12 @@ internal static class WorkflowContextForTests
     }
 
     internal static ReeveWorkflow.Editor.IWorkflowEditorTransaction TransactionFor(ReeveDbContext host) =>
-        new ReeveWorkflowEditorTransaction(host, host.WorkflowStore());
+        new ReeveWorkflowEditorTransaction(host, host.WorkflowStore(), CompanionsFor(host));
+
+    private static readonly ConditionalWeakTable<ReeveDbContext, WorkflowWriteCompanionSlot> CompanionSlots = new();
+
+    internal static WorkflowWriteCompanionSlot CompanionsFor(ReeveDbContext host) =>
+        CompanionSlots.GetValue(host, _ => new WorkflowWriteCompanionSlot());
 
     internal static ReeveWorkflow.Editor.IWorkflowEditor EditorFor(
         ReeveDbContext host,

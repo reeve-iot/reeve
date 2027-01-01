@@ -1,11 +1,14 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Domain;
 using Reeve.Domain.Entities;
+using Reeve.EntityFrameworkCore.AdvisoryLocks;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
@@ -18,6 +21,8 @@ namespace Reeve.Infrastructure.Devices;
 
 public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeService
 {
+    private const string NewDeviceLockName = "device-merge-suggestions";
+
     private readonly ReeveDbContext dbContext;
     private readonly ISystemClock clock;
     private readonly IDeviceRealtimeNotifier availabilityNotifier;
@@ -67,13 +72,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             createdLogicalDevice = false;
             createdDeviceSource = false;
 
-            var found = await dbContext.LogicalDevices
-                .Include(d => d.Sources)
-                    .ThenInclude(s => s.CurrentState)
-                .FirstOrDefaultAsync(
-                    d => d.Sources.Any(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId),
-                    cancellationToken);
-            DeviceSource? foundSource = found?.Sources.First(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId);
+            var (found, foundSource) = await FindBySourceAsync(request.PluginInstanceId, externalId, cancellationToken);
 
             previousAvailability = found?.Availability;
             previousActiveSourceId = found?.ActiveSourceId;
@@ -114,7 +113,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
 
             try
             {
-                await dbContext.SaveChangesAsync(cancellationToken);
+                await SaveSyncedDeviceAsync(aggregate, createdLogicalDevice, now, cancellationToken);
                 break;
             }
             catch (DbUpdateException race) when (attempt == 0 && createdDeviceSource && IsDeviceSourceKeyViolation(race))
@@ -126,11 +125,6 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         if (createdDeviceSource)
         {
             ingestViews.InvalidateSourceLookup(request.PluginInstanceId, externalId);
-        }
-
-        if (createdLogicalDevice)
-        {
-            await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
         }
 
         await NotifyAvailabilityAsync(aggregate, previousAvailability, deferPush, cancellationToken);
@@ -150,6 +144,49 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             ActiveSourceSwitched = !createdLogicalDevice
                 && ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId),
         };
+    }
+
+    private async Task<(LogicalDevice? Device, DeviceSource? Source)> FindBySourceAsync(
+        Guid pluginInstanceId, string externalId, CancellationToken cancellationToken)
+    {
+        var found = await dbContext.LogicalDevices
+            .Include(d => d.Sources)
+                .ThenInclude(s => s.CurrentState)
+            .FirstOrDefaultAsync(
+                d => d.Sources.Any(s => s.PluginInstanceId == pluginInstanceId && s.ExternalId == externalId),
+                cancellationToken);
+        return (found, found?.Sources.First(s => s.PluginInstanceId == pluginInstanceId && s.ExternalId == externalId));
+    }
+
+    private async Task SaveSyncedDeviceAsync(
+        LogicalDevice aggregate, bool createdLogicalDevice, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var newDevice = createdLogicalDevice ? await LockNewDeviceAsync(cancellationToken) : null;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        if (createdLogicalDevice)
+        {
+            await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
+        }
+
+        if (newDevice is not null)
+        {
+            await newDevice.CommitAsync(cancellationToken);
+        }
+    }
+
+    private async Task<IDbContextTransaction?> LockNewDeviceAsync(CancellationToken cancellationToken)
+    {
+        if (!dbContext.Database.IsNpgsql())
+        {
+            return null;
+        }
+
+        var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        await dbContext.Database.AdvisoryXactLockAsync(
+            AdvisoryLockKey.FromHashedText(NewDeviceLockName), cancellationToken: cancellationToken);
+        return transaction;
     }
 
     private async Task RequirePluginInstanceAsync(PluginDeviceRuntimeDiscoveryRequest request, CancellationToken cancellationToken)
@@ -225,19 +262,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             })
             .ToListAsync(cancellationToken);
 
-        var existingPairPartners = await dbContext.MergeSuggestions
-            .AsNoTracking()
-            .Where(s => !s.Dismissed &&
-                        (s.LeftLogicalDeviceId == newDevice.Id || s.RightLogicalDeviceId == newDevice.Id))
-            .Select(s => s.LeftLogicalDeviceId == newDevice.Id ? s.RightLogicalDeviceId : s.LeftLogicalDeviceId)
-            .ToListAsync(cancellationToken);
-
-        var existingPartnerSet = existingPairPartners.ToHashSet();
-
         foreach (var candidate in candidates)
         {
-            if (existingPartnerSet.Contains(candidate.Id)) continue;
-
             if (!TryMatchCandidate(newHwIds, normalizedNew, candidate.FriendlyName, candidate.ExternalIds, out var matchKind, out var matchValue))
                 continue;
 

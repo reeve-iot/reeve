@@ -104,7 +104,7 @@ public sealed class AccountSelfServiceTests : IAsyncDisposable
             new InMemoryOidcHandoffStore(clock),
             Options.Create(new BabyMonitorOptions()),
             ManagedFeatureSet.None,
-            capabilities, SignInAudits.Recorded);
+            capabilities, SignInAudits.Recorded, Substitute.For<Reeve.Application.Authentication.ISessionStore>());
     }
 
     private static async Task RefusedAsync(Func<Task> act) =>

@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -163,6 +164,81 @@ public sealed class LocationServiceReportCompletionTests
         await report.Should().NotThrowAsync();
         fires.Fired.Should().Equal(new ZoneCrossing(geofenceId, Entered: true));
         published.Should().ContainSingle().Which.StateJson.Should().Contain("home");
+    }
+
+    [Fact]
+    public async Task A_report_whose_crossing_cannot_be_claimed_keeps_no_fix_and_its_repeat_starts_the_trigger()
+    {
+        await ReportAwayAsync();
+        published.Clear();
+        await RefusingTrigger.RefuseAsync(seed, "INSERT", "core.user_geofence_signals");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now)));
+
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(1);
+        fires.Fired.Should().BeEmpty();
+        published.Should().ContainSingle().Which.StateJson.Should().Contain("home");
+
+        await RefusingTrigger.AllowAsync(seed, "core.user_geofence_signals");
+        await Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now));
+
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(2);
+        fires.Fired.Should().Equal(new ZoneCrossing(geofenceId, Entered: true));
+    }
+
+    [Fact]
+    public async Task A_first_report_whose_latch_cannot_be_stored_keeps_no_fix_and_its_repeat_stores_both()
+    {
+        await RefusingTrigger.RefuseAsync(seed, "INSERT", "core.user_geofence_signals");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now)));
+
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(0);
+
+        await RefusingTrigger.AllowAsync(seed, "core.user_geofence_signals");
+        await Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now));
+
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(1);
+        seed.UserGeofenceSignals.Count(row => row.UserId == userId && row.GeofenceId == geofenceId).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_presence_row_taken_while_the_report_is_saved_still_keeps_the_fix_and_starts_the_trigger()
+    {
+        await ReportAwayAsync();
+        var rival = new LogicalDevice(
+            Guid.NewGuid(), nameof(DeviceKind.Phone), "Rival", null,
+            new DeviceSource(SeedIds.SystemPluginInstanceId, "rival", nameof(DeviceKind.Phone), null, now), now);
+        var reporter = await seed.UserPresenceDevices.AsNoTracking().SingleAsync(row => row.UserId == userId);
+        await seed.UserPresenceDevices.Where(row => row.UserId == userId).ExecuteDeleteAsync();
+        seed.LogicalDevices.Add(rival);
+        await seed.SaveChangesAsync();
+        var taken = new TakePresenceRow(dbKey, new UserPresenceDevice(rival.Id, userId, reporter.DeviceKind, reporter.ReporterLabel));
+
+        await Service(taken).UpdateLocationAsync(userId, null, Fix(HomeLat, now));
+
+        taken.Taken.Should().BeTrue();
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(2);
+        fires.Fired.Should().Equal(new ZoneCrossing(geofenceId, Entered: true));
+    }
+
+    private sealed class TakePresenceRow(string database, UserPresenceDevice row) : SaveChangesInterceptor
+    {
+        public bool Taken { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Taken && eventData.Context!.ChangeTracker.Entries<UserPresenceDevice>().Any(entry => entry.State == EntityState.Added))
+            {
+                Taken = true;
+                await using var other = TestDbContextFactory.Create(database, ensureFresh: false, ensureCreated: false);
+                other.UserPresenceDevices.Add(row);
+                await other.SaveChangesAsync(cancellationToken);
+            }
+
+            return result;
+        }
     }
 
     private sealed class FailingSave : SaveChangesInterceptor

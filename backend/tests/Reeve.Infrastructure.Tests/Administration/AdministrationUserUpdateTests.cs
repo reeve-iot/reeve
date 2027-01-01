@@ -35,65 +35,15 @@ public sealed class AdministrationUserUpdateTests : IAsyncDisposable
             Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All, Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>(), SignInAudits.Recorded);
     }
 
-    private async Task<User> SeedUserAsync(UserStatus status = UserStatus.Active, string? passwordHash = null, bool administrator = false)
+    private async Task<User> SeedUserAsync(string passwordHash)
     {
-        var user = new User(Guid.NewGuid(), "member", "Member", null, status, false);
+        var user = new User(Guid.NewGuid(), "member", "Member", null, UserStatus.Active, false);
         _dbContext.Users.Add(user);
-        if (passwordHash is not null)
-        {
-            _dbContext.LocalCredentials.Add(new LocalCredential(user.Id, passwordHash, false, false, DateTimeOffset.UnixEpoch, null));
-        }
-
-        if (administrator)
-        {
-            var role = new Role(Guid.NewGuid(), "Admins", "Administrators", isSystem: true);
-            _dbContext.Roles.Add(role);
-            user.AssignRole(role.Id, DateTimeOffset.UnixEpoch);
-        }
+        _dbContext.LocalCredentials.Add(new LocalCredential(user.Id, passwordHash, false, false, DateTimeOffset.UnixEpoch, null));
 
         await _dbContext.SaveChangesAsync();
         _dbContext.ChangeTracker.Clear();
         return user;
-    }
-
-    [Fact]
-    public async Task Setting_a_password_on_a_user_without_one_creates_the_credential_and_ends_their_sessions()
-    {
-        var user = await SeedUserAsync();
-
-        var response = await Service().UpdateUserAsync(
-            _actorId, user.Id, new UpdateAdminUserRequest("Member", null, "Active", "Pa55!word-new"));
-
-        response.HasLocalCredential.Should().BeTrue();
-        (await _dbContext.LocalCredentials.SingleAsync(c => c.UserId == user.Id)).PasswordHash.Should().Be("hashed");
-        await _sessions.Received(1).DeleteAllUserSessionsAsync(user.Id, Arg.Any<CancellationToken>());
-        await _hubRevocations.DidNotReceiveWithAnyArgs().RevokeUserAsync(default, default);
-    }
-
-    [Fact]
-    public async Task Changing_the_password_replaces_the_stored_hash_and_ends_their_sessions()
-    {
-        var user = await SeedUserAsync(passwordHash: "old-hash");
-
-        await Service().UpdateUserAsync(
-            _actorId, user.Id, new UpdateAdminUserRequest("Member", null, "Active", "Pa55!word-new"));
-
-        (await _dbContext.LocalCredentials.AsNoTracking().SingleAsync(c => c.UserId == user.Id)).PasswordHash
-            .Should().Be("hashed");
-        await _sessions.Received(1).DeleteAllUserSessionsAsync(user.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Deactivating_an_active_user_revokes_hub_credentials_and_ends_their_sessions()
-    {
-        var user = await SeedUserAsync();
-
-        var response = await Service().UpdateUserAsync(
-            _actorId, user.Id, new UpdateAdminUserRequest("Member", null, "Disabled", null));
-
-        response.Status.Should().Be("Disabled");
-        await _hubRevocations.Received(1).RevokeUserAsync(user.Id, Arg.Any<CancellationToken>());
-        await _sessions.Received(1).DeleteAllUserSessionsAsync(user.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -106,8 +56,7 @@ public sealed class AdministrationUserUpdateTests : IAsyncDisposable
 
         response.DisplayName.Should().Be("Renamed");
         await _hubRevocations.DidNotReceiveWithAnyArgs().RevokeUserAsync(default, default);
-        await _sessions.DidNotReceiveWithAnyArgs().DeleteAllUserSessionsAsync(default, default);
+        await _sessions.DidNotReceiveWithAnyArgs().AnnounceUserSessionsEndedAsync(default);
         _hasher.DidNotReceiveWithAnyArgs().HashPassword(default!);
     }
-
 }

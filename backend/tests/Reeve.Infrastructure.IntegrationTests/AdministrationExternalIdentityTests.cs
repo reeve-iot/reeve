@@ -56,7 +56,7 @@ public sealed class AdministrationExternalIdentityTests
 
         await service.UnlinkExternalIdentityAsync(admin.Id, member.Id, link.Id);
 
-        await sessionStore.Received(1).DeleteAllUserSessionsAsync(member.Id, Arg.Any<CancellationToken>());
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(member.Id);
     }
 
     [Fact]

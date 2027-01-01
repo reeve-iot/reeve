@@ -181,79 +181,101 @@ internal sealed partial class ChangeCatalogue
 
     private Reach ReachOf(IEntityType deleted)
     {
-        var reach = new Reach();
-        foreach (var dependency in DependenciesReachedBy(deleted))
+        var groups = new HashSet<(ConfigGroup, Type)>();
+        var byDeletedId = new HashSet<ChangeKind>();
+        var others = new HashSet<Change>();
+        foreach (var reached in KeysReachedFrom(deleted))
         {
-            if (entries.TryGetValue(dependency.Key.DeclaringEntityType.ClrType, out var entry))
+            if (!entries.TryGetValue(reached.Key.DeclaringEntityType.ClrType, out var entry))
             {
-                reach.Take(dependency, entry);
+                continue;
+            }
+
+            groups.UnionWith(entry.Groups.Where(rule => reached.Changes(rule.Properties.Contains)).Select(rule => (rule.Group, entry.Entity)));
+            foreach (var rule in entry.Kinds)
+            {
+                switch (Announced(rule, reached, deleted))
+                {
+                    case Announcement.ByDeletedId:
+                        byDeletedId.Add(rule.Kind);
+                        break;
+                    case Announcement.WithoutId without:
+                        others.Add(new Change(rule.Kind, Removed: without.Removed));
+                        break;
+                }
             }
         }
 
-        return reach;
+        return new Reach(groups, byDeletedId, others);
     }
 
-    private static IEnumerable<Dependency> DependenciesReachedBy(IEntityType deleted)
+    private static IEnumerable<ReachedKey> KeysReachedFrom(IEntityType deleted)
     {
         var visited = new HashSet<IEntityType> { deleted };
         var parents = new Queue<IEntityType>([deleted]);
         while (parents.TryDequeue(out var parent))
         {
-            foreach (var key in parent.GetReferencingForeignKeys())
+            foreach (var key in parent.GetReferencingForeignKeys().Where(ChangesDependents))
             {
-                if (key.DeleteBehavior is not (DeleteBehavior.Cascade or DeleteBehavior.SetNull) || ReferencesItsOwnRow(key))
-                {
-                    continue;
-                }
-
-                var cascades = key.DeleteBehavior == DeleteBehavior.Cascade;
-                if (cascades && visited.Add(key.DeclaringEntityType))
+                var reached = new ReachedKey(key, parent, key.DeleteBehavior == DeleteBehavior.Cascade);
+                if (reached.Cascades && visited.Add(key.DeclaringEntityType))
                 {
                     parents.Enqueue(key.DeclaringEntityType);
                 }
 
-                yield return new Dependency(key, cascades, HoldsTheDeletedId: parent == deleted);
+                yield return reached;
             }
         }
     }
+
+    private static Announcement Announced(KindRule rule, ReachedKey reached, IEntityType deleted)
+    {
+        if (!reached.Changes(rule.Columns.Counts))
+        {
+            return new Announcement.Nothing();
+        }
+
+        if (reached.Parent == deleted && ColumnOf(reached.Key.DeclaringEntityType, rule) is { } column && reached.Holds(column))
+        {
+            return new Announcement.ByDeletedId();
+        }
+
+        return rule.Id switch
+        {
+            IdSource.Left when !reached.Cascades => new Announcement.Nothing(),
+            IdSource.OwnKey or IdSource.Unnamed => new Announcement.WithoutId(Removed: reached.Cascades),
+            _ => new Announcement.WithoutId(Removed: false),
+        };
+    }
+
+    private static bool ChangesDependents(IForeignKey key) =>
+        key.DeleteBehavior is DeleteBehavior.Cascade or DeleteBehavior.SetNull && !ReferencesItsOwnRow(key);
 
     private static bool ReferencesItsOwnRow(IForeignKey key) =>
         key.DeclaringEntityType == key.PrincipalEntityType && key.Properties.SequenceEqual(key.PrincipalKey.Properties);
 
-    private sealed record Dependency(IForeignKey Key, bool Cascades, bool HoldsTheDeletedId);
-
-    private sealed class Reach
+    private sealed record ReachedKey(IForeignKey Key, IEntityType Parent, bool Cascades)
     {
-        private readonly HashSet<(ConfigGroup Group, Type Entity)> groups = [];
-        private readonly HashSet<ChangeKind> byDeletedId = [];
-        private readonly HashSet<Change> others = [];
+        public bool Holds(string column) => Key.Properties.Any(property => property.Name == column);
 
-        public IReadOnlyCollection<(ConfigGroup Group, Type Entity)> Groups => groups;
-
-        public IReadOnlyCollection<ChangeKind> ByDeletedId => byDeletedId;
-
-        public IReadOnlyCollection<Change> Others => others;
-
-        public void Take(Dependency dependency, CatalogueEntry entry)
-        {
-            var (key, cascades, holdsTheDeletedId) = dependency;
-            var columns = key.Properties.Select(property => property.Name).ToHashSet();
-            foreach (var rule in entry.Groups.Where(rule => cascades || rule.Properties.Any(columns.Contains)))
-            {
-                groups.Add((rule.Group, entry.Entity));
-            }
-
-            foreach (var rule in entry.Kinds.Where(rule => cascades || columns.Any(rule.Columns.Counts)))
-            {
-                if (holdsTheDeletedId && ColumnOf(key.DeclaringEntityType, rule) is { } column && columns.Contains(column))
-                {
-                    byDeletedId.Add(rule.Kind);
-                }
-                else if (cascades || rule.Id is not IdSource.Left)
-                {
-                    others.Add(new Change(rule.Kind, Removed: cascades && rule.Id is IdSource.OwnKey or IdSource.Unnamed));
-                }
-            }
-        }
+        public bool Changes(Func<string, bool> counts) => Cascades || Key.Properties.Any(property => counts(property.Name));
     }
+
+    private abstract record Announcement
+    {
+        private Announcement()
+        {
+        }
+
+        public sealed record ByDeletedId : Announcement;
+
+        public sealed record WithoutId(bool Removed) : Announcement;
+
+        public sealed record Nothing : Announcement;
+    }
+
+    private sealed record Reach(
+        IReadOnlyCollection<(ConfigGroup Group, Type Entity)> Groups,
+        IReadOnlyCollection<ChangeKind> ByDeletedId,
+        IReadOnlyCollection<Change> Others);
 }

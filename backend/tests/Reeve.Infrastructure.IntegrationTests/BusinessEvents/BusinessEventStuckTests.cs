@@ -26,7 +26,7 @@ public sealed class BusinessEventStuckTests : IAsyncLifetime
         foreach (var pause in new[] { 1, 5, 15, 60, 300, 300 }.Select(seconds => TimeSpan.FromSeconds(seconds)))
         {
             attempt++;
-            await world.WaitUntilAsync(async () => (await world.RowOfAsync(stuck))!.Attempts == attempt);
+            await BusinessEventsWorld.WaitUntilAsync(async () => (await world.RowOfAsync(stuck))!.Attempts == attempt);
             var row = (await world.RowOfAsync(stuck))!;
             (row.NextAttemptAtUtc - world.Clock.GetUtcNow()).Should().Be(pause);
             row.FailingDomains.Should().Equal(Domains.Second);
@@ -38,7 +38,7 @@ public sealed class BusinessEventStuckTests : IAsyncLifetime
             world.Clock.Advance(TimeSpan.FromSeconds(1));
         }
 
-        await world.WaitUntilAsync(async () => (await world.RowOfAsync(stuck))!.Attempts == attempt + 1);
+        await BusinessEventsWorld.WaitUntilAsync(async () => (await world.RowOfAsync(stuck))!.Attempts == attempt + 1);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class BusinessEventStuckTests : IAsyncLifetime
         await world.Stall.Entered.WaitAsync(TimeSpan.FromMinutes(1));
 
         world.Clock.Advance(BusinessEventInbox.HandlingLimit);
-        await world.WaitUntilAsync(async () => (await world.RowOfAsync(stalled))!.Attempts == 1);
+        await BusinessEventsWorld.WaitUntilAsync(async () => (await world.RowOfAsync(stalled))!.Attempts == 1);
 
         (await world.RowOfAsync(stalled))!.FailingDomains.Should().Equal(Domains.First);
         (await world.ReceiptsAsync()).Should().Be(0);
@@ -224,7 +224,7 @@ public sealed class BusinessEventStuckTests : IAsyncLifetime
         await world.RaiseAsync(new Noted(2));
 
         await world.SecondsPassUntilAsync(() => world.Faults.Commands.Matched >= 3);
-        await world.WaitUntilAsync(async () => await world.WaitingAsync() == 0);
+        await BusinessEventsWorld.WaitUntilAsync(async () => await world.WaitingAsync() == 0);
     }
 
     [Fact]
@@ -242,6 +242,6 @@ public sealed class BusinessEventStuckTests : IAsyncLifetime
         world.Faults.AcceptWakes();
         await world.SecondsPassUntilAsync(() => world.Faults.AcceptedWakes > accepted);
 
-        await world.WaitUntilAsync(async () => await world.WaitingAsync() == 0);
+        await BusinessEventsWorld.WaitUntilAsync(async () => await world.WaitingAsync() == 0);
     }
 }

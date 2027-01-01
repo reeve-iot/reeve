@@ -49,7 +49,7 @@ public sealed class WorkflowScriptingSwitchServiceTests
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
-            capabilities);
+            capabilities, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private static readonly IDeploymentCapabilities Off = DeploymentCapabilities.Off(CapabilitySwitches.CSharpScripting);

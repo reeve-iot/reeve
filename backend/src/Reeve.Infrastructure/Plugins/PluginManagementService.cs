@@ -22,6 +22,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Secrets;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
@@ -64,6 +65,8 @@ public sealed partial class PluginManagementService(
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
     IActiveSourceSwitches switches,
+    PluginOAuthClientTokenStore oauthTokenStore,
+    OAuthReauthAlert reauthAlert,
     ILogger<PluginManagementService>? logger = null,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
@@ -453,22 +456,12 @@ public sealed partial class PluginManagementService(
         CreatePluginInstanceRequest request,
         CancellationToken ct,
         IReadOnlyCollection<string>? additionalSensitiveFieldNames = null,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        OAuthClientTokenSet? oauthTokens = null)
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Creating a plugin instance is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
-        if (!PluginTypeIdForm.IsCanonical(request.PluginTypeId))
-        {
-            throw new PluginTypeNotFoundException(request.PluginTypeId ?? string.Empty);
-        }
-
-        if (Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(request.PluginTypeId))
-        {
-            throw new Reeve.Infrastructure.Applications.ApplicationRefusedException(
-                Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid,
-                $"Plugin type '{request.PluginTypeId}' has the id of a Reeve application type, so it cannot have an instance. "
-                + "Deploy the application from the Applications page, or install the plugin under another id.");
-        }
+        RefuseTypeIdWithoutInstances(request.PluginTypeId);
 
         var factory = typeResolver is not null
             ? await typeResolver.ResolveAsync(request.PluginTypeId, ct)
@@ -477,12 +470,11 @@ public sealed partial class PluginManagementService(
         var (createDeployment, deploymentResolved) = await ResolveCreateDeploymentAsync(factory.PluginTypeId, ct);
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> createCandidates =
             new Dictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters>(StringComparer.Ordinal);
-        if (createDeployment is not null)
-            await providerSwitchGate.EnsureNoneAsync(ct);
         if (!deploymentResolved && request.DeploymentParameters is { Count: > 0 })
             throw new InvalidOperationException("The workload deployment candidate is unavailable; parameter writes are refused.");
         if (createDeployment is not null)
         {
+            await providerSwitchGate.EnsureNoneAsync(ct);
             createCandidates = await BuildCreateCandidatesAsync(actorUserId, request, createDeployment, ct);
         }
 
@@ -532,6 +524,8 @@ public sealed partial class PluginManagementService(
             PluginSensitiveFields.Union(null, serialisedJson)).Names;
         await ValidateSecretBindingsAsync(actorUserId, config, new Dictionary<string, string>(), factory.ConfigurationSchema, sensitiveFields, config, ct);
             await settingsStore.SaveInstanceConfigAsync(instance.Id, config, sensitiveFields, now, ct);
+            if (oauthTokens is not null)
+                await oauthTokenStore.WriteAsync(dbContext, instance.Id, oauthTokens, ct);
 
             await transaction.CommitAsync(ct);
         }
@@ -562,6 +556,22 @@ public sealed partial class PluginManagementService(
         return MapInstanceResponse(
             instance, maskedConfig, health, integrationStatus,
             installation: await dbContext.FindInstallationAsync(instance.PluginTypeId, ct));
+    }
+
+    private static void RefuseTypeIdWithoutInstances(string pluginTypeId)
+    {
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId))
+        {
+            throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
+        }
+
+        if (Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(pluginTypeId))
+        {
+            throw new Reeve.Infrastructure.Applications.ApplicationRefusedException(
+                Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid,
+                $"Plugin type '{pluginTypeId}' has the id of a Reeve application type, so it cannot have an instance. "
+                + "Deploy the application from the Applications page, or install the plugin under another id.");
+        }
     }
 
     private async Task<(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment, bool Resolved)> ResolveCreateDeploymentAsync(
@@ -737,7 +747,8 @@ public sealed partial class PluginManagementService(
         UpdatePluginInstanceRequest request,
         CancellationToken ct,
         IReadOnlyCollection<string>? additionalSensitiveFieldNames = null,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        OAuthClientTokenSet? oauthTokens = null)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
@@ -770,6 +781,8 @@ public sealed partial class PluginManagementService(
         IReadOnlyDictionary<string, string> priorRawConfig = new Dictionary<string, string>();
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(ct))
         {
+            if (oauthTokens is not null)
+                await StoreSignInAsync(actorUserId, instanceId, oauthTokens, now, ct);
             if (request.IsEnabled is true)
                 await lifecycleWriter.EnableAsync(instanceId, now, ct);
             else if (request.IsEnabled is false)
@@ -791,6 +804,8 @@ public sealed partial class PluginManagementService(
             }, ct);
             await transaction.CommitAsync(ct);
         }
+        if (oauthTokens is not null)
+            await reauthAlert.ClearAsync(instanceId, CancellationToken.None);
         await dbContext.Entry(instance).ReloadAsync(ct);
         await AuditSecretBindingChangesAsync(actorUserId, instanceId, priorRawConfig, configToSave, CancellationToken.None);
 
@@ -809,6 +824,22 @@ public sealed partial class PluginManagementService(
         return MapInstanceResponse(
             instance, maskedConfig, health, status,
             installation: await dbContext.FindInstallationAsync(instance.PluginTypeId, ct));
+    }
+
+    private async Task StoreSignInAsync(
+        Guid actorUserId, Guid instanceId, OAuthClientTokenSet tokens, DateTimeOffset now, CancellationToken ct)
+    {
+        await oauthTokenStore.WriteAsync(dbContext, instanceId, tokens, ct);
+        var cleared = await dbContext.PluginInstances
+            .Where(instance => instance.Id == instanceId && instance.RequiresReauth)
+            .ExecuteUpdateAsync(
+                instance => instance
+                    .SetProperty(entity => entity.RequiresReauth, false)
+                    .SetProperty(entity => entity.UpdatedAtUtc, now),
+                ct);
+        if (cleared > 0)
+            await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId,
+                "plugin.oauth.reauth_cleared", PluginInstanceEntityType, instanceId, new { reason = "reauthorised" }), ct);
     }
 
     private Task<List<Guid>> InstanceSourceIdsAsync(Guid instanceId, CancellationToken ct) =>
@@ -956,7 +987,6 @@ public sealed partial class PluginManagementService(
 
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
-        await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
     }
@@ -1029,6 +1059,7 @@ public sealed partial class PluginManagementService(
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);
+        await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
     }
 
     private async Task RemoveInstanceSourcesFromDeviceAsync(

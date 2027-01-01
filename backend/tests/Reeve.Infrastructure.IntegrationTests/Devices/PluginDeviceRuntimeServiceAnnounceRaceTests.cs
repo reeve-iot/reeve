@@ -1,3 +1,4 @@
+using System.Data.Common;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -26,8 +27,10 @@ public sealed class PluginDeviceRuntimeServiceAnnounceRaceTests
         seed.SeedPluginInstance(instanceId);
 
         var rendezvous = new Rendezvous(replicas);
-        var contexts = Enumerable.Range(0, replicas)
-            .Select(_ => TestDbContextFactory.Create(dbName, ensureFresh: false, interceptors: [new RendezvousBeforeFirstSave(rendezvous)]))
+        var saves = Enumerable.Range(0, replicas).Select(_ => new FailedSaveRecorder()).ToList();
+        var contexts = saves
+            .Select(recorder => TestDbContextFactory.Create(dbName, ensureFresh: false,
+                interceptors: [new RendezvousBeforeFirstTransaction(rendezvous), recorder]))
             .ToList();
         try
         {
@@ -36,6 +39,7 @@ public sealed class PluginDeviceRuntimeServiceAnnounceRaceTests
             results.Select(result => result.LogicalDeviceId).Distinct().Should().ContainSingle();
             results.Select(result => result.DeviceSourceId).Distinct().Should().ContainSingle();
             results.Count(result => result.CreatedDeviceSource).Should().Be(1, "only the winning insert created the source");
+            saves.Count(recorder => recorder.SaveFailed).Should().Be(replicas - 1, "every other caller's insert was refused and it retried");
 
             using var fresh = TestDbContextFactory.Create(dbName, ensureFresh: false);
             (await fresh.DeviceSources.AsNoTracking().CountAsync(s => s.PluginInstanceId == instanceId && s.ExternalId == "lamp-1"))
@@ -71,15 +75,26 @@ public sealed class PluginDeviceRuntimeServiceAnnounceRaceTests
         }
     }
 
-    private sealed class RendezvousBeforeFirstSave(Rendezvous rendezvous) : SaveChangesInterceptor
+    private sealed class RendezvousBeforeFirstTransaction(Rendezvous rendezvous) : DbTransactionInterceptor
     {
-        private int saves;
+        private int transactions;
 
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
-            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(DbConnection connection,
+            TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
         {
-            if (Interlocked.Increment(ref saves) == 1) await rendezvous.ArriveAsync();
+            if (Interlocked.Increment(ref transactions) == 1) await rendezvous.ArriveAsync();
             return result;
+        }
+    }
+
+    private sealed class FailedSaveRecorder : SaveChangesInterceptor
+    {
+        public bool SaveFailed { get; private set; }
+
+        public override Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
+        {
+            SaveFailed = true;
+            return Task.CompletedTask;
         }
     }
 }

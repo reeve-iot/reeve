@@ -49,7 +49,7 @@ internal static class BusinessEventServiceCollectionExtensions
 
     private static string DomainOf(Type grain) =>
         grain.GetCustomAttribute<GrainTypeAttribute>() is IGrainTypeProviderAttribute named
-            ? named.GetGrainType(null!, grain).ToString()!
+            ? named.GetGrainType(null!, grain).ToString()
             : throw new InvalidOperationException(
                 $"{grain.Name} needs a [GrainType] attribute: its domain name is stored in receipts and must not follow the class name.");
 }

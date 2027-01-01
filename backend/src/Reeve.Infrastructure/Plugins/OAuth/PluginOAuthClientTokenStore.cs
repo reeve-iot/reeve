@@ -28,11 +28,16 @@ public sealed class PluginOAuthClientTokenStore : IPluginOAuthClientTokenStore
 
     public async Task SaveAsync(Guid pluginInstanceId, OAuthClientTokenSet tokens, CancellationToken cancellationToken)
     {
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        await WriteAsync(db, pluginInstanceId, tokens, cancellationToken);
+    }
+
+    internal async Task WriteAsync(ReeveDbContext db, Guid pluginInstanceId, OAuthClientTokenSet tokens, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(tokens);
         knownSecrets.Register($"plugin-oauth:{pluginInstanceId:D}:access", tokens.AccessToken);
         knownSecrets.Register($"plugin-oauth:{pluginInstanceId:D}:refresh", tokens.RefreshToken);
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var encryptedAccess = dataProtector.Protect(tokens.AccessToken);
         var encryptedRefresh = tokens.RefreshToken is null ? null : dataProtector.Protect(tokens.RefreshToken);
         var now = DateTimeOffset.UtcNow;

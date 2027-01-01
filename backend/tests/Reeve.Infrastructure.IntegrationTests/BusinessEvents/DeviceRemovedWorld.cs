@@ -205,7 +205,9 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(instances),
-            switches: new RecordingSourceSwitches());
+            switches: new RecordingSourceSwitches(),
+            oauthTokenStore: TestPluginSignIn.Tokens(),
+            reauthAlert: TestPluginSignIn.Alert());
     }
 
     public InfrastructureDeviceEventSink Sink(Guid instanceId) =>

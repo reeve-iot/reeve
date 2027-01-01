@@ -101,7 +101,7 @@ them. A slide that fails is logged and skipped, and tried again after the row ha
 ### Changes that purge sessions at once
 
 A change to how an account is entered or to what its user may do purges that user's sessions in the same
-operation: disabling or deleting the user, a password reset or change, a role's permission delta (a name-only
+transaction: disabling or deleting the user, a password reset or change, a role's permission delta (a name-only
 edit excepted), and detaching a wrongly attached identity link (the cookie handler never re-checks the link).
 Purging every session of a user sends a hint for the user, so it also closes the connections opened with that
 user's personal access tokens; those tokens stay valid and their clients connect again.

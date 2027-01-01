@@ -991,6 +991,19 @@ public sealed partial class WorkloadApplicationService(
                 "Not every workload of the application was marked for teardown with the data choice asked for, so it was not removed. Remove it again.");
         }
 
+        await DeleteRecordAsync(application, purgeData, cancellationToken).ConfigureAwait(false);
+        await auditWriter.WriteAsync(
+            new AuditEntry(actorUserId, "application.removed", AuditEntityType, id, new
+            {
+                application.TypeId,
+                purgeData,
+            }),
+            CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task DeleteRecordAsync(WorkloadApplication application, bool purgeData, CancellationToken cancellationToken)
+    {
+        await using var write = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         db.WorkloadApplications.Remove(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (purgeData && string.Equals(application.TypeId, MediaPlaneApplication.TypeId, StringComparison.Ordinal))
@@ -1000,13 +1013,8 @@ public sealed partial class WorkloadApplicationService(
                     && setting.SettingKey == MediaPlaneCredentials.SettingKey)
                 .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         }
-        await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "application.removed", AuditEntityType, id, new
-            {
-                application.TypeId,
-                purgeData,
-            }),
-            cancellationToken).ConfigureAwait(false);
+
+        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RecordOwnerAsync(ApplicationType type, WorkloadApplication application, CancellationToken cancellationToken)
