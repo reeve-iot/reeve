@@ -642,9 +642,18 @@ replica has not yet heard that the device changed; then it misses the switch unt
 
 Code that decides something from the current state asks the grain, through `ILiveDeviceStates`: the property blocks, the
 state conditions of triggers, helper expressions, the Matter bridge, camera media access, the availability and
-descriptor handling of the plugin event sink, the motion repeater of a camera, the read of one device, raw property
-commands and a location report that leaves the presence as it is. A list of many devices reads PostgreSQL and lays over
-it the rows this replica's writer has not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
+descriptor handling of the plugin event sink, the motion repeater of a camera, the read of one device, the bulk read of
+devices, raw property commands and a location report that leaves the presence as it is. The lists of all devices read
+PostgreSQL and lay over it the rows this replica's writer has not stored yet; they ask no grain, so a change another
+replica holds appears in them once that replica has stored it.
+
+The read of one device and the bulk read compose the same answer from the replica's memory and the grain: the device's
+settings from the configuration state, access and presence from the access state, the descriptor, the capabilities and
+the stored report times from the ingest view, plugin names from the plugin configuration, and the values and finished
+commands from the grain alone. With the views held and the grains awake they run no SQL statement for a caller whose
+access is not limited by a token. A bulk read asks the grains of all its devices, and when one does not answer, the
+whole read fails with the same error as the read of that one device; on several replicas that happens for some seconds
+after a replica died without stopping.
 
 Camera media access loads no row of the device. It takes the device type, the active source and its descriptor from the
 replica's [ingest view](constraints.md#every-commit-that-changes-a-device-ingest-view-reaches-the-cache) and asks the

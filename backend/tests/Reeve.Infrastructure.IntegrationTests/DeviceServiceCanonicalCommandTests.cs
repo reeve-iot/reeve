@@ -1099,21 +1099,13 @@ public sealed class DeviceServiceCanonicalCommandTests
         return (user, deviceId, sourceA.Id, sourceB.Id, instanceAId, instanceBId);
     }
 
-    private static DeviceService BuildService(ReeveDbContext dbContext, TestClock clock, IPluginInstanceManager manager)
-    {
-        var authorizationService = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
-        var accessor = Substitute.For<ICurrentUserAccessor>();
-        return new(
-            dbContext, clock, manager, new FakeDeviceRealtimeNotifier(),
-            TestDomainMetrics.Create(), TestCommandLogs.For(dbContext),
-            authorizationService: authorizationService, currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None(),
-            liveStates: new FakeLiveDeviceStates(),
-            pluginConfig: PluginViews.Over(dbContext));
-    }
+    private static DeviceService BuildService(ReeveDbContext dbContext, TestClock clock, IPluginInstanceManager manager) =>
+        TestDeviceServices.Create(
+            dbContext,
+            clock,
+            plugins: manager,
+            notifier: new FakeDeviceRealtimeNotifier(),
+            liveStates: new FakeLiveDeviceStates());
 
     private static (User User, Guid DeviceId, Guid InstanceId) SeedDevice(
         ReeveDbContext dbContext,

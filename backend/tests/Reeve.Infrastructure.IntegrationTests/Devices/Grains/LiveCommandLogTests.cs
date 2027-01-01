@@ -105,7 +105,12 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
                 LiveDeviceWorld.Plugin(device).Manager, TestSessionLoss.None(), world.States, PluginViews.Over(database))
             .GetPhysicalDeviceAsync(userId, device.SourceId);
 
+        var bulk = await world.DeviceService(database, LiveDeviceWorld.Plugin(device).Manager, world.States)
+            .GetTypedDevicesBulkAsync(userId, [device.DeviceId]);
+
         logical.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
+            .Which.RequestedBy.Should().Be(sender);
+        bulk.Should().ContainSingle().Which.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
             .Which.RequestedBy.Should().Be(sender);
         physical.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
             .Which.RequestedBy.Should().Be(sender);

@@ -52,6 +52,10 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal CommandCounter SiloCommands { get; } = new();
 
+    internal HeldStatement SiloHold { get; } = new();
+
+    internal DeviceWakeLoader Wakes => cluster.Silos[0].Main.GetRequiredService<DeviceWakeLoader>();
+
     internal TestClock Clock { get; } = new(DeviceRows.Start);
 
     internal string ConnectionString => cluster.ConnectionString;
@@ -73,12 +77,16 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         cluster = await BackendTestCluster.StartAsync(0, new SiloSetup
         {
             Clock = Time,
-            Services = services => DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(cluster.ConnectionString), SiloCommands),
+            Services = services => DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(cluster.ConnectionString), SiloCommands, SiloHold),
         });
         await cluster.AddSiloAsync();
     }
 
-    public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        SiloHold.Release();
+        await cluster.DisposeAsync();
+    }
 
     internal ReeveDbContext Database(params IInterceptor[] interceptors) => new(Options(interceptors).Options);
 
@@ -292,5 +300,31 @@ internal sealed class CommandCounter : DbCommandInterceptor
     {
         Interlocked.Increment(ref commands);
         return ValueTask.FromResult(result);
+    }
+}
+
+internal sealed class HeldStatement : DbCommandInterceptor
+{
+    private TaskCompletionSource? released;
+    private int armed;
+
+    public void HoldNext()
+    {
+        released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref armed, 1);
+    }
+
+    public void Release() => released?.TrySetResult();
+
+    public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.Exchange(ref armed, 0) == 1)
+        {
+            await released!.Task.WaitAsync(cancellationToken);
+        }
+
+        return result;
     }
 }

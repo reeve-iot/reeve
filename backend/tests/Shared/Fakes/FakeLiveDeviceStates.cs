@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 
@@ -44,6 +45,8 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
 
     public Exception? Failure { get; set; }
 
+    public bool HoldsStoredCommands { get; init; }
+
     public Func<Task>? Finishing { get; set; }
 
     public Action? Accepting { get; set; }
@@ -79,7 +82,10 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
             var accepted = commands.GetValueOrDefault(device.LogicalDeviceId) ?? [];
             readings[device.LogicalDeviceId] = new DeviceReading(
                 Overlaid(device, states), [.. accepted.OrderByDescending(command => command.IssuedAtUtc)], [],
-                [.. Finished.Where(finished => finished.LogicalDeviceId == device.LogicalDeviceId).Select(finished => finished.Command)]);
+                [
+                    .. Finished.Where(finished => finished.LogicalDeviceId == device.LogicalDeviceId).Select(finished => finished.Command),
+                    .. await ReadStoredCommandsAsync(device, cancellationToken),
+                ]);
         }
 
         return readings;
@@ -225,6 +231,23 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
                 row.DeviceSourceId, TextOf(row.RawPayloadJson), TextOf(row.TypedStateJson),
                 row.CapturedAtUtc, row.SourceObservedAtUtc, row.StateVersion)),
         ];
+    }
+
+    private async Task<FinishedDeviceCommand[]> ReadStoredCommandsAsync(AskedDevice device, CancellationToken cancellationToken)
+    {
+        if (stored is null || !HoldsStoredCommands)
+        {
+            return [];
+        }
+
+        await using var scope = stored.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var rows = await database.DeviceCommandLogs.AsNoTracking()
+            .Where(row => row.LogicalDeviceId == device.LogicalDeviceId)
+            .OrderByDescending(row => row.CreatedAtUtc)
+            .Take(CommandLogResponses.Shown)
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(FinishedDeviceCommand.Of)];
     }
 
     private static string? TextOf(JsonDocument? document) => document?.RootElement.GetRawText();

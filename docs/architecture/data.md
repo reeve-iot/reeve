@@ -354,8 +354,9 @@ the first of them arrived. A device grain that ends has what waits stored first.
 
 [The device grain](cluster.md#the-device-grain) is told of a command before its caller and the clients are, and holds
 the newest 20 finished commands, one entry per command, with no time limit; one older than the retention of the log is
-left out. It reads them from the log when it wakes. A device page joins them with the stored rows, so a command shows on
-any replica before it is stored.
+left out. It reads them from the log when it wakes. The read of one logical device and the bulk read take finished
+commands from the grain alone; the page of a physical device joins them with the stored rows. A command therefore shows
+on any replica before it is stored.
 
 The grain can lack a command until it wakes again:
 

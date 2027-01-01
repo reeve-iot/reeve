@@ -835,6 +835,9 @@ checked for a [repeated announcement](device-model.md#a-repeated-announcement-is
 would be checked again forever. A fill that finishes after its view was dropped stays on that view. The stored times
 the device state writer moves do not drop a view; the device grain holds the newer captured time.
 
+The read of one device and the bulk read answer from these views, the configuration and access state and the device
+grain, and query no device table of their own. A field added to that answer is held by one of them.
+
 ### Change-only telemetry forgets a source another replica wrote
 
 Change-only telemetry is judged against the values the receiving replica remembers. Every state the device grain accepts
