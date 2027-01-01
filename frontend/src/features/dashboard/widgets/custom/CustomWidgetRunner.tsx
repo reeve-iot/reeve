@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { useCustomWidgetBridge } from '../../hooks/useCustomWidgetBridge';
 import type { CustomWidget } from '../../types';
-import { customWidgetRuntimeUrl, useCustomWidgetManifest } from './useCustomWidgetManifest';
+import { customWidgetRuntimeUrl, useCustomWidgetManifest } from '../../../widgets/useCustomWidgetManifest';
 import { Box, CircularProgress, Typography } from '@mui/material';
 import { useReportRemovedTargets } from '../../../widget-sdk/react/removedTargetReport';
 

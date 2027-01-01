@@ -8,6 +8,15 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 const FS_READ_MESSAGE =
   'A test may not read repo source or project files to pattern-match them: it runs nothing, and it fails only when someone deliberately edits the file it reads. Test the runtime consequence instead (see docs/development/getting-started.md#what-a-test-may-assert).'
 
+const WIDGET_READ_MESSAGE =
+  'A dashboard widget reads and acts through the widget host (features/widget-sdk/react). A reader the host does not serve is a hook of its own feature (docs/development/frontend.md#the-widget-host).'
+
+const SDK_DIRECTION_MESSAGE =
+  'Wrong direction: contract <- host <- react <- dashboard widgets, and contract <- frame (docs/development/frontend.md#the-widget-host).'
+
+const SDK_RUNTIME_MESSAGE =
+  'The runtime is bundled alone into /widget-sdk.js: it imports its own files, and only types from contract/ and frame/messages.'
+
 const NEAR_WHITE = '/^#(fff|ffffff|fafafa|f5f5f5|f8f9fa|f5f7fa|f0f0f0|eeeeee|eee)$/i'
 
 const NEAR_WHITE_MESSAGE =
@@ -130,6 +139,47 @@ const percentTextSelectors = [
   `JSXExpressionContainer + JSXText[value=${PERCENT_QUASI}]`,
 ].map((selector) => ({ selector, message: PERCENT_TEXT_MESSAGE }))
 
+const widgetImportRestrictions = [
+  {
+    regex: '(^|/)lib/(api|queryKeys|fetchExternal)$',
+    message: WIDGET_READ_MESSAGE,
+  },
+  {
+    regex: '^@tanstack/react-query($|/)',
+    message: WIDGET_READ_MESSAGE,
+  },
+  {
+    regex: '(^|/)devices/(joinedDeviceRead|typedDevicesQuery|commandTarget|critical/[^/]+)$',
+    message: WIDGET_READ_MESSAGE,
+  },
+  {
+    regex: '(^|/)(helpers/helperRealtime|home/useHomeTimeZone)$',
+    message: WIDGET_READ_MESSAGE,
+  },
+  {
+    regex: '^@microsoft/signalr($|/)|(^|/)lib/(hubConnection|adminHub)$',
+    message: WIDGET_READ_MESSAGE,
+  },
+  {
+    regex: '(^|/)use[A-Za-z]*RealtimeSync$',
+    allowTypeImports: true,
+    message: WIDGET_READ_MESSAGE,
+  },
+]
+
+const sdkLayerRestriction = (layers) => ({
+  regex: `(^(\\.\\./)+(widget-sdk/)?(${layers})(/|$))|(^|/)dashboard/`,
+  message: SDK_DIRECTION_MESSAGE,
+})
+
+const sdkLayer = (layer, forbidden) => ({
+  files: [`src/features/widget-sdk/${layer}/**/*.{ts,tsx}`],
+  ignores: ['src/**/*.test.{ts,tsx}', 'src/**/*.spec.{ts,tsx}'],
+  rules: {
+    '@typescript-eslint/no-restricted-imports': ['error', { patterns: [sdkLayerRestriction(forbidden)] }],
+  },
+})
+
 export default defineConfig([
   globalIgnores(['dist', 'coverage']),
   {
@@ -201,6 +251,32 @@ export default defineConfig([
         ...percentTextSelectors,
         ...colourLiteralSelectors,
         ...radiusLiteralSelectors,
+      ],
+    },
+  },
+  {
+    files: ['src/features/dashboard/widgets/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/**/*.spec.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { patterns: widgetImportRestrictions }],
+    },
+  },
+  sdkLayer('contract', 'host|react|frame|runtime'),
+  sdkLayer('host', 'react|frame|runtime'),
+  sdkLayer('react', 'frame|runtime'),
+  sdkLayer('frame', 'host|react|runtime'),
+  {
+    files: ['src/features/widget-sdk/runtime/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/**/*.spec.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { regex: '^(?!\\./|(\\.\\./)+(contract/|frame/messages$))', message: SDK_RUNTIME_MESSAGE },
+            { regex: '^(\\.\\./)+(contract/|frame/messages$)', allowTypeImports: true, message: SDK_RUNTIME_MESSAGE },
+          ],
+        },
       ],
     },
   },

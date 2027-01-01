@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { apiClient } from '../../../../lib/api'
-import { queryKeys } from '../../../../lib/queryKeys'
-import { widgetManifestSchema, type WidgetManifest } from './widgetManifestSchema'
-import type { CustomWidget } from '../../types'
+import { apiClient } from '../../lib/api'
+import { queryKeys } from '../../lib/queryKeys'
+import { widgetManifestSchema, type WidgetManifest } from '../dashboard/widgets/custom/widgetManifestSchema'
+import type { CustomWidget } from '../dashboard/types'
 
 export type CustomWidgetSource = Pick<CustomWidget, 'installationId' | 'repositoryId' | 'catalogWidgetId'>
 
