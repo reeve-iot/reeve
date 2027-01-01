@@ -17,12 +17,9 @@ internal static class VirtualDevicesRelease
             .OrderBy(p => p.CreatedAtUtc).ThenBy(p => p.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-    public static async Task<Domain.Entities.PluginInstallation?> FindInstallationAsync(
-        ReeveDbContext dbContext, CancellationToken cancellationToken)
-    {
-        var installations = await dbContext.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
-        return Domain.Entities.PluginInstallationPrecedence.Pick(installations, PluginTypeId);
-    }
+    public static Task<Domain.Entities.PluginInstallation?> FindInstallationAsync(
+        ReeveDbContext dbContext, CancellationToken cancellationToken) =>
+        dbContext.FindInstallationAsync(PluginTypeId, cancellationToken);
 
     public static Task<Guid> FindInstallingAdministratorAsync(ReeveDbContext dbContext, CancellationToken cancellationToken) =>
         dbContext.Users

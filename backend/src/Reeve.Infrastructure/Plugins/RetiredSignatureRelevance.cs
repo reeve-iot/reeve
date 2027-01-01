@@ -9,6 +9,10 @@ internal static class RetiredSignatureRelevance
 
     public static async Task<HashSet<string>> InstalledVersionsAsync(ReeveDbContext db, Guid repositoryId, CancellationToken cancellationToken)
     {
+        var operations = await db.PluginOperations.AsNoTracking()
+            .Where(operation => operation.FinishedUtc == null && operation.RepositoryId == repositoryId)
+            .Select(operation => operation.ToVersion)
+            .ToListAsync(cancellationToken);
         var installations = await db.PluginInstallations.AsNoTracking()
             .Where(installation => installation.RepositoryId == repositoryId)
             .Select(installation => installation.InstalledVersion)
@@ -16,7 +20,7 @@ internal static class RetiredSignatureRelevance
         var grants = await db.PluginGrants.AsNoTracking().Where(grant => grant.RepositoryId == repositoryId).ToListAsync(cancellationToken);
         return installations
             .Concat(grants.Select(grant => grant.InstalledVersion))
-            .Concat(grants.Select(grant => grant.PendingUpdateRestorePoint()?.ToVersion))
+            .Concat(operations)
             .Where(version => !string.IsNullOrWhiteSpace(version))
             .Select(version => Normalized(version!))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

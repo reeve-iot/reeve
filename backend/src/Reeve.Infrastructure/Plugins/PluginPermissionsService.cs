@@ -64,6 +64,8 @@ public sealed class PluginPermissionsService(
 
         var (repositoryId, requested) = await ResolveIdentityAsync(pluginTypeId, cancellationToken);
 
+        await using var transaction = await PluginGrantWrites.LockUnlessUpdatingAsync(db, pluginTypeId, cancellationToken);
+
         var grant = Reeve.Domain.Entities.DeploymentGrantPrecedence.ForSource(
             await db.PluginGrants.Where(g => g.RepositoryId == repositoryId).ToListAsync(cancellationToken),
             repositoryId, pluginTypeId);
@@ -89,6 +91,7 @@ public sealed class PluginPermissionsService(
             grant.SetGrants(grantedCodes, grantedTypes, grantedHosts, clock.UtcNow);
         }
         await db.SaveChangesAsync(cancellationToken);
+        await PluginGrantWrites.CommitAsync(transaction, cancellationToken);
 
         await auditWriter.WriteAsync(new AuditEntry(actorUserId, "plugin.permissions.changed",
             "PluginGrant", grant.Id, new { repositoryId, pluginTypeId, grantedCodes, grantedDeviceTypes = grantedTypes, grantedHosts }),
@@ -106,10 +109,7 @@ public sealed class PluginPermissionsService(
             }
         }
 
-        await clusterBus.PublishAsync(
-            ClusterChannels.WorkloadReconcileRequest,
-            new WorkloadReconcileRequestMessage(InstanceId: null, Reason: "ConsentChanged"),
-            cancellationToken);
+        await clusterBus.PublishConsentChangedAsync(cancellationToken);
 
         return Project(repositoryId, pluginTypeId, requested, grant);
     }

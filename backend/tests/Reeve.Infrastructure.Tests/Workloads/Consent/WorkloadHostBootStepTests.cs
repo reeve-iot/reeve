@@ -342,15 +342,13 @@ public sealed class WorkloadHostBootStepTests : IDisposable
     }
 
     [Fact]
-    public async Task Without_a_grant_the_latest_installation_is_the_source()
+    public async Task Without_a_grant_the_installation_is_the_source()
     {
-        var older = Guid.NewGuid();
-        var newer = Guid.NewGuid();
-        db.PluginInstallations.Add(new PluginInstallation(older, ModuleId, "1.0.0", Guid.NewGuid(), At));
-        db.PluginInstallations.Add(new PluginInstallation(newer, ModuleId, "1.1.0", Guid.NewGuid(), At.AddDays(1)));
+        var repositoryId = Guid.NewGuid();
+        db.PluginInstallations.Add(new PluginInstallation(repositoryId, ModuleId, "1.1.0", Guid.NewGuid(), At));
         db.SaveChanges();
 
-        (await WorkloadInstallSource.ResolveAsync(db, ModuleId, default)).Should().Be((newer.ToString("D"), "1.1.0"));
+        (await WorkloadInstallSource.ResolveAsync(db, ModuleId, default)).Should().Be((repositoryId.ToString("D"), "1.1.0"));
     }
 
     [Fact]

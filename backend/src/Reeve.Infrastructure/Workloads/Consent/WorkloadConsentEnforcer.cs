@@ -6,6 +6,7 @@ using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -591,9 +592,7 @@ public static class WorkloadInstallSource
             return (Key(grant.RepositoryId), grant.RepositoryId == PluginGrant.BundledRepositoryId ? null : grant.InstalledVersion);
         }
 
-        var installation = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
-            moduleId);
+        var installation = await db.FindInstallationAsync(moduleId, cancellationToken).ConfigureAwait(false);
         return installation is null
             ? (Key(PluginGrant.BundledRepositoryId), null)
             : (Key(installation.RepositoryId), installation.InstalledVersion);

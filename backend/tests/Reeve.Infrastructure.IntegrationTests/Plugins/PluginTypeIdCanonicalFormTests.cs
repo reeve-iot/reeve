@@ -93,24 +93,21 @@ public sealed class PluginTypeIdCanonicalFormTests
     }
 
     [Fact]
-    public async Task Another_source_of_the_type_is_found_and_retired_by_its_canonical_id_only()
+    public async Task The_grants_of_other_sources_are_retired_by_the_canonical_id_only()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var installedFrom = Guid.NewGuid();
         var otherSource = Guid.NewGuid();
         SeedPlugin(db, installedFrom);
-        db.PluginInstallations.Add(new PluginInstallation(otherSource, "acme-agent-two", "1.0.0", Guid.NewGuid(), Now));
         await db.SaveChangesAsync();
 
-        (await PluginInstallationWriter.HoldsOtherSourceAsync(db, otherSource, TypeId, CancellationToken.None)).Should().BeTrue();
-        (await PluginInstallationWriter.HoldsOtherSourceAsync(db, otherSource, "ACME-AGENT", CancellationToken.None)).Should().BeFalse();
+        await PluginInstallationWriter.RetireOtherGrantsAsync(db, otherSource, "ACME-AGENT", CancellationToken.None);
+        await db.SaveChangesAsync();
+        (await db.PluginGrants.AsNoTracking().CountAsync()).Should().Be(1);
 
-        await PluginInstallationWriter.RetireOtherSourcesAsync(db, otherSource, TypeId, CancellationToken.None);
+        await PluginInstallationWriter.RetireOtherGrantsAsync(db, otherSource, TypeId, CancellationToken.None);
         await db.SaveChangesAsync();
 
-        db.ChangeTracker.Clear();
-        (await db.PluginInstallations.AsNoTracking().Select(row => row.PluginTypeId).ToListAsync())
-            .Should().Equal("acme-agent-two");
         (await db.PluginGrants.AsNoTracking().CountAsync()).Should().Be(0);
     }
 

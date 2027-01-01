@@ -111,6 +111,12 @@ internal sealed partial class PluginRepositoryAdministration(
             throw PluginUpdateInProgressException.ForRepository(repositoryId, intentId);
         }
 
+        if (await db.PluginOperations.AsNoTracking().AnyAsync(
+                operation => operation.FinishedUtc == null && operation.RepositoryId == repositoryId, cancellationToken))
+        {
+            throw PluginUpdateInProgressException.OperationOpenForRepository(repositoryId);
+        }
+
         await RetiredAutoUpdateSubscriptions.AuditWithRemovalAsync(db, repo, actorUserId, clock.UtcNow, cancellationToken);
         db.PluginRepositories.Remove(repo);
         await db.SaveChangesAsync(cancellationToken);

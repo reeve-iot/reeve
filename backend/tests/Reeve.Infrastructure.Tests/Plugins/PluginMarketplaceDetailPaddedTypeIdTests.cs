@@ -43,7 +43,7 @@ public sealed class PluginMarketplaceDetailPaddedTypeIdTests : IDisposable
 
     private PluginMarketplaceService CreateSut() =>
         new(db, authz, audit, new FixedClock(DateTimeOffset.UnixEpoch), repoService,
-            NullLogger<PluginMarketplaceService>.Instance, Substitute.For<IActivePluginUpdates>(), workloadUpdateReview: null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            NullLogger<PluginMarketplaceService>.Instance, workloadUpdateReview: null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
     [Fact]
     public async Task Detail_lists_the_installed_instance_of_a_padded_release()

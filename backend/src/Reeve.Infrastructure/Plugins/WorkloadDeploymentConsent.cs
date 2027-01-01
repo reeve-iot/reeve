@@ -34,11 +34,8 @@ internal static class WorkloadDeploymentConsent
             && !string.Equals(currentInstalledVersion, candidateVersion, StringComparison.Ordinal);
 
     internal static (string? PreviousVersion, bool IsUpdate) ResolveUpdateBaseline(
-        IEnumerable<Reeve.Domain.Entities.PluginInstallation> installations, string pluginTypeId)
-    {
-        var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(installations, pluginTypeId);
-        return (installation?.InstalledVersion, installation is not null);
-    }
+        Reeve.Domain.Entities.PluginInstallation? installation)
+        => (installation?.InstalledVersion, installation is not null);
 
     internal static string? EvaluateDeploymentFeasibilityRefusal(
         Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? previous,

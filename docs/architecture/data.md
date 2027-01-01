@@ -501,7 +501,7 @@ explicitly in the user-deletion path; their snapshots cascade, and neither remov
   has no migration that can be written for it, and surfaces as null reads. Add a version field before changing such
   a shape.
 - Case-insensitive uniqueness EF cannot express is raw SQL in the migration: room names
-  `lower(Name COLLATE pg_c_utf8)` per home, plugin type ids and auto-update subscriptions `lower(PluginTypeId)`. The
+  `lower(Name COLLATE pg_c_utf8)` per home and auto-update subscriptions `lower(PluginTypeId)`. The
   model carries the plain case-sensitive unique index only for EF's benefit and must not be "corrected" to match. Two
   partial unique indexes treat the NULL device-id scope as its own scope.
 - A column added to a table with rows arrives with a default, and a migration re-snapshots existing rows. A column that no

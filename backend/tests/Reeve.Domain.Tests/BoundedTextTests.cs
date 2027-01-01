@@ -53,7 +53,7 @@ public sealed class BoundedTextTests
                 return diagnostics.LastAttemptDetail;
             case Column.OperationReason:
                 var operation = new PluginOperation(PluginOperationKind.Install, "acme.matter", null, null, "1.0.0", Guid.NewGuid(), "replica-a", Now);
-                operation.Fail("failed", text, Now);
+                operation.Conclude(PluginOperationOutcome.Failed, "failed", text, Now);
                 return operation.Reason;
             case Column.PluginSyncError:
                 var plugins = new PluginRepository(Guid.NewGuid(), "n", "n", null, true, default, Guid.NewGuid(), Now);

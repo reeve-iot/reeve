@@ -58,7 +58,8 @@ public sealed class SecretReferenceReader(IServiceScopeFactory scopes,
         var pluginTypeByInstance = instances.ToDictionary(row => row.Id, row => row.PluginTypeId);
         var pluginTypes = workloadInstances.Select(row => pluginTypeByInstance.GetValueOrDefault(row.GroupInstanceId))
             .Where(type => type is not null).Distinct(StringComparer.Ordinal).ToArray();
-        var installations = await db.PluginInstallations.AsNoTracking().ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        var installations = await db.PluginInstallations.AsNoTracking().Where(row => pluginTypes.Contains(row.PluginTypeId))
+            .ToDictionaryAsync(row => row.PluginTypeId, StringComparer.Ordinal, cancellationToken).ConfigureAwait(false);
         var passwordNamesByType = ReadPasswordNamesByType(installations, pluginTypes);
         foreach (var instance in workloadInstances)
             CollectWorkloadInstanceReferences(instance, pluginTypeByInstance, passwordNamesByType, found);
@@ -67,12 +68,12 @@ public sealed class SecretReferenceReader(IServiceScopeFactory scopes,
     }
 
     private Dictionary<string, IReadOnlySet<string>?> ReadPasswordNamesByType(
-        IReadOnlyList<Reeve.Domain.Entities.PluginInstallation> installations, IEnumerable<string?> pluginTypes)
+        Dictionary<string, Reeve.Domain.Entities.PluginInstallation> installations, IEnumerable<string?> pluginTypes)
     {
         var passwordNamesByType = new Dictionary<string, IReadOnlySet<string>?>(StringComparer.Ordinal);
         foreach (var pluginType in pluginTypes)
         {
-            var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(installations, pluginType!);
+            var installation = installations.GetValueOrDefault(pluginType!);
             if (installation is null || installation.ArtifactManifestJson is null) continue;
             var names = ReadWorkloadPasswordNames(installation.ArtifactManifestJson);
             if (names is null)

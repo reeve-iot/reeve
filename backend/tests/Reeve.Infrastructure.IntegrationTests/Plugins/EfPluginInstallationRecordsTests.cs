@@ -17,7 +17,6 @@ public sealed class EfPluginInstallationRecordsTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var matter = Installation(db, "acme.matter", "1.4.2");
         var zwave = Installation(db, "acme.zwave", "2.0.0");
-        var matterFromAnotherRepository = Installation(db, "acme.matter", "1.5.0");
         await db.SaveChangesAsync();
 
         var rows = await Read(db);
@@ -26,8 +25,21 @@ public sealed class EfPluginInstallationRecordsTests
         [
             (matter.Id, matter.RepositoryId, "acme.matter", "1.4.2"),
             (zwave.Id, zwave.RepositoryId, "acme.zwave", "2.0.0"),
-            (matterFromAnotherRepository.Id, matterFromAnotherRepository.RepositoryId, "acme.matter", "1.5.0"),
         ]);
+    }
+
+    [Fact]
+    public async Task The_record_of_one_type_is_found_by_its_exact_id()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var matter = Installation(db, "acme.matter", "1.4.2");
+        Installation(db, "acme.zwave", "2.0.0");
+        await db.SaveChangesAsync();
+        var records = new EfPluginInstallationRecords(ScopeFactoryForTests.Handing(db));
+
+        (await records.FindAsync("acme.matter", CancellationToken.None))!.Id.Should().Be(matter.Id);
+        (await records.FindAsync("Acme.Matter", CancellationToken.None)).Should().BeNull();
+        (await records.FindAsync("acme.other", CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]

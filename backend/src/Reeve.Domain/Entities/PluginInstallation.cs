@@ -7,15 +7,7 @@ public sealed class PluginInstallation
     public PluginInstallation(Guid repositoryId, string pluginTypeId, string installedVersion,
         Guid installedByUserId, DateTimeOffset installedUtc)
     {
-        if (repositoryId == Guid.Empty)
-        {
-            throw new ArgumentException("Repository id is required.", nameof(repositoryId));
-        }
-        if (repositoryId == PluginGrant.BundledRepositoryId)
-        {
-            throw new ArgumentException("A bundled plugin has no installation row.", nameof(repositoryId));
-        }
-        RepositoryId = repositoryId;
+        RepositoryId = RequireSource(repositoryId);
         PluginTypeId = PluginTypeIdForm.Require(pluginTypeId, nameof(pluginTypeId));
         InstalledVersion = NormalizeRequired(installedVersion, nameof(installedVersion));
         InstalledByUserId = installedByUserId;
@@ -47,34 +39,6 @@ public sealed class PluginInstallation
         VerifyingPublicKeyMlDsa65 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
     }
 
-    public string? StagedSignatureVersion { get; private set; }
-
-    public SignatureStatus StagedSignatureStatus { get; private set; } = SignatureStatus.Unknown;
-
-    public string? StagedVerifyingPublicKeyMlDsa65 { get; private set; }
-
-    public void StageSignature(string version, SignatureStatus status, string? verifyingPublicKey)
-    {
-        StagedSignatureVersion = NormalizeRequired(version, nameof(version));
-        StagedSignatureStatus = status;
-        StagedVerifyingPublicKeyMlDsa65 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
-    }
-
-    public bool TryAdoptStagedSignature()
-    {
-        if (StagedSignatureVersion is null
-            || !string.Equals(StagedSignatureVersion, InstalledVersion, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        SetSignature(StagedSignatureStatus, StagedVerifyingPublicKeyMlDsa65);
-        StagedSignatureVersion = null;
-        StagedSignatureStatus = SignatureStatus.Unknown;
-        StagedVerifyingPublicKeyMlDsa65 = null;
-        return true;
-    }
-
     public string? ArtifactSha256 { get; private set; }
 
     public string? ArtifactManifestJson { get; private set; }
@@ -85,10 +49,34 @@ public sealed class PluginInstallation
         ArtifactManifestJson = string.IsNullOrWhiteSpace(artifactManifestJson) ? null : artifactManifestJson.Trim();
     }
 
+    public void SwitchSource(Guid repositoryId, string installedVersion, Guid installedByUserId, DateTimeOffset switchedUtc)
+    {
+        RepositoryId = RequireSource(repositoryId);
+        InstalledVersion = NormalizeRequired(installedVersion, nameof(installedVersion));
+        InstalledByUserId = installedByUserId;
+        InstalledUtc = switchedUtc;
+        UpdatedAtUtc = switchedUtc;
+        SignatureStatus = SignatureStatus.Unknown;
+        VerifyingPublicKeyMlDsa65 = null;
+        ArtifactSha256 = null;
+        ArtifactManifestJson = null;
+    }
+
     public void SetInstalledVersion(string installedVersion, DateTimeOffset updatedAtUtc)
     {
         InstalledVersion = NormalizeRequired(installedVersion, nameof(installedVersion));
         UpdatedAtUtc = updatedAtUtc;
+    }
+
+    private static Guid RequireSource(Guid repositoryId)
+    {
+        if (repositoryId == Guid.Empty)
+        {
+            throw new ArgumentException("Repository id is required.", nameof(repositoryId));
+        }
+        return repositoryId == PluginGrant.BundledRepositoryId
+            ? throw new ArgumentException("A bundled plugin has no installation row.", nameof(repositoryId))
+            : repositoryId;
     }
 
     private static string NormalizeRequired(string value, string paramName)

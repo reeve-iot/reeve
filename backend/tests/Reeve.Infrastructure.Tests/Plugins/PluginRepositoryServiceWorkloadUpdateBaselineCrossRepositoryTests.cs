@@ -58,6 +58,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateBaselineCrossRepository
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}",
+      "permissions": ["workloads.deploy"],
       "deployment": {
         "schemaVersion": 1,
         "workloads": [
@@ -175,7 +176,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateBaselineCrossRepository
             Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
-            Substitute.For<IWorkloadUpdateInitiator>(),
+            ContainerUpdateFakes.StartingInitiator(),
             workloadInstanceRepository,
             new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("test")),
 
@@ -187,7 +188,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateBaselineCrossRepository
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            workloadRequirements: null,
+            workloadRequirements: ContainerUpdateFakes.Requirements(),
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
@@ -211,17 +212,9 @@ public sealed class PluginRepositoryServiceWorkloadUpdateBaselineCrossRepository
     {
         SeedTypeInstalledFromADifferentRepository();
 
-        var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), cancellationToken: CancellationToken.None));
+        await CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        thrown.Should().BeOfType<InvalidOperationException>(
-                "the ONLY way to reach a relational-only EF call in this harness is from inside the workload-update " +
-                "intercept branch — which requires the baseline to have read the ORIGIN repository's installation " +
-                "row as an update, despite this install targeting a different repository")
-            .Which.StackTrace.Should().Contain(nameof(PluginInstallCounts.IncrementInstallCountAsync),
-                "the failure must originate from the intercept branch's unguarded install-count bump, not some " +
-                "unrelated fault, or this proves nothing about the baseline");
-
+        (await db.PluginOperations.AsNoTracking().SingleAsync()).Candidate!.Version.Should().Be(NewVersion);
         (await db.PluginInstallations.AsNoTracking().Where(i => i.RepositoryId == installingRepoId).AnyAsync())
             .Should().BeFalse(
                 "an intercepted update must not create/bump an installation row for the installing repository — " +

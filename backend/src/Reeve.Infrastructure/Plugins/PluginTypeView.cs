@@ -61,19 +61,16 @@ internal sealed partial class PluginTypeView(
     {
         var rows = await installations.ReadAllAsync(cancellationToken).ConfigureAwait(false);
         var sources = new Dictionary<string, PluginTypeSource>(StringComparer.OrdinalIgnoreCase);
-        foreach (var ofType in rows.GroupBy(installation => installation.PluginTypeId, StringComparer.OrdinalIgnoreCase))
+        foreach (var installation in rows)
         {
-            if (PluginInstallationPrecedence.Pick(ofType, ofType.Key) is { } picked)
-            {
-                sources[ofType.Key] = new PluginTypeSource(
-                    new PluginTypeStamp(picked.InstalledVersion, picked.ArtifactManifestJson)
-                    {
-                        RepositoryId = picked.RepositoryId,
-                        ArtifactSha256 = picked.ArtifactSha256,
-                        SignatureStatus = picked.SignatureStatus,
-                    },
-                    () => catalogue.Judge(picked));
-            }
+            sources[installation.PluginTypeId] = new PluginTypeSource(
+                new PluginTypeStamp(installation.InstalledVersion, installation.ArtifactManifestJson)
+                {
+                    RepositoryId = installation.RepositoryId,
+                    ArtifactSha256 = installation.ArtifactSha256,
+                    SignatureStatus = installation.SignatureStatus,
+                },
+                () => catalogue.Judge(installation));
         }
 
         foreach (var build in development.Read())

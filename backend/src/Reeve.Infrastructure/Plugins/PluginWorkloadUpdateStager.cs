@@ -16,22 +16,19 @@ internal sealed record JudgedWorkloadUpdate(
 
 internal enum UpdateStagingAnswer
 {
-    Initiated,
     AlreadyInstalled,
     InstalledButParametersNotApplied,
-    RunningUpdateTargetsOtherVersion,
 }
 
-internal sealed record UpdateStaging(
-    UpdateStagingAnswer Answer,
-    Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult? Initiation = null,
-    string? RunningTarget = null);
+internal sealed record PluginUpdateMember(
+    PluginInstance Instance,
+    JudgedWorkloadUpdate Judged,
+    IReadOnlyDictionary<string, string?>? Parameters,
+    IReadOnlyList<string>? Adoptions);
 
 internal sealed partial class PluginWorkloadUpdateStager(
     ReeveDbContext db,
-    Reeve.Infrastructure.Workloads.Consent.IDeploymentConsentStore consentStore,
     IAuditWriter auditWriter,
-    ISystemClock clock,
     Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator workloadUpdateInitiator,
     Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
@@ -48,7 +45,7 @@ internal sealed partial class PluginWorkloadUpdateStager(
         PluginRepositoryRelease release,
         ManifestDocument manifest,
         PluginInstance instance,
-        PluginGrant grantForConsent,
+        Reeve.Domain.Workloads.ConsentedDeploymentProfile? consented,
         IReadOnlyDictionary<string, string?>? operatorParameters,
         IReadOnlyCollection<string>? adoptDeclaredResourceWorkloadIds,
         bool isAutoUpdate,
@@ -83,8 +80,6 @@ internal sealed partial class PluginWorkloadUpdateStager(
             : judged.After;
 
         var rows = await workloadInstanceRepository.ListByPluginInstanceAsync(instance.Id, cancellationToken);
-        var consented = await consentStore.GetProfileAsync(
-            grantForConsent.RepositoryId, grantForConsent.PluginTypeId, cancellationToken);
         var pins = consented is null
             ? new Dictionary<string, Reeve.Workloads.Abstractions.Domain.Network.WorkloadAttachmentPin>(StringComparer.Ordinal)
             : await attachmentPins.PinsAsync(
@@ -181,69 +176,17 @@ internal sealed partial class PluginWorkloadUpdateStager(
             workloadInstanceRepository, workloadRequirements!, logger, cancellationToken);
     }
 
-    internal async Task RecordUpdateConsentAsync(
-        PluginGrant grantForConsent,
-        IReadOnlyDictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> required,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> attachmentNames,
-        bool onlyMissing,
-        CancellationToken cancellationToken)
-    {
-        if (!Reeve.Domain.Entities.DeploymentGrantPrecedence.PermitsDeployment(grantForConsent))
-        {
-            return;
-        }
-
-        try
-        {
-            var toRecord = required;
-            if (onlyMissing)
-            {
-                var recorded = (await consentStore.GetProfileAsync(
-                    grantForConsent.RepositoryId, grantForConsent.PluginTypeId, cancellationToken))?.Workloads;
-                toRecord = required
-                    .Where(entry => recorded?.ContainsKey(entry.Key) != true)
-                    .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-            }
-
-            if (toRecord.Count == 0)
-            {
-                return;
-            }
-
-            var priorConsent = Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfileOrEmpty(
-                await consentStore.GetProfileAsync(grantForConsent.RepositoryId, grantForConsent.PluginTypeId, cancellationToken));
-            await consentStore.WidenProfileAsync(
-                grantForConsent.RepositoryId, grantForConsent.PluginTypeId, toRecord, clock.UtcNow, cancellationToken);
-            var staged = WorkloadDeploymentConsent.StagedAttachmentNames(toRecord, attachmentNames);
-            await consentStore.RecordAttachmentNamesAsync(
-                grantForConsent.RepositoryId, grantForConsent.PluginTypeId, staged, clock.UtcNow, cancellationToken);
-            var stagedConsent = Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfileOrEmpty(
-                await consentStore.GetProfileAsync(grantForConsent.RepositoryId, grantForConsent.PluginTypeId, cancellationToken));
-            if (!string.Equals(priorConsent, stagedConsent, StringComparison.Ordinal))
-                (db.PluginGrants.Local.FirstOrDefault(grant => grant.Id == grantForConsent.Id) ?? grantForConsent)
-                    .NoteUpdateConsent(priorConsent, stagedConsent);
-
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex,
-                "Recording consent for the staged update of plugin type '{PluginTypeId}' failed; the consent enforcer holds what it does not cover.",
-                grantForConsent.PluginTypeId);
-        }
-    }
-
-    private async Task RefuseDeletedInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
+    internal async Task RefuseDeletedInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
     {
         if (!await db.PluginInstances.AsNoTracking().AnyAsync(instance => instance.Id == instanceId, cancellationToken))
         {
             throw new PluginInstallFailedException(
                 PluginRepositoryService.InstanceDeletedReason,
-                $"Plugin instance '{instanceId}' was deleted while its update was being prepared. The permission grant was saved; no update was started.");
+                $"Plugin instance '{instanceId}' was deleted while its update was being prepared. No update was started.");
         }
     }
 
-    private async Task EnsurePreparedWorkloadMembersUnchangedAsync(
+    internal async Task EnsurePreparedWorkloadMembersUnchangedAsync(
         string pluginTypeId,
         IReadOnlyCollection<Guid> preparedMemberIds,
         CancellationToken cancellationToken)
@@ -268,12 +211,9 @@ internal sealed partial class PluginWorkloadUpdateStager(
         }
     }
 
-    internal static PluginInstallFailedException? RefusalFor(UpdateStaging staging, string pluginTypeId, string version)
-        => staging.Answer switch
+    internal static PluginInstallFailedException? RefusalFor(UpdateStagingAnswer answer, string pluginTypeId, string version)
+        => answer switch
         {
-            UpdateStagingAnswer.RunningUpdateTargetsOtherVersion => new PluginInstallFailedException(
-                PluginRepositoryService.InstallInProgressReason,
-                $"An update of '{pluginTypeId}' to {staging.RunningTarget} is running, so {version} was not staged. Try again once it finishes, or abandon it."),
             UpdateStagingAnswer.InstalledButParametersNotApplied => new PluginInstallFailedException(
                 PluginRepositoryService.InstallInProgressReason,
                 $"'{pluginTypeId}' just finished updating to {version}, so the submitted deployment parameters were not applied. Submit them again."),
@@ -287,39 +227,16 @@ internal sealed partial class PluginWorkloadUpdateStager(
         => WorkloadSecretBindingPolicy.MatchesStored(submitted,
             rows.Select(row => row.GetResolvedParameters()), codec);
 
-    internal async Task<UpdateStaging> InitiateWorkloadUpdateAsync(
+    internal Task<Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult> InitiateWorkloadUpdateAsync(
         Guid actorUserId,
-        Guid repositoryId,
-        string pluginTypeId,
         string version,
         Guid pluginInstanceId,
+        Guid intentId,
         JudgedWorkloadUpdate judged,
         IReadOnlyDictionary<string, string?>? operatorParameters,
         IReadOnlyList<string>? adoptedResourceWorkloadIds,
-        IReadOnlyCollection<Guid> preparedWorkloadMemberIds,
         CancellationToken cancellationToken)
-    {
-        await RefuseDeletedInstanceAsync(pluginInstanceId, cancellationToken);
-        await EnsurePreparedWorkloadMembersUnchangedAsync(pluginTypeId, preparedWorkloadMemberIds, cancellationToken);
-
-        var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
-        var landedFromThisRepository = installation is not null
-            && installation.RepositoryId == repositoryId
-            && string.Equals(installation.InstalledVersion, version, StringComparison.Ordinal);
-        if (landedFromThisRepository
-            && await activeUpdates.ForInstanceAsync(pluginInstanceId, cancellationToken) is null)
-        {
-            var nothingToApply = adoptedResourceWorkloadIds is not { Count: > 0 }
-                && (operatorParameters is not { Count: > 0 }
-                    || ParametersAreStored(
-                        operatorParameters, await workloadInstanceRepository.ListByPluginInstanceAsync(pluginInstanceId, cancellationToken), workloadParameterSecretCodec));
-            return new UpdateStaging(nothingToApply
-                ? UpdateStagingAnswer.AlreadyInstalled
-                : UpdateStagingAnswer.InstalledButParametersNotApplied);
-        }
-
-        var initiation = await workloadUpdateInitiator.InitiateAsync(
+        => workloadUpdateInitiator.InitiateAsync(
             new Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest
             {
                 PluginInstanceId = pluginInstanceId,
@@ -328,45 +245,17 @@ internal sealed partial class PluginWorkloadUpdateStager(
                 ActorUserId = actorUserId,
                 OperatorParameters = operatorParameters,
                 AdoptDeclaredResourceWorkloadIds = adoptedResourceWorkloadIds,
+                IntentId = intentId,
             },
             cancellationToken);
 
-        if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.AlreadyInProgress
-            && initiation.IntentId is { } runningId
-            && await activeUpdates.TargetVersionAsync(runningId, cancellationToken) is { Length: > 0 } runningTarget
-            && !string.Equals(runningTarget, version, StringComparison.Ordinal))
-        {
-            return new UpdateStaging(UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, initiation, runningTarget);
-        }
-
-        return new UpdateStaging(UpdateStagingAnswer.Initiated, initiation);
-    }
-
-    internal async Task<UpdateStaging> InitiateWorkloadUpdateCohortAsync(
+    internal async Task<Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult> InitiateWorkloadUpdateCohortAsync(
         Guid actorUserId,
-        Guid repositoryId,
-        string pluginTypeId,
         string version,
-        Guid clickedInstanceId,
-        IReadOnlyList<(PluginInstance Instance, JudgedWorkloadUpdate Judged,
-            IReadOnlyDictionary<string, string?>? Parameters, IReadOnlyList<string>? Adoptions)> members,
-        IReadOnlyDictionary<string, string?>? operatorParameters,
-        IReadOnlyList<string>? adoptedResourceWorkloadIds,
-        PluginGrant grantForConsent,
-        IReadOnlyDictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> required,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> attachmentNames,
-        bool isAutoUpdate,
+        IReadOnlyList<PluginUpdateMember> members,
+        IReadOnlyList<Guid> intentIds,
         CancellationToken cancellationToken)
     {
-        await RefuseDeletedInstanceAsync(clickedInstanceId, cancellationToken);
-        await EnsurePreparedWorkloadMembersUnchangedAsync(
-            pluginTypeId, members.Select(member => member.Instance.Id).ToArray(), cancellationToken);
-
-        if (await LandedCohortAnswerAsync(
-                repositoryId, pluginTypeId, version, clickedInstanceId, members.Select(member => member.Instance.Id).ToArray(),
-                operatorParameters, adoptedResourceWorkloadIds, cancellationToken) is { } landed)
-            return landed;
-
         var cohortInitiator = workloadUpdateInitiator as Reeve.Workloads.Abstractions.Update.IWorkloadUpdateCohortInitiator
             ?? throw new PluginInstallFailedException(
                 PluginRepositoryService.InstallInProgressReason,
@@ -377,42 +266,32 @@ internal sealed partial class PluginWorkloadUpdateStager(
             {
                 CandidateVersion = version,
                 ActorUserId = actorUserId,
-                Members = members.Select(member => new Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember
+                Members = members.Select((member, index) => new Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember
                 {
                     GroupInstanceId = member.Instance.Id,
                     Precondition = member.Judged.Precondition,
                     OperatorParameters = member.Parameters,
                     AdoptDeclaredResourceWorkloadIds = member.Adoptions,
+                    IntentId = intentIds[index],
                 }).ToArray(),
             },
             cancellationToken);
 
-        var clickedIntentId = result.Members.FirstOrDefault(member => member.GroupInstanceId == clickedInstanceId)?.IntentId;
-        var initiation = ClickedInitiation(result, clickedIntentId);
-
-        if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started)
+        return new Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult
         {
-            await RecordUpdateConsentAsync(grantForConsent, required, attachmentNames, onlyMissing: isAutoUpdate, cancellationToken);
-        }
-
-        if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.AlreadyInProgress
-            && clickedIntentId is { } runningId
-            && await activeUpdates.TargetVersionAsync(runningId, cancellationToken) is { Length: > 0 } runningTarget
-            && !string.Equals(runningTarget, version, StringComparison.Ordinal))
-        {
-            return new UpdateStaging(UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, initiation, runningTarget);
-        }
-
-        return new UpdateStaging(UpdateStagingAnswer.Initiated, initiation);
+            Outcome = result.Outcome,
+            RefusalMessage = result.RefusalMessage,
+            SubmittedParametersDiffer = result.SubmittedParametersDiffer,
+            PointOfNoReturn = result.PointOfNoReturn,
+        };
     }
 
-    private async Task<UpdateStaging?> LandedCohortAnswerAsync(
+    internal async Task<UpdateStagingAnswer?> LandedAnswerAsync(
         Guid repositoryId, string pluginTypeId, string version, Guid clickedInstanceId, IReadOnlyList<Guid> memberInstanceIds,
         IReadOnlyDictionary<string, string?>? operatorParameters, IReadOnlyList<string>? adoptedResourceWorkloadIds,
         CancellationToken cancellationToken)
     {
-        var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
+        var installation = await db.FindInstallationAsync(pluginTypeId, cancellationToken);
         var landedFromThisRepository = installation is not null
             && installation.RepositoryId == repositoryId
             && string.Equals(installation.InstalledVersion, version, StringComparison.Ordinal);
@@ -424,9 +303,9 @@ internal sealed partial class PluginWorkloadUpdateStager(
                 || ParametersAreStored(
                     operatorParameters,
                     await workloadInstanceRepository.ListByPluginInstanceAsync(clickedInstanceId, cancellationToken), workloadParameterSecretCodec));
-        return new UpdateStaging(nothingToApply
+        return nothingToApply
             ? UpdateStagingAnswer.AlreadyInstalled
-            : UpdateStagingAnswer.InstalledButParametersNotApplied);
+            : UpdateStagingAnswer.InstalledButParametersNotApplied;
     }
 
     private async Task<bool> AnyMemberUpdatingAsync(IReadOnlyList<Guid> memberInstanceIds, CancellationToken cancellationToken)
@@ -438,35 +317,6 @@ internal sealed partial class PluginWorkloadUpdateStager(
         }
 
         return false;
-    }
-
-    private static Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult ClickedInitiation(
-        Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortInitiationResult result, Guid? clickedIntentId)
-    {
-        if (result.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started
-            && clickedIntentId is null)
-        {
-            return Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult.Refused(
-                "The update cohort did not return an intent for the requested instance.");
-        }
-
-        if (result.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.AlreadyInProgress
-            && clickedIntentId is null)
-        {
-            throw new PluginInstallFailedException(
-                PluginRepositoryService.UpdateAlreadyInProgressReason,
-                "An update of this plugin is already running, but it does not include the requested instance. Wait for it to "
-                + "finish, or abandon it, before retrying.");
-        }
-
-        return new Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult
-        {
-            Outcome = result.Outcome,
-            IntentId = clickedIntentId,
-            RefusalMessage = result.RefusalMessage,
-            SubmittedParametersDiffer = result.SubmittedParametersDiffer,
-            PointOfNoReturn = result.PointOfNoReturn,
-        };
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Auto-update of {PluginTypeId} to {Version} parked for approval ({Park}, {ReasonCount} reason(s), review built: {Reviewed}).")]

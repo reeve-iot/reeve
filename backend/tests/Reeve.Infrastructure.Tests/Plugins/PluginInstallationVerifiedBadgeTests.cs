@@ -29,23 +29,23 @@ public sealed class PluginInstallationVerifiedBadgeTests
     [Fact]
     public void A_type_with_no_installation_record_is_not_verified()
     {
-        PluginManagementService.IsVerified([], TypeId, Trusted(TrustedKey)).Should().BeFalse();
+        PluginManagementService.IsVerified(installation: null, Trusted(TrustedKey)).Should().BeFalse();
     }
 
     [Fact]
     public void A_verified_artifact_signed_by_a_trusted_key_is_verified()
     {
-        var rows = new[] { Verified(TypeId, TrustedKey, DateTimeOffset.UnixEpoch) };
+        var row = Verified(TypeId, TrustedKey, DateTimeOffset.UnixEpoch);
 
-        PluginManagementService.IsVerified(rows, TypeId, Trusted(TrustedKey)).Should().BeTrue();
+        PluginManagementService.IsVerified(row, Trusted(TrustedKey)).Should().BeTrue();
     }
 
     [Fact]
     public void A_verified_artifact_signed_by_an_untrusted_key_is_not_verified()
     {
-        var rows = new[] { Verified(TypeId, ForeignKey, DateTimeOffset.UnixEpoch) };
+        var row = Verified(TypeId, ForeignKey, DateTimeOffset.UnixEpoch);
 
-        PluginManagementService.IsVerified(rows, TypeId, Trusted(TrustedKey)).Should().BeFalse(
+        PluginManagementService.IsVerified(row, Trusted(TrustedKey)).Should().BeFalse(
             "a signature that checks out under someone else's key says nothing about this operator's trust");
     }
 
@@ -55,7 +55,7 @@ public sealed class PluginInstallationVerifiedBadgeTests
         var installation = new PluginInstallation(Repo, TypeId, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         installation.SetSignature(SignatureStatus.Unsigned, TrustedKey);
 
-        PluginManagementService.IsVerified([installation], TypeId, Trusted(TrustedKey)).Should().BeFalse();
+        PluginManagementService.IsVerified(installation, Trusted(TrustedKey)).Should().BeFalse();
     }
 
     [Fact]
@@ -69,42 +69,31 @@ public sealed class PluginInstallationVerifiedBadgeTests
         db.Entry(installation).Property(i => i.VerifyingPublicKeyMlDsa65).CurrentValue = TrustedKey;
         db.SaveChanges();
 
-        PluginManagementService.IsVerified(db.PluginInstallations.ToList(), TypeId, Trusted(TrustedKey))
+        PluginManagementService.IsVerified(db.PluginInstallations.Single(), Trusted(TrustedKey))
             .Should().BeFalse("a key on a failed verification verified nothing");
-    }
-
-    [Fact]
-    public void A_stale_verified_row_does_not_outvote_a_newer_unsigned_one()
-    {
-        var stale = Verified(TypeId, TrustedKey, DateTimeOffset.UnixEpoch);
-        var fresh = new PluginInstallation(
-            Guid.Parse("9e1f7b52-40c8-4a6d-8f39-7d215ab6c0e4"), TypeId, "2.0.0", Guid.NewGuid(),
-            DateTimeOffset.UnixEpoch.AddDays(1));
-
-        PluginManagementService.IsVerified([stale, fresh], TypeId, Trusted(TrustedKey)).Should().BeFalse();
     }
 
     [Fact]
     public void A_first_party_plugin_verified_by_the_built_in_official_key_earns_the_badge_with_nothing_configured()
     {
-        var rows = new[] { Verified(TypeId, SeedIds.OfficialPublisherPublicKeyMlDsa65, DateTimeOffset.UnixEpoch) };
+        var row = Verified(TypeId, SeedIds.OfficialPublisherPublicKeyMlDsa65, DateTimeOffset.UnixEpoch);
 
-        PluginManagementService.IsVerified(rows, TypeId, PluginManagementService.BadgeKeys([])).Should().BeTrue();
+        PluginManagementService.IsVerified(row, PluginManagementService.BadgeKeys([])).Should().BeTrue();
     }
 
     [Fact]
     public void The_built_in_key_does_not_extend_the_badge_to_another_publisher()
     {
-        var rows = new[] { Verified(TypeId, ForeignKey, DateTimeOffset.UnixEpoch) };
+        var row = Verified(TypeId, ForeignKey, DateTimeOffset.UnixEpoch);
 
-        PluginManagementService.IsVerified(rows, TypeId, PluginManagementService.BadgeKeys([TrustedKey])).Should().BeFalse();
+        PluginManagementService.IsVerified(row, PluginManagementService.BadgeKeys([TrustedKey])).Should().BeFalse();
     }
 
     [Fact]
     public void A_padded_trusted_key_still_matches_the_recorded_one()
     {
-        var rows = new[] { Verified(TypeId, "  " + TrustedKey + "  ", DateTimeOffset.UnixEpoch) };
+        var row = Verified(TypeId, "  " + TrustedKey + "  ", DateTimeOffset.UnixEpoch);
 
-        PluginManagementService.IsVerified(rows, TypeId, Trusted(TrustedKey)).Should().BeTrue();
+        PluginManagementService.IsVerified(row, Trusted(TrustedKey)).Should().BeTrue();
     }
 }

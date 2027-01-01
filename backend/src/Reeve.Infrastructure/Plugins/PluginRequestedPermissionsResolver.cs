@@ -45,10 +45,9 @@ internal static class PluginRequestedPermissionsResolver
     }
 
     internal static async Task<(Guid RepositoryId, PluginManifestPermissions Requested)?> ResolveInstalledAsync(
-        IReadOnlyList<PluginInstallation> installations, string pluginTypeId, PluginManifestPermissions declared,
+        PluginInstallation? installation, PluginManifestPermissions declared,
         IPluginReleaseManifests releases, CancellationToken cancellationToken)
     {
-        var installation = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
         if (installation is null)
             return null;
 
@@ -68,8 +67,8 @@ internal static class PluginRequestedPermissionsResolver
         CancellationToken cancellationToken)
     {
         var installed = await ResolveInstalledAsync(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
-            pluginTypeId, loadedDeclaration ?? PluginManifestPermissions.Empty, new EfPluginReleaseManifests(db), cancellationToken).ConfigureAwait(false);
+            await db.FindInstallationAsync(pluginTypeId, cancellationToken).ConfigureAwait(false),
+            loadedDeclaration ?? PluginManifestPermissions.Empty, new EfPluginReleaseManifests(db), cancellationToken).ConfigureAwait(false);
         if (installed is { } recorded)
             return recorded;
 

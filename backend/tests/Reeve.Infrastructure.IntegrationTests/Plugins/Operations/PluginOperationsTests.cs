@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Tests.Shared;
@@ -27,7 +28,10 @@ public sealed class PluginOperationsTests : IAsyncLifetime
             .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
             .BuildServiceProvider();
         operations = new PluginOperations(
-            services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas("replica-a"), time);
+            services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas("replica-a"), time,
+            new Reeve.Infrastructure.Authentication.SystemClock(),
+            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginOperations>.Instance);
     }
 
     public ValueTask DisposeAsync() => services.DisposeAsync();
@@ -93,16 +97,27 @@ public sealed class PluginOperationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_operation_that_waits_for_its_containers_stays_open_and_names_the_update()
+    public async Task An_abandon_request_is_recorded_on_the_open_operation_that_owns_the_update()
     {
         var intentId = Guid.NewGuid();
         var operation = await BeginAsync(TypeId);
+        await using (var db = TestDbContextFactory.Create(database, ensureFresh: false))
+        {
+            var row = await db.PluginOperations.SingleAsync(entry => entry.Id == operation, TestContext.Current.CancellationToken);
+            row.EnterPool(time.GetUtcNow());
+            row.StartContainerUpdate(
+                new PluginOperationCandidate("2.0.0", default, null, null, null, [], [], [], null), [intentId], time.GetUtcNow());
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
 
-        await operations.AwaitContainersAsync(operation, intentId, TestContext.Current.CancellationToken);
+        await operations.RequestAbandonAsync(intentId, TestContext.Current.CancellationToken);
+        await operations.RequestAbandonAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         var open = (await operations.OpenAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
         open.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
         open.WorkloadUpdateIntentId.Should().Be(intentId);
+        open.AbandonRequestedUtc.Should().NotBeNull();
+        open.Candidate!.Version.Should().Be("2.0.0");
     }
 
     [Fact]

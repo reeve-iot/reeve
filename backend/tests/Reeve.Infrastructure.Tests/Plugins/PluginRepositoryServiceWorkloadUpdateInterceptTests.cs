@@ -57,12 +57,9 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptTests
     public void The_update_baseline_is_the_installed_record_even_with_no_grant_left()
     {
         var repositoryId = Guid.NewGuid();
-        var installations = new[]
-        {
-            new PluginInstallation(repositoryId, "acme", "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch),
-        };
+        var installation = new PluginInstallation(repositoryId, "acme", "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
-        var baseline = WorkloadDeploymentConsent.ResolveUpdateBaseline(installations, "acme");
+        var baseline = WorkloadDeploymentConsent.ResolveUpdateBaseline(installation);
 
         baseline.PreviousVersion.Should().Be("1.0.0");
         baseline.IsUpdate.Should().BeTrue();
@@ -71,9 +68,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptTests
     [Fact]
     public void A_type_with_no_record_is_a_first_install_not_an_update()
     {
-        var other = new PluginInstallation(Guid.NewGuid(), "other", "9.9.9", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-
-        var baseline = WorkloadDeploymentConsent.ResolveUpdateBaseline(new[] { other }, "acme");
+        var baseline = WorkloadDeploymentConsent.ResolveUpdateBaseline(installation: null);
 
         baseline.PreviousVersion.Should().BeNull();
         baseline.IsUpdate.Should().BeFalse();
