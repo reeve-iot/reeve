@@ -197,6 +197,7 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 - Send all API traffic through the shared axios instance. Importing axios directly bypasses the credential and 401 interceptors. External hosts use the external-fetch helper, which carries no credentials.
 - Parse responses through Zod schemas. Do not use `any` or an untyped cast.
 - Take query keys from the shared factory.
+- A dashboard widget or the custom-widget bridge reads one device through `typedDeviceQueryOptions` (`features/devices/joinedDeviceRead.ts`). Reads asked for in the same tick go out as one `GET /api/devices/bulk`, and the cache keeps one entry per device. A device the answer leaves out counts as removed.
 
 ### The device list
 

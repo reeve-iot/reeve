@@ -307,11 +307,11 @@ describe('useCustomWidgetBridge', () => {
     const isolatedWrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={emptyCacheClient}>{children}</QueryClientProvider>
     );
-    const getTypedDeviceSpy = vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
+    const bulkSpy = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([{
       id: testIds.kitchenLight,
       state: { state: 'ON' },
       canonicalState: { 'light.isOn': { kind: 'Toggle', toggle: true } },
-    } as never);
+    }] as never);
 
     renderHook(
       () => useCustomWidgetBridge(mockIframeRef, 'w1', { boundDevice: testIds.kitchenLight }, mockManifest),
@@ -324,7 +324,7 @@ describe('useCustomWidgetBridge', () => {
     }));
 
     await vi.waitFor(() => {
-      expect(getTypedDeviceSpy).toHaveBeenCalledWith(testIds.kitchenLight, expect.anything());
+      expect(bulkSpy).toHaveBeenCalledWith([testIds.kitchenLight]);
       expect(mockIframeRef.current!.contentWindow!.postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'widget:data-update',
@@ -334,7 +334,7 @@ describe('useCustomWidgetBridge', () => {
       );
     });
 
-    getTypedDeviceSpy.mockRestore();
+    bulkSpy.mockRestore();
   });
 
   describe('live updates past the query garbage-collection time', () => {
@@ -364,7 +364,7 @@ describe('useCustomWidgetBridge', () => {
       const isolatedWrapper = ({ children }: { children: React.ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       );
-      vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(lightIsOn(false) as never);
+      vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([lightIsOn(false)] as never);
       const rendered = renderHook(
         ({ iframeRef }) => useCustomWidgetBridge(iframeRef, 'w1', { boundDevice: testIds.kitchenLight }, mockManifest),
         { wrapper: isolatedWrapper, initialProps: { iframeRef: mockIframeRef } },
@@ -424,14 +424,14 @@ describe('useCustomWidgetBridge', () => {
   });
 
   it.each([
-    ['removed', new ApiError('Device not found', 404, 'device.not-found'), [testIds.kitchenLight]],
-    ['forbidden', new ApiError('Forbidden', 403), []],
-  ])('reports a %s bound device only when it was deleted', async (_name, failure, expected) => {
+    ['removed', () => Promise.resolve([]), [testIds.kitchenLight]],
+    ['forbidden', () => Promise.reject(new ApiError('Forbidden', 403)), []],
+  ])('reports a %s bound device only when it was deleted', async (_name, answer, expected) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const isolatedWrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    const getTypedDeviceSpy = vi.spyOn(apiClient.devices, 'getTypedDevice').mockRejectedValue(failure);
+    const bulkSpy = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockImplementation(answer);
 
     const { result } = renderHook(
       () => useCustomWidgetBridge(mockIframeRef, 'w1', { boundDevice: testIds.kitchenLight }, mockManifest),
@@ -445,7 +445,7 @@ describe('useCustomWidgetBridge', () => {
     await vi.waitFor(() => expect(client.getQueryState(queryKeys.typedDevice(testIds.kitchenLight))?.status).toBe('error'));
     await act(async () => {});
     expect(result.current.removedDeviceIds).toEqual(expected);
-    getTypedDeviceSpy.mockRestore();
+    bulkSpy.mockRestore();
   });
 
   it('resolves the canonical capability value rather than the raw vendor state key', () => {

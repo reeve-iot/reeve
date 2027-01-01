@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
+import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
 import { useHasAnyPermission } from '../../auth/authStore'
 import type { Helper } from '../../../contracts/helperContracts'
 
@@ -11,8 +10,7 @@ export function useCanChangeHelper(helper: Helper | undefined) {
   const needsDeviceAccess = !managesHelpers && controlsDevices && attachedDeviceId !== null
 
   const { data: device } = useQuery({
-    queryKey: queryKeys.typedDevice(attachedDeviceId ?? ''),
-    queryFn: ({ signal }) => apiClient.devices.getTypedDevice(attachedDeviceId ?? '', signal),
+    ...typedDeviceQueryOptions(attachedDeviceId ?? ''),
     enabled: needsDeviceAccess,
   })
 

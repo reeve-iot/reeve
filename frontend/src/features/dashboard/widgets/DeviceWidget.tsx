@@ -2,8 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import CircularProgress from '@mui/material/CircularProgress'
-import { queryKeys } from '../../../lib/queryKeys'
-import { apiClient } from '../../../lib/api'
+import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
 import { DeviceControlPanel } from '../../devices/DeviceControlPanel'
 import { useSensorSilence } from '../../devices/useSensorSilence'
 import type { TypedDeviceSummary, TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
@@ -16,10 +15,7 @@ interface DeviceWidgetProps {
 }
 
 export function DeviceWidget({ widget }: DeviceWidgetProps) {
-  const { data: device, isLoading, error } = useQuery({
-    queryKey: queryKeys.typedDevice(widget.deviceId),
-    queryFn: ({ signal }) => apiClient.devices.getTypedDevice(widget.deviceId, signal),
-  })
+  const { data: device, isLoading, error } = useQuery(typedDeviceQueryOptions(widget.deviceId))
 
   const silent = useSensorSilence(device)
 

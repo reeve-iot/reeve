@@ -107,8 +107,8 @@ describe('RoomDeviceCard', () => {
     const lampId = '5b0e3f0a-6c1d-4e7a-9a52-2f7a8c3d9e11'
     const listItem = { ...lightDevice(), id: lampId, sourceId: 'lamp-src', roomId: null, unmappedProperties: [] } as TypedDeviceSummary
     server.use(
-      http.get(`/api/devices/${lampId}`, () =>
-        HttpResponse.json({
+      http.get('/api/devices/bulk', () =>
+        HttpResponse.json([{
           ...listItem,
           availabilityDescriptor: null,
           canonicalState: null,
@@ -120,7 +120,7 @@ describe('RoomDeviceCard', () => {
           unmappedProperties: [
             { key: 'vendor_mode', displayName: 'Vendor mode', valueType: 'String', currentValue: 'eco', allowedValues: null, minValue: null, maxValue: null, isReadOnly: true, unit: null, description: null },
           ],
-        })),
+        }])),
     )
 
     render(<RoomDeviceCard device={listItem} />)

@@ -98,7 +98,7 @@ describe('WidgetSlot — removed devices and helpers', () => {
   })
 
   it('keeps a forbidden device a load error, not a removal', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockRejectedValue(new ApiError('Forbidden', 403))
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockRejectedValue(new ApiError('Forbidden', 403))
 
     renderSlot(device)
 

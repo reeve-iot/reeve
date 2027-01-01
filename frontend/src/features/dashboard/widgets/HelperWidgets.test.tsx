@@ -350,7 +350,7 @@ describe('helper widgets for a dashboard viewer without device control', () => {
 describe('helper widgets on a helper attached to a device', () => {
   beforeEach(() => {
     useAuthStore.setState({ user: buildUser(['dashboards.view', 'devices.control'], ['Family Member']), status: 'authenticated' })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockImplementation(async (deviceId) => typedDeviceDetailsFixture[deviceId])
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockImplementation(async (deviceIds) => deviceIds.map((id) => typedDeviceDetailsFixture[id]))
   })
 
   it.each([
@@ -362,7 +362,7 @@ describe('helper widgets on a helper attached to a device', () => {
     render(<HelperCounterWidget widget={counterWidget} />)
 
     const increment = await screen.findByTestId('helper-counter-inc-button_presses')
-    await waitFor(() => expect(apiClient.devices.getTypedDevice).toHaveBeenCalled())
+    await waitFor(() => expect(apiClient.devices.getTypedDevicesBulk).toHaveBeenCalled())
     if (enabled) {
       await waitFor(() => expect(increment).toBeEnabled())
     } else {
@@ -379,6 +379,6 @@ describe('helper widgets on a helper attached to a device', () => {
     render(<HelperBooleanWidget widget={boolWidget} />)
 
     expect(await screen.findByRole('switch')).toBeEnabled()
-    expect(apiClient.devices.getTypedDevice).not.toHaveBeenCalled()
+    expect(apiClient.devices.getTypedDevicesBulk).not.toHaveBeenCalled()
   })
 })

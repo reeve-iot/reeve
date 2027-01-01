@@ -8,6 +8,7 @@ import { generateMockState, generateMockHistory } from '../widgets/custom/mockDa
 import { criticalItemsOfValues, type CriticalScope } from '../../devices/critical/criticalCommand';
 import { confirmCriticalCommand } from '../../devices/critical/criticalConfirmation';
 import { isRemovedTarget } from '../../../lib/missingReferences';
+import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead';
 
 type WidgetMessage =
   | { type: 'widget:ready'; requestId?: string; payload?: never }
@@ -103,8 +104,7 @@ export function useCustomWidgetBridge(
     queries: isDesignMode
       ? []
       : [...boundDeviceIds].map((deviceId) => ({
-          queryKey: queryKeys.typedDevice(deviceId),
-          queryFn: ({ signal }: { signal: AbortSignal }) => apiClient.devices.getTypedDevice(deviceId, signal),
+          ...typedDeviceQueryOptions(deviceId),
           notifyOnChangeProps: [],
         })),
   });
@@ -115,8 +115,7 @@ export function useCustomWidgetBridge(
     const readCriticalScope = async (deviceId: string): Promise<CriticalScope> => {
       try {
         const device = await queryClient.query({
-          queryKey: queryKeys.typedDevice(deviceId),
-          queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
+          ...typedDeviceQueryOptions(deviceId),
           staleTime: 30_000,
         });
         return { deviceName: device.friendlyName, capabilities: device.availabilityDescriptor?.capabilities ?? [] };
@@ -144,8 +143,7 @@ export function useCustomWidgetBridge(
       subscriptions.current.add(`${deviceId}:${capability}`);
       try {
         await queryClient.query({
-          queryKey: queryKeys.typedDevice(deviceId),
-          queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
+          ...typedDeviceQueryOptions(deviceId),
           staleTime: 30_000,
         });
         const device = queryClient.getQueryData<TypedDeviceDetail>(queryKeys.typedDevice(deviceId));

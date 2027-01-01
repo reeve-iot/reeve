@@ -8,8 +8,7 @@ import IconButton from '@mui/material/IconButton'
 import Collapse from '@mui/material/Collapse'
 import ExpandMoreOutlinedIcon from '@mui/icons-material/ExpandMoreOutlined'
 import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
-import { apiClient } from '../../../../lib/api'
-import { queryKeys } from '../../../../lib/queryKeys'
+import { typedDeviceQueryOptions } from '../../../devices/joinedDeviceRead'
 import { DeviceControlPanel } from '../../../devices/DeviceControlPanel'
 import { DeviceCategory, getCategoryIcon, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 
@@ -19,8 +18,7 @@ export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
   const fresh = device.freshness.trim().toLowerCase()
   const showFreshness = fresh !== 'fresh'
   const detailQuery = useQuery({
-    queryKey: queryKeys.typedDevice(device.id),
-    queryFn: ({ signal }) => apiClient.devices.getTypedDevice(device.id, signal),
+    ...typedDeviceQueryOptions(device.id),
     enabled: expanded,
   })
   const cameraOpen = expanded && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Camera
