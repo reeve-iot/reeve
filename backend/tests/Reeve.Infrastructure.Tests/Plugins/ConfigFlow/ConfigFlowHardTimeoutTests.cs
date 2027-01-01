@@ -101,7 +101,6 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
             auditWriter,
             loggerFactory.CreateLogger<OAuthStepHandler>(),
             Reeve.Infrastructure.Tests.Plugins.OAuth.PluginOAuthEgressTests.AdmittingEveryTokenEndpoint());
-        var oauthTokenStore = new PluginOAuthClientTokenStore(scopeFactory, dp, new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
         var integrationSettings = Substitute.For<IInstanceConfigReader>();
         integrationSettings.GetInstanceConfigForEditAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -126,9 +125,6 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
             Substitute.For<IPluginSystemUserResolver>(),
             loggerFactory,
             oauthHandler,
-            oauthTokenStore,
-            new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(),
-                scopeFactory, Substitute.For<Microsoft.Extensions.Logging.ILogger<OAuthReauthAlert>>()),
             oauthOptions,
             integrationSettings,
             dbContext,

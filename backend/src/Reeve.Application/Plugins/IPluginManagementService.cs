@@ -1,5 +1,6 @@
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
+using Reeve.PluginAbstractions;
 
 namespace Reeve.Application.Plugins;
 
@@ -14,14 +15,16 @@ public interface IPluginManagementService
         CreatePluginInstanceRequest request,
         CancellationToken ct,
         IReadOnlyCollection<string>? additionalSensitiveFieldNames = null,
-        CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        OAuthClientTokenSet? oauthTokens = null);
     Task<PluginInstanceResponse> UpdateInstanceAsync(
         Guid actorUserId,
         Guid instanceId,
         UpdatePluginInstanceRequest request,
         CancellationToken ct,
         IReadOnlyCollection<string>? additionalSensitiveFieldNames = null,
-        CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        OAuthClientTokenSet? oauthTokens = null);
     Task<PluginInstanceRemovalNoticeResponse> GetInstanceRemovalNoticeAsync(Guid actorUserId, Guid instanceId, CancellationToken ct);
     Task<PluginInstanceDeleteResponse> DeleteInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct, CapabilityCaller caller = CapabilityCaller.Actor);
 

@@ -88,7 +88,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         TimeProvider? submitClock = null,
         Reeve.Infrastructure.Plugins.OAuth.IPluginOAuthEgress? oauthEgress = null,
         Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null,
-        Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory? issueRegistries = null,
         Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null,
         Reeve.Infrastructure.Authentication.OneTime.IOneTimeTokens? oneTimeTokens = null)
     {
@@ -125,7 +124,6 @@ public sealed partial class ConfigFlowOrchestratorTests
             auditWriter,
             loggerFactory.CreateLogger<OAuthStepHandler>(),
             oauthEgress ?? Reeve.Infrastructure.Tests.Plugins.OAuth.PluginOAuthEgressTests.AdmittingEveryTokenEndpoint());
-        var oauthTokenStore = new PluginOAuthClientTokenStore(scopeFactory, dp, new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
         var integrationSettings = instanceSettings;
         if (integrationSettings is null)
@@ -160,9 +158,6 @@ public sealed partial class ConfigFlowOrchestratorTests
             Substitute.For<IPluginSystemUserResolver>(),
             loggerFactory,
             oauthHandler,
-            oauthTokenStore,
-            new OAuthReauthAlert(issueRegistries ?? Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(),
-                scopeFactory, loggerFactory.CreateLogger<OAuthReauthAlert>()),
             oauthOptions,
             integrationSettings,
             dbContext,

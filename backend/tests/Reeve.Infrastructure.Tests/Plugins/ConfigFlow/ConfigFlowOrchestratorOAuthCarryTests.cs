@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Application.Auditing;
+using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Contracts;
@@ -35,27 +36,26 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         done.Should().BeOfType<ConfigFlowSubmitResult.Done>();
         harness.Factory.OAuthSeenOnPick.Should().BeNull("only the OAuth2 step's submit receives the tokens");
-        var saved = await harness.Database.OAuthClientTokens.SingleAsync(t => t.PluginInstanceId == harness.InstanceId);
-        harness.Protector.Unprotect(saved.AccessTokenEncrypted).Should().Be("access");
+        await harness.Management.Received(1).CreateInstanceAsync(TestUserId, Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
+            Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<CapabilityCaller>(),
+            Arg.Is<OAuthClientTokenSet?>(tokens => tokens != null && tokens.AccessToken == "access" && tokens.RefreshToken == "refresh"));
         await harness.Audit.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(e => e.Action == "plugin.oauth.token_persisted" && e.EntityId == harness.InstanceId),
             Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task An_options_flow_that_signs_in_again_clears_the_reauthentication_flag_and_alert()
+    public async Task An_options_flow_that_signs_in_again_hands_the_new_tokens_to_the_update()
     {
-        var harness = await OAuthCarryHarness.StartAsync(OAuthStepAnswer.NextStep, optionsFlowOfFlaggedInstance: true);
+        var harness = await OAuthCarryHarness.StartAsync(OAuthStepAnswer.NextStep, optionsFlow: true);
 
         await harness.SubmitAsync("oauth-step");
         var done = await harness.SubmitAsync("pick");
 
         done.Should().BeOfType<ConfigFlowSubmitResult.Done>();
-        (await harness.Database.PluginInstances.SingleAsync(p => p.Id == harness.InstanceId)).RequiresReauth.Should().BeFalse();
-        await harness.IssueRegistry.Received(1).ClearIssueAsync(OAuthReauthAlert.Code, Arg.Any<CancellationToken>());
-        await harness.Audit.Received(1).WriteAsync(
-            Arg.Is<AuditEntry>(e => e.Action == "plugin.oauth.reauth_cleared" && e.EntityId == harness.InstanceId && e.ActorUserId == TestUserId),
-            Arg.Any<CancellationToken>());
+        await harness.Management.Received(1).UpdateInstanceAsync(TestUserId, harness.InstanceId, Arg.Any<UpdatePluginInstanceRequest>(),
+            Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<CapabilityCaller>(),
+            Arg.Is<OAuthClientTokenSet?>(tokens => tokens != null && tokens.AccessToken == "access"));
     }
 
     [Fact]
@@ -158,11 +158,9 @@ public sealed partial class ConfigFlowOrchestratorTests
         public required ConfigFlowDialogs Store { get; init; }
         public required ConfigFlowOrchestrator Orchestrator { get; init; }
         public required OAuthThenPickPluginFactory Factory { get; init; }
-        public required ReeveDbContext Database { get; init; }
+        public required IPluginManagementService Management { get; init; }
         public required IAuditWriter Audit { get; init; }
-        public required IDataProtector Protector { get; init; }
         public required Guid InstanceId { get; init; }
-        public required Reeve.PluginAbstractions.Repairs.IPluginIssueRegistry IssueRegistry { get; init; }
         public required string FlowId { get; init; }
 
         public Task<ConfigFlowSubmitResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?>? answers = null) =>
@@ -170,7 +168,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         public static async Task<OAuthCarryHarness> StartAsync(
             OAuthStepAnswer answer,
-            bool optionsFlowOfFlaggedInstance = false,
+            bool optionsFlow = false,
             bool parkTokens = true,
             bool parkedTokensUndecryptable = false,
             ILoggerFactory? logs = null)
@@ -185,29 +183,26 @@ public sealed partial class ConfigFlowOrchestratorTests
                 "OAuth then pick", true, "Healthy", null, null, DateTimeOffset.UtcNow, new Dictionary<string, string>());
             var management = Substitute.For<IPluginManagementService>();
             management.CreateInstanceAsync(TestUserId, Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
-                    Arg.Any<IReadOnlyCollection<string>?>())
+                    Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<CapabilityCaller>(), Arg.Any<OAuthClientTokenSet?>())
                 .Returns(instance);
             management.GetInstanceAsync(TestUserId, instanceId, Arg.Any<CancellationToken>()).Returns(instance);
             management.UpdateInstanceAsync(TestUserId, instanceId, Arg.Any<UpdatePluginInstanceRequest>(),
-                    Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<string>?>())
+                    Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<CapabilityCaller>(),
+                    Arg.Any<OAuthClientTokenSet?>())
                 .Returns(instance);
             var database = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-            if (optionsFlowOfFlaggedInstance)
+            if (optionsFlow)
             {
-                var flagged = new Reeve.Domain.Entities.PluginInstance(instanceId, factory.PluginTypeId, factory.DisplayName, true, DateTimeOffset.UtcNow);
-                flagged.SetRequiresReauth(true, DateTimeOffset.UtcNow);
-                database.PluginInstances.Add(flagged);
+                var existing = new Reeve.Domain.Entities.PluginInstance(instanceId, factory.PluginTypeId, factory.DisplayName, true, DateTimeOffset.UtcNow);
+                database.PluginInstances.Add(existing);
                 await database.SaveChangesAsync();
             }
-            var issueRegistry = Substitute.For<Reeve.PluginAbstractions.Repairs.IPluginIssueRegistry>();
-            var issueRegistries = Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>();
-            issueRegistries.Create(instanceId).Returns(issueRegistry);
             var audit = Substitute.For<IAuditWriter>();
             var store = new ConfigFlowDialogs();
             var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), management, auditWriter: audit,
-                dataProtection: dataProtection, database: database, issueRegistries: issueRegistries, logs: logs, oneTimeTokens: popup.Tokens);
-            var (flowId, _) = optionsFlowOfFlaggedInstance
+                dataProtection: dataProtection, database: database, logs: logs, oneTimeTokens: popup.Tokens);
+            var (flowId, _) = optionsFlow
                 ? await orchestrator.StartOptionsFlowAsync(TestUserId, instanceId, CancellationToken.None)
                 : await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
             await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
@@ -219,8 +214,8 @@ public sealed partial class ConfigFlowOrchestratorTests
                     CancellationToken.None);
             return new OAuthCarryHarness
             {
-                Store = store, Orchestrator = orchestrator, Factory = factory, Database = database, Audit = audit,
-                Protector = protector, InstanceId = instanceId, FlowId = flowId, IssueRegistry = issueRegistry,
+                Store = store, Orchestrator = orchestrator, Factory = factory, Management = management, Audit = audit,
+                InstanceId = instanceId, FlowId = flowId,
             };
         }
     }

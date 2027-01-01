@@ -1,8 +1,4 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Auditing;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions.Repairs;
 
@@ -10,7 +6,6 @@ namespace Reeve.Infrastructure.Plugins.OAuth;
 
 public sealed class OAuthReauthAlert(
     IPluginIssueRegistryFactory registries,
-    IServiceScopeFactory scopeFactory,
     ILogger<OAuthReauthAlert> logger)
 {
     public const string Code = "oauth.reauth_required";
@@ -44,29 +39,5 @@ public sealed class OAuthReauthAlert(
         {
             logger.LogWarning(ex, "The re-authorisation alert of plugin instance {InstanceId} was not cleared.", pluginInstanceId);
         }
-    }
-
-    public async Task ReauthorisedAsync(Guid pluginInstanceId, Guid userId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var instance = await db.PluginInstances.FirstOrDefaultAsync(p => p.Id == pluginInstanceId, cancellationToken).ConfigureAwait(false);
-            if (instance is { RequiresReauth: true })
-            {
-                instance.SetRequiresReauth(false, DateTimeOffset.UtcNow);
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(new AuditEntry(userId,
-                    "plugin.oauth.reauth_cleared", "PluginInstance", pluginInstanceId, new { reason = "reauthorised" }),
-                    cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "The re-authentication flag of plugin instance {InstanceId} was not cleared; its next successful refresh clears it.", pluginInstanceId);
-        }
-
-        await ClearAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false);
     }
 }
