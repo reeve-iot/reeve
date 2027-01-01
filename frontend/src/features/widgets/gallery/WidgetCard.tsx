@@ -9,6 +9,7 @@ import Button from '@mui/material/Button'
 import DownloadDoneIcon from '@mui/icons-material/DownloadDone'
 import type { WidgetGalleryItem } from '../../../contracts/generated/dashboards'
 import { YankedChips } from '../../ui/YankedChips'
+import { widgetSdkRefusal } from '../widgetSdk'
 
 interface WidgetCardProps {
   item: WidgetGalleryItem
@@ -16,6 +17,8 @@ interface WidgetCardProps {
 }
 
 export function WidgetCard({ item, onDetails }: WidgetCardProps) {
+  const refusal = widgetSdkRefusal(item.sdkCompatibility)
+
   return (
     <Card
       variant="outlined"
@@ -88,6 +91,7 @@ export function WidgetCard({ item, onDetails }: WidgetCardProps) {
           {item.updateAvailable && (
             <Chip label="Update available" size="small" color="info" />
           )}
+          {refusal && <Chip label={refusal.label} title={refusal.message} size="small" color="error" />}
           {item.isTampered && (
             <Chip label="Tampered" size="small" color="error" />
           )}

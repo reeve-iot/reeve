@@ -1,27 +1,32 @@
 import { currentSessionGeneration, isSessionGenerationStale } from '../../../lib/queryClient'
-import type { Snapshot, Stop } from '../contract/sdk'
-import type { FrameHost } from './frameHost'
+import type { Snapshot, Stop } from '../contract/frame'
+import { frameHistory, type FrameHost } from './frameHost'
 import { frameMessageSchema } from './messageSchemas'
-import type { FrameCapability, FrameMessage, FrameSdkVersion, HostMessage, WelcomeMessage } from './messages'
+import type { FrameCapability, FrameMessage, FrameSdkVersion, FrameTheme, HostMessage, WelcomeMessage } from './messages'
 
 export interface FrameSessionOptions {
   widgetId: string
   sdk: FrameSdkVersion
   config: Record<string, unknown>
+  theme: FrameTheme
   capabilities: readonly string[]
   boundDeviceIds: readonly string[]
   host: FrameHost
   onMissing: (deviceId: string) => void
   onHeight: (height: number) => void
+  onTheme: (theme: FrameTheme) => void
 }
 
 export interface FrameSession {
   hello: (port: MessagePort) => void
   loaded: () => void
+  setTheme: (theme: FrameTheme) => void
   close: () => void
 }
 
 type Watch = Extract<FrameMessage, { type: 'watch' }>
+type Act = Extract<FrameMessage, { type: 'act' }>
+type Query = Extract<FrameMessage, { type: 'query' }>
 
 interface Connection {
   port: MessagePort
@@ -44,6 +49,8 @@ interface Need {
   capability: FrameCapability
 }
 
+const THEME_BEFORE_WELCOME: FrameTheme = 'light'
+
 function needOf(message: FrameMessage): Need | null {
   switch (message.type) {
     case 'watch':
@@ -65,11 +72,16 @@ function numberOf(data: unknown): number | null {
 }
 
 export function createFrameSession(options: FrameSessionOptions): FrameSession {
-  const { widgetId, sdk, host } = options
+  const { widgetId, sdk, config, host } = options
   const bound = new Set(options.boundDeviceIds)
   const capabilities = new Set(options.capabilities)
   const generation = currentSessionGeneration()
   let phase: Phase = { state: 'waiting' }
+  let theme = options.theme
+
+  const showTheme = (shown: FrameTheme) => {
+    if (sdk === 2) options.onTheme(shown)
+  }
 
   const disconnect = (connection: Connection) => {
     connection.port.onmessage = null
@@ -81,8 +93,10 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
 
   const connect = (port: MessagePort): Phase => {
     const connection: Connection = { port, watches: new Map(), warned: false }
-    const welcome: WelcomeMessage = { type: 'reeve:welcome', sdk, config: options.config }
+    const welcome: WelcomeMessage =
+      sdk === 2 ? { type: 'reeve:welcome', sdk, config, theme } : { type: 'reeve:welcome', sdk, config }
     port.postMessage(welcome)
+    showTheme(theme)
     port.onmessage = (event: MessageEvent) => receive(connection, event.data)
     return { state: 'open', connection, loaded: false }
   }
@@ -107,6 +121,7 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
           case 'load':
             if (!current.loaded) return { ...current, loaded: true }
             disconnect(current.connection)
+            showTheme(THEME_BEFORE_WELCOME)
             return { state: 'waiting' }
           case 'close':
             disconnect(current.connection)
@@ -129,6 +144,14 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
 
   const send = (connection: Connection, message: HostMessage) => {
     if (serves(connection)) connection.port.postMessage(message)
+  }
+
+  const setTheme = (next: FrameTheme) => {
+    if (next === theme) return
+    theme = next
+    if (sdk !== 2 || phase.state !== 'open') return
+    send(phase.connection, { type: 'theme', theme })
+    showTheme(theme)
   }
 
   const check = (connection: Connection, data: unknown): Verdict => {
@@ -196,6 +219,12 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
     }
   }
 
+  const act = ({ action }: Act): Promise<unknown> =>
+    sdk === 2 ? host.act(action).then(() => undefined) : host.act(action)
+
+  const query = ({ question }: Query): Promise<unknown> =>
+    sdk === 2 ? host.query(question).then(frameHistory) : host.query(question)
+
   const serve = (connection: Connection, message: FrameMessage) => {
     switch (message.type) {
       case 'watch':
@@ -208,10 +237,10 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
         return
       }
       case 'act':
-        void answer(connection, message.n, () => host.act(message.action), 'Action failed')
+        void answer(connection, message.n, () => act(message), 'Action failed')
         return
       case 'query':
-        void answer(connection, message.n, () => host.query(message.question), 'History query failed')
+        void answer(connection, message.n, () => query(message), 'History query failed')
         return
       case 'log':
         console.log('[Widget:%s] %s:', widgetId, message.level, message.message)
@@ -239,9 +268,12 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
     }
   }
 
+  showTheme(THEME_BEFORE_WELCOME)
+
   return {
     hello: (port) => dispatch({ type: 'hello', port }),
     loaded: () => dispatch({ type: 'load' }),
+    setTheme,
     close: () => dispatch({ type: 'close' }),
   }
 }

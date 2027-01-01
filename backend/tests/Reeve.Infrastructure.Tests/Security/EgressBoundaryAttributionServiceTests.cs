@@ -88,7 +88,7 @@ public sealed class EgressBoundaryAttributionServiceTests
         var service = new WidgetRepositoryService(
             db: null!, auditWriter: null!, clock: null!, httpClientFactory: null!, objectStorageProvider: null!,
             hostPolicy: null!, credentialStore: null!, ociClient: null!, ssrfGuard: GuardRejectingHost(),
-            blockedEgressRecorder: recorder, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>());
+            blockedEgressRecorder: recorder, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         var act = () => service.AddRepositoryAsync(
             actor,

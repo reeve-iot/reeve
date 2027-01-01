@@ -23,6 +23,7 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { YankedChips } from '../ui/YankedChips'
 import { WidgetDetailDialog } from './WidgetDetailDialog'
+import { widgetSdkRefusal } from './widgetSdk'
 import { PageHeader } from '../../components/PageHeader'
 import { PageTabs } from '../layout/PageTabs'
 import { WIDGET_TABS } from '../layout/pageTabsConfig'
@@ -153,80 +154,84 @@ export function WidgetCatalogPage() {
           gap: 2,
         }}
       >
-        {widgets.map((w) => (
-          <Card key={`${w.repositoryId}-${w.widgetId}`} variant="outlined">
-            <CardContent>
-              <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', mb: 1 }}>
-                <Typography variant="subtitle1" sx={{ fontWeight: 700, flex: 1, mr: 1 }}>
-                  {w.name}
-                </Typography>
-                <Typography variant="caption" color="textSecondary" sx={{ whiteSpace: 'nowrap' }}>
-                  v{w.version}
-                </Typography>
-              </Box>
-
-              {w.description && (
-                <Typography
-                  variant="body2"
-                  color="textSecondary"
-                  sx={{
-                    mb: 1,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {w.description}
-                </Typography>
-              )}
-
-              {w.author && (
-                <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
-                  by {w.author}
-                </Typography>
-              )}
-
-              <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1 }}>
-                <Chip label={repositoryTrustLabel(w.trustLevel)} color={repositoryTrustColor(w.trustLevel)} size="small" />
-                <Chip label={w.repositoryName} size="small" variant="outlined" />
-                {w.updateAvailable && (
-                  <Chip
-                    icon={<UpdateIcon />}
-                    label="Update available"
-                    size="small"
-                    color="info"
-                  />
-                )}
-                <YankedChips {...w} />
-                {w.isTampered && (
-                  <Chip
-                    icon={<WarningAmberIcon />}
-                    label="Tampered"
-                    size="small"
-                    color="error"
-                  />
-                )}
-              </Box>
-
-              {w.tags.length > 0 && (
-                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                  {w.tags.map((tag) => (
-                    <Chip key={tag} label={tag} size="small" variant="outlined" color="default" />
-                  ))}
+        {widgets.map((w) => {
+          const refusal = widgetSdkRefusal(w.sdkCompatibility)
+          return (
+            <Card key={`${w.repositoryId}-${w.widgetId}`} variant="outlined">
+              <CardContent>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', mb: 1 }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, flex: 1, mr: 1 }}>
+                    {w.name}
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary" sx={{ whiteSpace: 'nowrap' }}>
+                    v{w.version}
+                  </Typography>
                 </Box>
-              )}
-            </CardContent>
-            <CardActions>
-              <Button
-                size="small"
-                onClick={() => setSelected({ repoId: w.repositoryId, widgetId: w.widgetId })}
-              >
-                Details
-              </Button>
-            </CardActions>
-          </Card>
-        ))}
+
+                {w.description && (
+                  <Typography
+                    variant="body2"
+                    color="textSecondary"
+                    sx={{
+                      mb: 1,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {w.description}
+                  </Typography>
+                )}
+
+                {w.author && (
+                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
+                    by {w.author}
+                  </Typography>
+                )}
+
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1 }}>
+                  <Chip label={repositoryTrustLabel(w.trustLevel)} color={repositoryTrustColor(w.trustLevel)} size="small" />
+                  <Chip label={w.repositoryName} size="small" variant="outlined" />
+                  {w.updateAvailable && (
+                    <Chip
+                      icon={<UpdateIcon />}
+                      label="Update available"
+                      size="small"
+                      color="info"
+                    />
+                  )}
+                  <YankedChips {...w} />
+                  {refusal && <Chip label={refusal.label} title={refusal.message} size="small" color="error" />}
+                  {w.isTampered && (
+                    <Chip
+                      icon={<WarningAmberIcon />}
+                      label="Tampered"
+                      size="small"
+                      color="error"
+                    />
+                  )}
+                </Box>
+
+                {w.tags.length > 0 && (
+                  <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                    {w.tags.map((tag) => (
+                      <Chip key={tag} label={tag} size="small" variant="outlined" color="default" />
+                    ))}
+                  </Box>
+                )}
+              </CardContent>
+              <CardActions>
+                <Button
+                  size="small"
+                  onClick={() => setSelected({ repoId: w.repositoryId, widgetId: w.widgetId })}
+                >
+                  Details
+                </Button>
+              </CardActions>
+            </Card>
+          )
+        })}
       </Box>
 
       {selected && (

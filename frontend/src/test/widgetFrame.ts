@@ -1,8 +1,7 @@
 import { vi } from 'vitest'
-import type { DeviceView } from '../features/widget-sdk/contract/refs'
-import type { Snapshot } from '../features/widget-sdk/contract/sdk'
+import type { DeviceView, Snapshot } from '../features/widget-sdk/contract/frame'
 import type { FrameHost } from '../features/widget-sdk/frame/frameHost'
-import type { HostMessage, WelcomeMessage } from '../features/widget-sdk/frame/messages'
+import type { HostAnswer, HostMessage, WelcomeMessage } from '../features/widget-sdk/frame/messages'
 
 export function guid(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
@@ -29,7 +28,12 @@ export function fakeHost() {
     watchValue: vi.fn((id: string, key: string, listener: (snapshot: Snapshot<unknown>) => void) =>
       open(id, key, listener),
     ),
-    query: vi.fn<FrameHost['query']>().mockResolvedValue({ telemetry: [] }),
+    query: vi.fn<FrameHost['query']>().mockResolvedValue({
+      fromUtc: '2026-06-01T00:00:00Z',
+      toUtc: '2026-06-02T00:00:00Z',
+      telemetry: [],
+      stateEvents: [],
+    }),
     act: vi.fn<FrameHost['act']>().mockResolvedValue({ status: 'Accepted' }),
   }
   return { host, watches }
@@ -58,24 +62,26 @@ export function openedPort(port: MessagePort) {
     first = false
   }
   const closed = new Promise<void>((resolve) => port.addEventListener('close', () => resolve()))
+  const answers = () => received.filter((message): message is HostAnswer => message.type !== 'theme')
   const answerTo = async (n: number) => {
     await vi.waitFor(() => {
-      if (!received.some((message) => message.n === n)) throw new Error(`No answer to ${n}`)
+      if (!answers().some((message) => message.n === n)) throw new Error(`No answer to ${n}`)
     })
-    return received.filter((message) => message.n === n)
+    return answers().filter((message) => message.n === n)
   }
   let probe = 1_000_000
   const settled = async () => {
     const n = probe++
     port.postMessage({ type: 'watch', n, ref: { kind: 'device', id: 'not-bound' } })
     await answerTo(n)
-    return received.filter((message) => message.n < 1_000_000)
+    return answers().filter((message) => message.n < 1_000_000)
   }
   return {
     welcome,
     port,
     received,
     closed,
+    answers,
     answerTo,
     settled,
     send: (message: unknown) => port.postMessage(message),

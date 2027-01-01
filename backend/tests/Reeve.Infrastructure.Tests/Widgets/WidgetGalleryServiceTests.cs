@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -12,6 +13,7 @@ using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Reeve.Infrastructure.Widgets;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Tests.Widgets;
@@ -37,7 +39,125 @@ public sealed class WidgetGalleryServiceTests : IDisposable
 
         db = new ReeveDbContext(dbOptions);
         storageProvider = TestObjectStorageHelpers.CreateProvider(new InMemoryObjectStorageBackend());
-        service = new WidgetGalleryService(db, Options.Create(defaultOptions), storageProvider, new FakeAppVersion("1.0.0"), indexes: new IndexesConfigFromRows(db));
+        service = new WidgetGalleryService(db, Options.Create(defaultOptions), storageProvider, new FakeAppVersion("1.0.0"), indexes: new IndexesConfigFromRows(db), host: Sdk150());
+    }
+
+    private static Reeve.Application.Versioning.HostRuntimeVersion Sdk150()
+    {
+        Reeve.PluginPackaging.SemVer.TryParse("1.5.0", out var sdk).Should().BeTrue();
+        return new Reeve.Application.Versioning.HostRuntimeVersion(Environment.Version.Major) { SdkVersion = sdk };
+    }
+
+    private async Task<Guid> SeedFloorAsync(string floor, string? installedVersion = null)
+    {
+        var (repoId, _) = await SeedRepoAndEntriesAsync(new[] { ("clock", "Clock", "2.0.0") });
+        var entry = await db.WidgetCacheEntries.SingleAsync(e => e.RepositoryId == repoId);
+        await storageProvider.ForCore("widgets").PutBytesAsync(
+            entry.ContentKey, Encoding.UTF8.GetBytes($$"""{"id":"clock","minSdkVersion":"{{floor}}"}"""));
+        if (installedVersion is not null)
+        {
+            var installation = new WidgetInstallation(
+                Guid.NewGuid(), repoId, "clock", installedVersion, null, DateTimeOffset.UtcNow, Guid.NewGuid());
+            db.WidgetInstallations.Add(installation);
+            await db.SaveChangesAsync();
+            await storageProvider.ForCore("widgets").PutBytesAsync(
+                WidgetInstallation.InstallationContentKey(installation.Id),
+                Encoding.UTF8.GetBytes($$"""{"id":"clock","minSdkVersion":"{{floor}}"}"""));
+            await storageProvider.ForCore("widgets").PutBytesAsync(
+                WidgetInstallation.InstallationManifestKey(installation.Id),
+                Encoding.UTF8.GetBytes("""{"id":"clock","name":"Clock"}"""));
+        }
+
+        return repoId;
+    }
+
+    [Fact]
+    public async Task ListAsync_shows_a_widget_the_sdk_does_not_meet_as_not_compatible_with_the_reason()
+    {
+        var repoId = await SeedFloorAsync("1.6.0", installedVersion: "1.0.0");
+
+        var incompatible = await service.ListAsync(new WidgetGalleryFilterDto(null, null, "needs-update", null, 1, 30));
+        var compatible = await service.ListAsync(new WidgetGalleryFilterDto(null, null, "compatible", null, 1, 30));
+        var detail = await service.GetDetailAsync(repoId, "clock");
+
+        var item = incompatible.Items.Should().ContainSingle().Which;
+        item.SdkCompatibility!.Reason.Should().Be("sdk_too_old");
+        item.UpdateAvailable.Should().BeFalse();
+        compatible.Items.Should().BeEmpty();
+        detail.UpdateAvailable.Should().BeFalse();
+        detail.SdkCompatibility!.Compatible.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_offers_no_release_the_host_would_refuse_and_says_why()
+    {
+        await SeedFloorAsync("1.6.0", installedVersion: "1.0.0");
+        var installation = await db.WidgetInstallations.SingleAsync();
+
+        var check = await service.CheckForUpdatesAsync(installation.Id);
+
+        check.HasUpdate.Should().BeFalse();
+        check.LatestVersion.Should().Be("2.0.0");
+        check.SdkCompatibility!.Reason.Should().Be("sdk_too_old");
+    }
+
+    [Fact]
+    public async Task Installed_widgets_and_choices_carry_the_verdict_on_their_own_copy()
+    {
+        await SeedFloorAsync("2.0.0", installedVersion: "2.0.0");
+
+        var installed = await service.GetInstalledAsync();
+        var choices = await service.GetInstalledChoicesAsync();
+
+        installed.Single().SdkCompatibility!.Reason.Should().Be("sdk_major_mismatch");
+        choices.Single().SdkCompatibility!.Compatible.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("""{"id":"clock"}""", false)]
+    [InlineData("""{"id":"clock","minSdkVersion":"1.0.0"}""", true)]
+    public async Task GetInstalledAsync_reads_the_name_of_a_widget_only_when_there_is_a_floor_to_judge(string content, bool read)
+    {
+        var backend = new ReadRecordingBackend(new InMemoryObjectStorageBackend());
+        var provider = TestObjectStorageHelpers.CreateProvider(backend);
+        var installationId = Guid.NewGuid();
+        var (repoId, _) = await SeedRepoAndEntriesAsync(new[] { ("clock", "Clock", "2.0.0") });
+        db.WidgetInstallations.Add(
+            new WidgetInstallation(installationId, repoId, "clock", "2.0.0", null, DateTimeOffset.UtcNow, Guid.NewGuid()));
+        await db.SaveChangesAsync();
+        await provider.ForCore("widgets").PutBytesAsync(
+            WidgetInstallation.InstallationContentKey(installationId), Encoding.UTF8.GetBytes(content));
+        var reading = new WidgetGalleryService(db, Options.Create(defaultOptions), provider, new FakeAppVersion("1.0.0"), indexes: new IndexesConfigFromRows(db), host: Sdk150());
+
+        await reading.GetInstalledAsync();
+
+        backend.Reads.Any(key => key.EndsWith(WidgetInstallation.InstallationManifestKey(installationId), StringComparison.Ordinal))
+            .Should().Be(read);
+    }
+
+    private sealed class ReadRecordingBackend(IObjectStorageBackend inner) : IObjectStorageBackend
+    {
+        public ConcurrentQueue<string> Reads { get; } = new();
+
+        public string Name => inner.Name;
+
+        public long MaxObjectSizeBytes => inner.MaxObjectSizeBytes;
+
+        public Task<ObjectMetadata?> GetMetadataAsync(string ns, string key, CancellationToken ct) => inner.GetMetadataAsync(ns, key, ct);
+
+        public Task<Stream?> OpenReadAsync(string ns, string key, CancellationToken ct)
+        {
+            Reads.Enqueue(key);
+            return inner.OpenReadAsync(ns, key, ct);
+        }
+
+        public Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct) =>
+            inner.WriteAsync(ns, key, data, size, sensitive, ct);
+
+        public Task<bool> DeleteAsync(string ns, string key, CancellationToken ct) => inner.DeleteAsync(ns, key, ct);
+
+        public IAsyncEnumerable<(string Namespace, string Key, long Size, bool Sensitive)> EnumerateAsync(
+            string? ns = null, CancellationToken ct = default) => inner.EnumerateAsync(ns, ct);
     }
 
     private sealed class FakeAppVersion : Reeve.Application.Versioning.IAppVersionProvider

@@ -198,6 +198,8 @@ export const queryKeys = {
   widgetInstalled: ['widgets', 'installed'] as const,
   widgetInstalledChoices: ['widgets', 'installed', 'choices'] as const,
   widgetInstalledManifest: (installationId: string) => ['widgets', 'installed', installationId, 'manifest'] as const,
+  widgetInstalledCompatibility: (installationId: string) =>
+    ['widgets', 'installed', installationId, 'compatibility'] as const,
   pluginRepositories: ['plugin-repositories'] as const,
   pluginTrustedKeys: ['plugin-trusted-keys'] as const,
   pluginPools: ['plugin-pools'] as const,

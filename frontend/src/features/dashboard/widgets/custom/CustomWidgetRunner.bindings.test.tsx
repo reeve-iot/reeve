@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../../../lib/queryClient'
+import { AppThemeProvider } from '../../../../lib/theme-provider'
 import { useAuthStore } from '../../../auth/authStore'
 import { queryKeys } from '../../../../lib/queryKeys'
 import { testIds } from '../../../../test/fixtures'
@@ -55,6 +56,9 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   server.use(
     http.get(`/api/widgets/installed/${INSTALLATION_ID}/manifest`, () => HttpResponse.json(manifest)),
+    http.get(`/api/widgets/installed/${INSTALLATION_ID}/compatibility`, () =>
+      HttpResponse.json({ sdkCompatibility: null }),
+    ),
     http.get('/api/devices/bulk', () => {
       requests.push('bulk')
       return HttpResponse.json([detail(lamp)])
@@ -74,7 +78,10 @@ beforeEach(() => {
   )
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  localStorage.clear()
+})
 
 const boundWidget = (mainDevice: string, config: Record<string, unknown> = { title: 'Kitchen' }): CustomWidget => ({
   id: 'widget-1',
@@ -101,7 +108,11 @@ function renderRunner(widget: CustomWidget, options: { isDesignMode?: boolean } 
     </RemovedTargetReportContext.Provider>
   )
   const view = render(tree(widget), {
-    wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+    wrapper: ({ children }) => (
+      <AppThemeProvider>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </AppThemeProvider>
+    ),
   })
   return { reported, unmount: view.unmount, rerender: (next: CustomWidget) => view.rerender(tree(next)) }
 }
@@ -148,10 +159,9 @@ describe('CustomWidgetRunner on the widget frame', () => {
   })
 
   it.each([
-    ['declares version 2 without action-execute', { sdk: 2, capabilities: ['realtime'] }, 'error', []],
-    ['declares version 2 with action-execute', { sdk: 2, capabilities: ['action-execute'] }, 'result', ['command']],
-    ['declares version 1 explicitly', { sdk: 1, capabilities: [] }, 'result', ['command']],
-    ['declares no version', { capabilities: [] }, 'result', ['command']],
+    ['asks for an SDK and not action-execute', { minSdkVersion: '1.20.0', capabilities: ['realtime'] }, 'error', []],
+    ['asks for an SDK and action-execute', { minSdkVersion: '1.20.0', capabilities: ['action-execute'] }, 'result', ['command']],
+    ['asks for no SDK', { capabilities: [] }, 'result', ['command']],
   ])('lets a widget that %s command as its manifest says', async (_name, declared, answer, sent) => {
     manifest = { ...manifest, ...declared }
     renderRunner(boundWidget(lamp))
@@ -161,14 +171,6 @@ describe('CustomWidgetRunner on the widget frame', () => {
 
     expect(await frame.answerTo(1)).toMatchObject([{ type: answer }])
     expect(requests.filter((request) => request === 'command')).toEqual(sent)
-  })
-
-  it('shows no frame for a manifest of a newer version', async () => {
-    manifest = { ...manifest, sdk: 3 }
-    renderRunner(boundWidget(lamp))
-
-    expect(await screen.findByText('This widget needs a newer version of Reeve')).toBeInTheDocument()
-    expect(screen.queryByTitle('Hello World')).not.toBeInTheDocument()
   })
 
   it('starts the widget again with the new binding when the binding changes while it runs', async () => {
@@ -258,5 +260,20 @@ describe('CustomWidgetRunner on the widget frame', () => {
       { type: 'result', result: { telemetry: expect.arrayContaining([expect.anything()]) } },
     ])
     expect(requests).toEqual([])
+  })
+
+  it.each([
+    ['the dashboard', false],
+    ['the settings dialog', true],
+  ])('shows a version 2 widget in the theme of Reeve on %s', async (_name, isDesignMode) => {
+    localStorage.setItem('mui-mode', 'dark')
+    manifest = { ...manifest, minPlatformVersion: undefined, minSdkVersion: '1.20.0' }
+    renderRunner(boundWidget(lamp), { isDesignMode })
+    const iframe = await frameOf()
+
+    const frame = sayHello(iframe)
+
+    expect(await frame.welcome).toMatchObject({ sdk: 2, theme: 'dark' })
+    expect(iframe.style.colorScheme).toBe('dark')
   })
 })

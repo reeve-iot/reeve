@@ -10,6 +10,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   queryClient.clear()
   cleanup()
+  localStorage.clear()
 })
 
 const SESSION_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
@@ -209,6 +210,53 @@ describe('WidgetPreviewSandbox', () => {
     expect(command).not.toHaveBeenCalled()
     expect(bulk).not.toHaveBeenCalled()
     frame.port.close()
+  })
+
+  async function previewedFrame(manifestJson: string) {
+    createdSession()
+    preview(manifestJson)
+    const iframe = (await screen.findByTitle('Preview: Energy Flow')) as HTMLIFrameElement
+    let channel!: ReturnType<typeof sayHello>
+    act(() => {
+      channel = sayHello(iframe.contentWindow)
+    })
+    return channel.frame
+  }
+
+  it('previews a version 2 widget in the theme of Reeve', async () => {
+    localStorage.setItem('mui-mode', 'dark')
+    const frame = await previewedFrame(JSON.stringify({ ...JSON.parse(MANIFEST), minSdkVersion: '1.20.0' }))
+
+    expect(await frame.welcome).toMatchObject({ sdk: 2, theme: 'dark' })
+    expect(screen.getByTestId('widget-preview-iframe').style.colorScheme).toBe('dark')
+    frame.port.close()
+  })
+
+  it('gives a version 2 widget the values a version 1 widget reads, each inside what its capability allows', async () => {
+    const keys = ['light.brightness', 'light.colorTemperature', 'sensor.temperature', 'switch.channels[1].isOn']
+    const version1 = await previewedFrame(MANIFEST)
+    const keyed: unknown[] = []
+    for (const [index, key] of keys.entries()) {
+      version1.send({ type: 'watch', n: index + 1, ref: { kind: 'device', id: PLACEHOLDER }, key })
+      const [answer] = await version1.answerTo(index + 1)
+      keyed.push(answer.type === 'value' ? answer.value : answer)
+    }
+    version1.port.close()
+    cleanup()
+
+    const version2 = await previewedFrame(JSON.stringify({ ...JSON.parse(MANIFEST), minSdkVersion: '1.20.0' }))
+    version2.send({ type: 'watch', n: 1, ref: { kind: 'device', id: PLACEHOLDER } })
+    const [answer] = await version2.answerTo(1)
+    version2.port.close()
+
+    if (answer.type !== 'snapshot' || answer.snapshot.status !== 'ready') throw new Error('No view')
+    const { values, capabilities } = answer.snapshot.value
+    expect(keys.map((key) => values[key])).toEqual(keyed)
+    for (const key of ['light.brightness', 'light.colorTemperature']) {
+      const { min, max } = capabilities.find((capability) => capability.key === key)!
+      expect(values[key]).toBeGreaterThanOrEqual(min!)
+      expect(values[key]).toBeLessThanOrEqual(max!)
+    }
   })
 
   it.each([['no JSON', '{'], ['no manifest', '{"id":"energy-flow"}']])(

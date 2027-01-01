@@ -29,14 +29,6 @@ export function boundDeviceIds(
   return [...new Set(bindings.flatMap((binding) => boundValues(binding, config[binding.name]).filter(isDeviceId)))]
 }
 
-export function frameSdkVersion(declared: unknown): FrameSdkVersion | null {
-  switch (declared) {
-    case undefined:
-    case 1:
-      return 1
-    case 2:
-      return 2
-    default:
-      return null
-  }
+export function frameSdkVersion(minSdkVersion: string | undefined): FrameSdkVersion {
+  return minSdkVersion === undefined ? 1 : 2
 }

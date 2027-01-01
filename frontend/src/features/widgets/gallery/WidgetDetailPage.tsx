@@ -24,6 +24,8 @@ import { Timestamp } from '../../../lib/Timestamp'
 import { PageHeader } from '../../../components/PageHeader'
 import { repositoryTrustLabel } from '../../../components/repositoryTrust'
 import { YankedChips } from '../../ui/YankedChips'
+import { widgetSdkRefusal } from '../widgetSdk'
+import { WidgetSdkAlert } from '../WidgetSdkAlert'
 
 export function WidgetDetailPage() {
   const { repositoryId, widgetId } = useParams<{ repositoryId: string; widgetId: string }>()
@@ -41,6 +43,8 @@ export function WidgetDetailPage() {
   })
 
   const widget = detailQuery.data
+  const refusal = widgetSdkRefusal(widget?.sdkCompatibility)
+  const blocked = Boolean(widget?.isTampered) || refusal !== null
 
   return (
     <Box sx={{ p: 3, maxWidth: 800 }}>
@@ -103,6 +107,18 @@ export function WidgetDetailPage() {
           <Box>
             <Typography variant="subtitle2" gutterBottom>Compatibility</Typography>
             <Stack spacing={1}>
+              {refusal && <WidgetSdkAlert refusal={refusal} />}
+              {widget.sdkCompatibility?.requiredSdkVersion && (
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                  <Typography variant="body2" color="textSecondary" sx={{ minWidth: 180 }}>
+                    Minimum Reeve SDK:
+                  </Typography>
+                  <Typography variant="body2">
+                    {widget.sdkCompatibility.requiredSdkVersion} (this Reeve provides SDK{' '}
+                    {widget.sdkCompatibility.providedSdkVersion})
+                  </Typography>
+                </Box>
+              )}
               <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                 <Typography variant="body2" color="textSecondary" sx={{ minWidth: 180 }}>
                   Min backend version:
@@ -209,21 +225,21 @@ export function WidgetDetailPage() {
           <Stack direction="row" spacing={2}>
             <Button
               variant="outlined"
-              disabled={widget.isTampered}
+              disabled={blocked}
               onClick={() => setShowPreview(!showPreview)}
             >
               {showPreview ? 'Close preview' : 'Preview'}
             </Button>
             <Button
               variant="contained"
-              disabled={widget.isTampered}
+              disabled={blocked}
               onClick={() => setShowInstallDialog(true)}
             >
               {widget.installedVersion ? 'Update' : 'Install'}
             </Button>
           </Stack>
 
-          {showPreview && !widget.isTampered && (
+          {showPreview && !blocked && (
             <WidgetPreviewSandbox
               repoId={widget.repositoryId}
               widgetId={widget.widgetId}

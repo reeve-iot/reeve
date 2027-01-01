@@ -63,6 +63,7 @@ public sealed class WidgetsController(
     [ProducesResponseType<WidgetInstallationDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<WidgetInstallationDto>> InstallWidget(
         Guid repoId,
         string widgetId,
@@ -118,6 +119,22 @@ public sealed class WidgetsController(
         try
         {
             return Content(await widgetService.GetInstalledManifestJsonAsync(installationId, cancellationToken), "application/json");
+        }
+        catch (WidgetInstallationNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [HttpGet("installed/{installationId:guid}/compatibility")]
+    [Authorize(Policy = AuthorizationPolicies.AccessToken)]
+    [ProducesResponseType<InstalledWidgetCompatibilityDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<InstalledWidgetCompatibilityDto>> GetInstalledCompatibility(Guid installationId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return Ok(await widgetService.GetInstalledCompatibilityAsync(installationId, cancellationToken));
         }
         catch (WidgetInstallationNotFoundException)
         {
