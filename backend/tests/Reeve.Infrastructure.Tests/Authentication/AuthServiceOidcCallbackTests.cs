@@ -61,7 +61,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
             new LoginAttemptGate(clock,
                 Options.Create(new LoginLockoutOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<LoginAttemptGate>.Instance), backchannel, TestDomainMetrics.Create(),
             totp, Substitute.For<IWebAuthnService>(), backupCodes, authorizationService: null!,
-            handoffs, Options.Create(new BabyMonitorOptions()), ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.With(logSensitiveData));
+            handoffs, Options.Create(new BabyMonitorOptions()), ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.With(logSensitiveData), Substitute.For<Reeve.Application.Authentication.ISessionStore>());
     }
 
     private void IdpAnswers(string subject, string? email, bool emailVerified, string? userName = "idp-user")

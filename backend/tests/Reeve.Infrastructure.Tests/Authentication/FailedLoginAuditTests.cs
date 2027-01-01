@@ -57,7 +57,7 @@ public sealed class FailedLoginAuditTests : IAsyncDisposable
             authorizationService: null!,
             new InMemoryOidcHandoffStore(clock),
             Options.Create(new BabyMonitorOptions()),
-                Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.With(logSensitiveData));
+                Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.With(logSensitiveData), Substitute.For<Reeve.Application.Authentication.ISessionStore>());
     }
 
     [Fact]

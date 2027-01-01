@@ -451,6 +451,27 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
+    public async Task Removing_the_media_plane_keeps_the_application_when_its_credentials_cannot_be_forgotten()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Removing_the_media_plane_keeps_the_application_when_its_credentials_cannot_be_forgotten));
+        var plane = new Reeve.Domain.Applications.WorkloadApplication(
+            Guid.NewGuid(), MediaPlaneApplication.TypeId, "Media plane",
+            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)),
+            ActorId, DateTimeOffset.UnixEpoch);
+        db.WorkloadApplications.Add(plane);
+        db.IntegrationSettings.Add(new Reeve.Domain.Entities.IntegrationSetting(
+            Guid.NewGuid(), MediaPlaneCredentials.IntegrationKey, MediaPlaneCredentials.SettingKey, "{}", DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+        await RefusingTrigger.RefuseAsync(db, "DELETE", "integration.integration_settings");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => Service(db).RemoveAsync(ActorId, plane.Id, purgeData: true, CancellationToken.None));
+
+        db.ChangeTracker.Clear();
+        (await db.WorkloadApplications.AnyAsync(application => application.Id == plane.Id)).Should().BeTrue();
+        (await db.IntegrationSettings.AnyAsync(setting => setting.SettingKey == MediaPlaneCredentials.SettingKey)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_plugin_pool_is_refused_by_the_generic_deploy_and_writes_nothing()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_is_refused_by_the_generic_deploy_and_writes_nothing));

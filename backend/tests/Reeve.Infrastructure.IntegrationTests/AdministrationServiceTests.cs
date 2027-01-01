@@ -175,18 +175,18 @@ public sealed class AdministrationServiceTests
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
         commits.Reset();
-        var revocations = Substitute.For<IHubCredentialRevocationNotifier>();
-        revocations.RevokeUserAsync(member.Id, Arg.Any<CancellationToken>()).Returns(_ =>
+        var sessionStore = Substitute.For<ISessionStore>();
+        sessionStore.AnnounceUserSessionsEndedAsync(member.Id).Returns(_ =>
         {
             commits.CommittedTransactions.Should().BeGreaterThan(0);
             dbContext.Users.Single(x => x.Id == member.Id).Status.Should().Be(UserStatus.Disabled);
             return Task.CompletedTask;
         });
-        var service = CreateService(dbContext, sessionStore: Substitute.For<ISessionStore>(), revocations: revocations);
+        var service = CreateService(dbContext, sessionStore: sessionStore);
 
         await service.UpdateUserAsync(admin.Id, member.Id, new UpdateAdminUserRequest("member", null, "Disabled", null));
 
-        await revocations.Received(1).RevokeUserAsync(member.Id, Arg.Any<CancellationToken>());
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(member.Id);
     }
 
     [Fact]
@@ -197,14 +197,14 @@ public sealed class AdministrationServiceTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
-        var revocations = Substitute.For<IHubCredentialRevocationNotifier>();
-        var service = CreateService(dbContext, sessionStore: Substitute.For<ISessionStore>(), revocations: revocations);
+        var sessionStore = Substitute.For<ISessionStore>();
+        var service = CreateService(dbContext, sessionStore: sessionStore);
         failure.FailNext = true;
 
         var action = () => service.UpdateUserAsync(admin.Id, member.Id, new UpdateAdminUserRequest("member", null, "Disabled", null));
         await action.Should().ThrowAsync<InvalidOperationException>();
 
-        await revocations.DidNotReceive().RevokeUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(Arg.Any<Guid>());
     }
 
     [Theory]
@@ -223,7 +223,7 @@ public sealed class AdministrationServiceTests
 
         await action.Should().ThrowAsync<BuiltInAdministratorProtectedException>();
         (await dbContext.Users.AsNoTracking().SingleAsync(entity => entity.Id == builtIn.Id)).Status.Should().Be(UserStatus.Active);
-        await sessionStore.DidNotReceive().DeleteAllUserSessionsAsync(builtIn.Id, Arg.Any<CancellationToken>());
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(builtIn.Id);
     }
 
     [Fact]
@@ -398,18 +398,18 @@ public sealed class AdministrationServiceTests
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
         commits.Reset();
-        var revocations = Substitute.For<IHubCredentialRevocationNotifier>();
-        revocations.RevokeUserAsync(member.Id, Arg.Any<CancellationToken>()).Returns(_ =>
+        var sessionStore = Substitute.For<ISessionStore>();
+        sessionStore.AnnounceUserSessionsEndedAsync(member.Id).Returns(_ =>
         {
             commits.CommittedTransactions.Should().BeGreaterThan(0);
             dbContext.Users.Should().NotContain(x => x.Id == member.Id);
             return Task.CompletedTask;
         });
-        var service = CreateService(dbContext, sessionStore: Substitute.For<ISessionStore>(), revocations: revocations);
+        var service = CreateService(dbContext, sessionStore: sessionStore);
 
         await service.DeleteUserAsync(admin.Id, member.Id);
 
-        await revocations.Received(1).RevokeUserAsync(member.Id, Arg.Any<CancellationToken>());
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(member.Id);
     }
 
     [Fact]
@@ -420,14 +420,14 @@ public sealed class AdministrationServiceTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
-        var revocations = Substitute.For<IHubCredentialRevocationNotifier>();
-        var service = CreateService(dbContext, sessionStore: Substitute.For<ISessionStore>(), revocations: revocations);
+        var sessionStore = Substitute.For<ISessionStore>();
+        var service = CreateService(dbContext, sessionStore: sessionStore);
         failure.FailNext = true;
 
         var action = () => service.DeleteUserAsync(admin.Id, member.Id);
         await action.Should().ThrowAsync<InvalidOperationException>();
 
-        await revocations.DidNotReceive().RevokeUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(Arg.Any<Guid>());
     }
 
     [Fact]
@@ -727,7 +727,7 @@ public sealed class AdministrationServiceTests
         await service.UpdateUserAsync(Guid.NewGuid(), target.Id,
             new UpdateAdminUserRequest("To Disable", "to-disable@example.com", "Disabled", null));
 
-        await sessionStore.Received(1).DeleteAllUserSessionsAsync(target.Id, Arg.Any<CancellationToken>());
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(target.Id);
     }
 
     [Fact(DisplayName = "keeping a user Active does NOT purge sessions")]
@@ -744,7 +744,7 @@ public sealed class AdministrationServiceTests
         await service.UpdateUserAsync(Guid.NewGuid(), target.Id,
             new UpdateAdminUserRequest("Stay Active", "stay-active@example.com", "Active", null));
 
-        await sessionStore.DidNotReceive().DeleteAllUserSessionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(Arg.Any<Guid>());
     }
 
     [Fact(DisplayName = "deleting a user purges their sessions")]
@@ -760,7 +760,7 @@ public sealed class AdministrationServiceTests
 
         await service.DeleteUserAsync(Guid.NewGuid(), target.Id);
 
-        await sessionStore.Received(1).DeleteAllUserSessionsAsync(target.Id, Arg.Any<CancellationToken>());
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(target.Id);
     }
 
     [Fact(DisplayName = "changing a user's roles purges their sessions (stale claim snapshot)")]
@@ -775,7 +775,7 @@ public sealed class AdministrationServiceTests
 
         await service.UpdateUserRolesAsync(Guid.NewGuid(), member.Id, new UpdateUserRolesRequest([SeedIds.AdministratorRoleId]));
 
-        await sessionStore.Received(1).DeleteAllUserSessionsAsync(member.Id, Arg.Any<CancellationToken>());
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(member.Id);
     }
 
     [Fact(DisplayName = "changing a role's permissions purges every member's sessions")]
@@ -791,7 +791,7 @@ public sealed class AdministrationServiceTests
 
         await service.UpdateRoleAsync(Guid.NewGuid(), roleId, new UpdateAdminRoleRequest("perm-shift", "x", new[] { "p.one" }));
 
-        await sessionStore.Received(1).DeleteAllUserSessionsAsync(member.Id, Arg.Any<CancellationToken>());
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(member.Id);
     }
 
     [Fact(DisplayName = "a name/description-only role edit (no permission change) does NOT purge sessions")]
@@ -807,7 +807,7 @@ public sealed class AdministrationServiceTests
 
         await service.UpdateRoleAsync(Guid.NewGuid(), roleId, new UpdateAdminRoleRequest("renamed", "new desc", new[] { "p.one" }));
 
-        await sessionStore.DidNotReceive().DeleteAllUserSessionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(Arg.Any<Guid>());
     }
 
     [Fact(DisplayName = "non-admin cannot ADD a permission it does not hold to an existing role")]
@@ -851,7 +851,7 @@ public sealed class AdministrationServiceTests
         await act.Should().ThrowAsync<RoleEscalationNotAllowedException>();
         dbContext.ChangeTracker.Clear();
         (await dbContext.RolePermissions.CountAsync(rp => rp.RoleId == powerRoleId)).Should().Be(1);
-        await sessionStore.DidNotReceive().DeleteAllUserSessionsAsync(holder.Id, Arg.Any<CancellationToken>());
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(holder.Id);
     }
 
     [Fact]
@@ -1192,6 +1192,92 @@ public sealed class AdministrationServiceTests
         await revocations.Received(expectedHints).RevokeUserAsync(member.Id, Arg.Any<CancellationToken>());
         await revocations.DidNotReceive().RevokeUserAsync(admin.Id, Arg.Any<CancellationToken>());
     }
+
+    [Theory]
+    [InlineData("disable")]
+    [InlineData("password")]
+    [InlineData("role permissions")]
+    [InlineData("user roles")]
+    [InlineData("unlink identity")]
+    public async Task A_change_whose_sessions_cannot_be_ended_is_not_made_and_nothing_is_announced(string change)
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_change_whose_sessions_cannot_be_ended_is_not_made_and_nothing_is_announced) + change);
+        var home = await SeedSignedInMemberAsync(dbContext);
+        await RefusingTrigger.RefuseAsync(dbContext, "DELETE", "auth.user_sessions");
+        var sessionStore = Substitute.For<ISessionStore>();
+        var service = CreateService(dbContext, sessionStore: sessionStore);
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => ChangeAsync(service, home, change));
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.Users.SingleAsync(user => user.Id == home.MemberId)).Status.Should().Be(UserStatus.Active);
+        (await dbContext.LocalCredentials.AnyAsync(credential => credential.UserId == home.MemberId)).Should().BeFalse();
+        (await dbContext.RolePermissions.CountAsync(grant => grant.RoleId == home.RoleId)).Should().Be(2);
+        (await dbContext.UserRoles.Where(held => held.UserId == home.MemberId).Select(held => held.RoleId).ToListAsync())
+            .Should().Equal(home.RoleId);
+        (await dbContext.ExternalIdentityLinks.AnyAsync(link => link.Id == home.LinkId)).Should().BeTrue();
+        (await dbContext.UserSessions.CountAsync()).Should().Be(2);
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(Arg.Any<Guid>());
+    }
+
+    [Theory]
+    [InlineData("disable")]
+    [InlineData("password")]
+    [InlineData("role permissions")]
+    [InlineData("user roles")]
+    [InlineData("unlink identity")]
+    [InlineData("delete")]
+    public async Task A_change_that_ends_sessions_removes_the_members_rows_and_announces_them_once(string change)
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_change_that_ends_sessions_removes_the_members_rows_and_announces_them_once) + change);
+        var home = await SeedSignedInMemberAsync(dbContext);
+        var sessionStore = Substitute.For<ISessionStore>();
+        var service = CreateService(dbContext, sessionStore: sessionStore);
+
+        await ChangeAsync(service, home, change);
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.UserSessions.Select(session => session.UserId).ToListAsync()).Should().Equal(home.AdminId);
+        await sessionStore.Received(1).AnnounceUserSessionsEndedAsync(home.MemberId);
+        await sessionStore.DidNotReceive().AnnounceUserSessionsEndedAsync(home.AdminId);
+    }
+
+    private sealed record SignedInHome(Guid AdminId, Guid MemberId, Guid RoleId, Guid LinkId);
+
+    private static async Task<SignedInHome> SeedSignedInMemberAsync(ReeveDbContext dbContext)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, now);
+        var roleId = await SeedRoleWithPermissionsAsync(dbContext, "signed-in", isSystem: false, "p.one", "p.two");
+        var member = await CreateUserAsync(dbContext, "member", roleId, now);
+        var link = new ExternalIdentityLink(Guid.NewGuid(), member.Id, "https://idp.example.com/", "subject-1", "Authentik", now);
+        dbContext.ExternalIdentityLinks.Add(link);
+        foreach (var user in new[] { admin, member })
+        {
+            dbContext.UserSessions.Add(new UserSession
+            {
+                Key = Guid.NewGuid().ToString("N"),
+                UserId = user.Id,
+                UserName = user.UserName,
+                CreatedAt = now,
+                ExpiresAt = now.AddDays(1),
+            });
+        }
+
+        await dbContext.SaveChangesAsync();
+        return new SignedInHome(admin.Id, member.Id, roleId, link.Id);
+    }
+
+    private static Task ChangeAsync(AdministrationService service, SignedInHome home, string change) => change switch
+    {
+        "disable" => service.UpdateUserAsync(home.AdminId, home.MemberId, new UpdateAdminUserRequest("member", null, "Disabled", null)),
+        "password" => service.UpdateUserAsync(home.AdminId, home.MemberId, new UpdateAdminUserRequest("member", null, "Active", "Pa55!word-new")),
+        "role permissions" => service.UpdateRoleAsync(home.AdminId, home.RoleId, new UpdateAdminRoleRequest("signed-in", "x", ["p.one"])),
+        "user roles" => service.UpdateUserRolesAsync(home.AdminId, home.MemberId, new UpdateUserRolesRequest([SeedIds.HouseholdMemberRoleId])),
+        "unlink identity" => service.UnlinkExternalIdentityAsync(home.AdminId, home.MemberId, home.LinkId),
+        "delete" => service.DeleteUserAsync(home.AdminId, home.MemberId),
+        _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
+    };
 
     private sealed class CommitTrackingInterceptor : DbTransactionInterceptor
     {

@@ -957,7 +957,6 @@ public sealed partial class PluginManagementService(
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
         await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);
-        await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
     }
@@ -1027,6 +1026,7 @@ public sealed partial class PluginManagementService(
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);
+        await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
     }
 
     private async Task RemoveInstanceSourcesFromDeviceAsync(

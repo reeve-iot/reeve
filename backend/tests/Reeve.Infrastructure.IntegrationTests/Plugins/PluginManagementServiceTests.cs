@@ -1053,6 +1053,44 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
+    public async Task DeleteInstanceAsync_keeps_the_instance_when_its_settings_cannot_be_deleted()
+    {
+        var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_keeps_the_instance_when_its_settings_cannot_be_deleted));
+        var instanceId = await SeedInstanceWithSettingsAsync(dbContext);
+        await RefusingTrigger.RefuseAsync(dbContext, "DELETE", "integration.integration_settings");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None));
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId)).Should().BeTrue();
+        (await dbContext.IntegrationSettings.AnyAsync(setting => setting.IntegrationKey == instanceId.ToString("N"))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteInstanceAsync_removes_the_settings_of_the_instance()
+    {
+        var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_removes_the_settings_of_the_instance));
+        var instanceId = await SeedInstanceWithSettingsAsync(dbContext);
+
+        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId)).Should().BeFalse();
+        (await dbContext.IntegrationSettings.AnyAsync(setting => setting.IntegrationKey == instanceId.ToString("N"))).Should().BeFalse();
+    }
+
+    private async Task<Guid> SeedInstanceWithSettingsAsync(ReeveDbContext dbContext)
+    {
+        var instanceId = Guid.NewGuid();
+        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Instance", true, systemClock.UtcNow));
+        await dbContext.SaveAllAsync();
+        await Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory
+            .Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance)
+            .SaveInstanceConfigAsync(instanceId, new Dictionary<string, string> { ["host"] = "printer.example.com" }, [], systemClock.UtcNow);
+        return instanceId;
+    }
+
+    [Fact]
     public async Task DeleteInstanceAsync_removes_instance_and_integration_status()
     {
         var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_removes_instance_and_integration_status));
