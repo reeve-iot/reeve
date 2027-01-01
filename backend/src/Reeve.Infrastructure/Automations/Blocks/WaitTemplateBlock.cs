@@ -39,7 +39,7 @@ public sealed class WaitTemplateBlock : IWorkflowBlockPlugin, IWorkflowLeafWaits
         {
             Waking.OnHelperChange helpers => new WorkflowWaitTrigger(helpers.Keys, check, timeout),
             Waking.ByTheClock clock => new WorkflowWaitRecheck(ClockRecheckInterval, check, clock.Keys, timeout),
-            Waking.AtTheTimeoutOnly => new WorkflowWaitRecheck(timeout, check, null, timeout),
+            Waking.OnlyTheTimeout => new WorkflowWaitRecheck(timeout, check, null, timeout),
             _ => throw new UnreachableException(),
         });
     }
@@ -72,7 +72,7 @@ public sealed class WaitTemplateBlock : IWorkflowBlockPlugin, IWorkflowLeafWaits
             return new Waking.ByTheClock(keys);
         }
 
-        return keys.Length > 0 ? new Waking.OnHelperChange(keys) : new Waking.AtTheTimeoutOnly();
+        return keys.Length > 0 ? new Waking.OnHelperChange(keys) : new Waking.OnlyTheTimeout();
     }
 
     private static int ResolvePositiveInt(IReadOnlyDictionary<string, object?> inputs, string key)
@@ -97,7 +97,7 @@ public sealed class WaitTemplateBlock : IWorkflowBlockPlugin, IWorkflowLeafWaits
 
         public sealed record ByTheClock(IReadOnlyList<string> Keys) : Waking;
 
-        public sealed record AtTheTimeoutOnly : Waking;
+        public sealed record OnlyTheTimeout : Waking;
     }
 }
 

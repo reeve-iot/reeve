@@ -103,7 +103,7 @@ public sealed class WaitTemplateLeafAnswerTests
     }
 
     [Fact]
-    public async Task An_expression_that_reads_nothing_that_moves_is_asked_again_only_at_the_timeout()
+    public async Task An_expression_that_reads_nothing_that_moves_waits_only_for_its_timeout()
     {
         Reads([], namespaces: "trigger");
 

@@ -38,6 +38,25 @@ public sealed class WaitTemplateMachineTests
             .Should().Be(ReeveMachineWorlds.T0.AddSeconds(15));
     }
 
+    [Theory(Timeout = HangGuardMilliseconds)]
+    [InlineData(0)]
+    [InlineData(2_500)]
+    [InlineData(7_500)]
+    [InlineData(13_000)]
+    public async Task A_template_that_reads_the_time_ends_satisfied_when_its_wait_is_restarted(int restartedAfterMilliseconds)
+    {
+        var scenario = Scenario("template restarted", TimeSpan.FromSeconds(12), 20);
+        var continuous = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var parked = continuous.Steps.First(step => step.Image.Pending is RunImageWaiting);
+        var restarted = scenario.Create();
+        restarted.Clock.SetUtcNow(parked.At + TimeSpan.FromMilliseconds(restartedAfterMilliseconds));
+
+        var run = await new MachineReferenceDriver(restarted).ResumeAsync(parked.Image, TestContext.Current.CancellationToken);
+
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
+    }
+
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_template_that_never_turns_true_times_out_after_exactly_the_timeout_seconds()
     {
