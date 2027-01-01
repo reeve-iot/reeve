@@ -8,6 +8,7 @@ internal sealed class DashboardsArea : ContractArea
 {
     private const string WireFixtures = "recorded wire fixtures omit it, so the schema tolerates its absence";
     private const string MayBeAbsent = "the backend does not always write it";
+    private const string OlderBackend = "a backend older than the frontend does not write it, and its absence means no verdict";
 
     public override string Name => "dashboards";
 
@@ -63,6 +64,13 @@ internal sealed class DashboardsArea : ContractArea
             .Response<WidgetGalleryInstalledDto>()
             .Response<InstalledWidgetChoiceDto>()
             .Response<InstalledWidgetCompatibilityDto>();
+        area.Member<WidgetSummaryDto>(nameof(WidgetSummaryDto.SdkCompatibility)).Optional(OlderBackend)
+            .Member<WidgetDetailsDto>(nameof(WidgetDetailsDto.SdkCompatibility)).Optional(OlderBackend)
+            .Member<WidgetGalleryItemDto>(nameof(WidgetGalleryItemDto.SdkCompatibility)).Optional(OlderBackend)
+            .Member<WidgetGalleryDetailDto>(nameof(WidgetGalleryDetailDto.SdkCompatibility)).Optional(OlderBackend)
+            .Member<WidgetGalleryUpdateCheckDto>(nameof(WidgetGalleryUpdateCheckDto.SdkCompatibility)).Optional(OlderBackend)
+            .Member<WidgetGalleryInstalledDto>(nameof(WidgetGalleryInstalledDto.SdkCompatibility)).Optional(OlderBackend)
+            .Member<InstalledWidgetChoiceDto>(nameof(InstalledWidgetChoiceDto.SdkCompatibility)).Optional(OlderBackend);
 
         area.Response<UtilityMeterResponse>()
             .Request<CreateUtilityMeterRequest>()

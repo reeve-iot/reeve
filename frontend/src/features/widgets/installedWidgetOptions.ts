@@ -41,7 +41,7 @@ export function useInstalledWidgetOptions() {
       installedUtc: String(installation.installedUtc),
       dashboardReferenceCount: installation.dashboardReferenceCount,
       displayName: entry?.name ?? installation.widgetId,
-      sdkCompatibility: installation.sdkCompatibility,
+      sdkCompatibility: installation.sdkCompatibility ?? null,
     }
   })
 
