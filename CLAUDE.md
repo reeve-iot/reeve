@@ -69,7 +69,14 @@ fails. A simple operation stays simple: renaming an entity reads it, writes it a
 - **Decide what a lost event costs.** If only a screen, an audit entry or a trigger misses it, send it and move on. If two
   tables would disagree, store it with the change, and make handling it twice harmless.
 - **An event says what happened and to which objects.** The receiver does only what follows from that, for all of them at
-  once. Comparing everything is for the start and for a known loss of messages.
+  once.
+- **Trust the data you have. If it can be wrong, fix what makes it wrong.** Ask which write leaves the wrong state, and
+  settle it there. No pass compares the whole home with itself, not after a change and not at start. No error is logged
+  and left for a later pass: the write fails, or the event is delivered again. Comparing is for what Reeve does not own:
+  containers, devices, the network.
+- **Whoever reads a cache takes its value as true.** No second read to be sure, and no expiry for data Reeve owns. A wrong
+  value is a defect in how the cache is filled or invalidated, and is fixed there. A copy in memory is loaded at start and
+  after a known loss of messages.
 - **Compare before writing.** Nothing changed: nothing is written and nobody is told. Check only what the change can
   affect: a new name or a new object rarely affects anyone. Work out each consequence once.
 - **A fact is stored once; everybody else holds the id.** A name is for people, never an address.
