@@ -192,7 +192,7 @@ public sealed partial class SignalRClientChangeNotifier(
     {
         private HashSet<Guid>? ids = [];
 
-        public IReadOnlyList<Guid>? SortedIds() => ids?.Order().ToList();
+        public List<Guid>? SortedIds() => ids?.Order().ToList();
 
         public void Add(Change change)
         {
