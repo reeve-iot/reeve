@@ -104,6 +104,21 @@ describe('MapWidget names', () => {
     expect(screen.getByTestId('map-popup')).toHaveTextContent('Last seen:')
   })
 
+  it('replaces the user id with the name when the roster answers after the marker is drawn', async () => {
+    signIn('home.manage')
+    const roster = Promise.withResolvers<typeof usersFixture>()
+    backend().roster.mockReturnValue(roster.promise)
+    render(<MapWidget widget={base} />)
+    await answered()
+    expect(screen.getByTestId('map-popup')).toHaveTextContent(OLGA)
+
+    roster.resolve([{ ...usersFixture[0], id: OLGA, displayName: 'Olga' }])
+    await answered()
+
+    expect(screen.getByTestId('map-popup')).toHaveTextContent('Olga')
+    expect(screen.getByTestId('map-popup')).not.toHaveTextContent(OLGA)
+  })
+
   it('draws the marker under the user id while the roster cannot be read', async () => {
     signIn('home.manage')
     backend().roster.mockRejectedValue(new Error('down'))

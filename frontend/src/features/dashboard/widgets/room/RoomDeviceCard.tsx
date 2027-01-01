@@ -21,7 +21,7 @@ export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
   if (detail.status === 'ready' && lastRead?.unmappedProperties !== detail.value.model.unmappedProperties) {
     setLastRead(detail.value.model)
   }
-  const kept = detail.status === 'failed' && lastRead?.id === device.id ? lastRead : null
+  const kept = lastRead?.id === device.id ? lastRead : null
   const read = detail.status === 'ready' ? detail.value.model : kept
   const cameraOpen = expanded && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Camera
   const expandedDevice = read ? { ...device, unmappedProperties: read.unmappedProperties } : device

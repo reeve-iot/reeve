@@ -141,7 +141,7 @@ const percentTextSelectors = [
 
 const widgetImportRestrictions = [
   {
-    regex: '(^|/)lib/(api|queryKeys|fetchExternal)$',
+    regex: '(^|/)lib/(api|http|queryClient|queryKeys|fetchExternal)(\\.ts)?$',
     message: WIDGET_READ_MESSAGE,
   },
   {
@@ -149,19 +149,19 @@ const widgetImportRestrictions = [
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '(^|/)devices/(joinedDeviceRead|typedDevicesQuery|commandTarget|critical/[^/]+)$',
+    regex: '(^|/)devices/(joinedDeviceRead|typedDevicesQuery|commandTarget|useSensorSilence|critical/[^/]+)(\\.ts)?$',
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '(^|/)(helpers/helperRealtime|home/useHomeTimeZone)$',
+    regex: '(^|/)(helpers/helperRealtime|home/useHomeTimeZone)(\\.ts)?$',
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '^@microsoft/signalr($|/)|(^|/)lib/(hubConnection|adminHub)$',
+    regex: '^@microsoft/signalr($|/)|(^|/)lib/(hubConnection|adminHub)(\\.ts)?$',
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '(^|/)use[A-Za-z]*RealtimeSync$',
+    regex: '(^|/)use[A-Za-z]*RealtimeSync(\\.ts)?$',
     allowTypeImports: true,
     message: WIDGET_READ_MESSAGE,
   },

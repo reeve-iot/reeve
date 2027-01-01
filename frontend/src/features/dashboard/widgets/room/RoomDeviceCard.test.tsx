@@ -1,4 +1,4 @@
-import { act, render as renderBare, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
@@ -134,6 +134,55 @@ describe('RoomDeviceCard', () => {
     await userEvent.click(screen.getByRole('button', { name: /expand details/i }))
 
     expect(await screen.findByText('Advanced / Unmapped properties (1)')).toBeInTheDocument()
+  })
+
+  describe('the raw properties of a card that was expanded', () => {
+    const header = 'Advanced / Unmapped properties (1)'
+
+    async function expandedThenClosing() {
+      const id = '5b0e3f0a-6c1d-4e7a-9a52-2f7a8c3d9e13'
+      const lamp = lightDevice()
+      const device = { ...lamp, id, effectiveAccess: { ...lamp.effectiveAccess, deviceId: id }, sourceId: 'lamp-src', roomId: null, unmappedProperties: [] } as TypedDeviceSummary
+      server.use(
+        http.get('/api/devices/bulk', () =>
+          HttpResponse.json([{
+            ...device,
+            availabilityDescriptor: null,
+            canonicalState: null,
+            isControllable: true,
+            state: null,
+            capabilities: [],
+            recentCommands: [],
+            unmappedProperties: [
+              { key: 'vendor_mode', displayName: 'Vendor mode', valueType: 'String', currentValue: 'eco', allowedValues: null, minValue: null, maxValue: null, isReadOnly: true, unit: null, description: null },
+            ],
+          }])),
+      )
+      render(<RoomDeviceCard device={device} />)
+      await userEvent.click(screen.getByRole('button', { name: /expand details/i }))
+      await screen.findByText(header)
+      fireEvent.click(screen.getByRole('button', { name: /collapse details/i }))
+      return device
+    }
+
+    it('stay while the card closes', async () => {
+      await expandedThenClosing()
+
+      expect(screen.getByText(header)).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByText(header)).not.toBeInTheDocument())
+    })
+
+    it('are there at once on reopening after the detail left the cache', async () => {
+      const device = await expandedThenClosing()
+      await waitFor(() => expect(screen.queryByText(header)).not.toBeInTheDocument())
+      await settleQueries(queryClient)
+      queryClient.removeQueries({ queryKey: queryKeys.typedDevice(device.id) })
+
+      fireEvent.click(screen.getByRole('button', { name: /expand details/i }))
+
+      expect(screen.getByText(header)).toBeInTheDocument()
+      await settleQueries(queryClient)
+    })
   })
 
   it('sends two commands in a row from the collapsed card without a push or a read', async () => {
