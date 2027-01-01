@@ -12,7 +12,6 @@ using Npgsql;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
-using Orleans.Reminders;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Singletons;
@@ -404,8 +403,7 @@ internal sealed class ClusterSilo : IHostedLifecycleService
         if (setup.Clock is { } clock)
         {
             builder.Services.AddKeyedSingleton<TimeProvider>(TimeProviderNames.Grains, clock);
-            builder.Services.AddKeyedSingleton<TimeProvider>(ReminderTimeProviderNames.Reminders, clock);
-            builder.Configure<ReminderOptions>(options => options.ReminderLoadingWindow = TimeSpan.FromDays(366));
+            builder.RemindOn(clock);
         }
 
         setup.Silo?.Invoke(builder);
