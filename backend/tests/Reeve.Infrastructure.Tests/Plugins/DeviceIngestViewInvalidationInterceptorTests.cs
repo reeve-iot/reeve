@@ -111,6 +111,40 @@ new FakeDeviceView());
         await AssertRereadOnceAsync(device.Id);
     }
 
+    [Theory]
+    [InlineData("added")]
+    [InlineData("renamed")]
+    [InlineData("removed")]
+    public async Task A_tracked_capability_row_forces_one_reread_and_tells_peers(string change)
+    {
+        var (device, _) = await TrackCachedAsync();
+        var capability = new DeviceCapability(Guid.NewGuid(), device.Id, "power", "Power", true, null);
+        if (change != "added")
+        {
+            _db.Attach(capability);
+        }
+
+        switch (change)
+        {
+            case "added":
+                _db.DeviceCapabilities.Add(capability);
+                break;
+            case "renamed":
+                capability.SetFriendlyName("Kettle");
+                break;
+            default:
+                _db.DeviceCapabilities.Remove(capability);
+                break;
+        }
+
+        await SaveAsync();
+
+        _bus.Published.Should().ContainSingle()
+            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
+            .Which.LogicalDeviceIds.Should().Equal(device.Id);
+        await AssertRereadOnceAsync(device.Id);
+    }
+
     [Fact]
     public async Task A_new_capability_descriptor_forces_one_reread()
     {

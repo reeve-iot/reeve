@@ -23,6 +23,7 @@ public sealed class DeviceModelGate(
     IDeviceRehomeAnnouncer rehomeAnnouncer,
     IDeviceExposureAnnouncer exposureAnnouncer,
     DeviceIngestViewPending ingestViewPending,
+    DeviceIngestViewCache ingestViews,
     TimeProvider time,
     ILogger<DeviceModelGate> logger) : IDeviceModelGate
 {
@@ -482,9 +483,9 @@ public sealed class DeviceModelGate(
             await jobs.TryCompleteRedescribeAsync(jobId, DeviceModelJobStates.Applied, null, eventId, cancellationToken).ConfigureAwait(false);
         var deferred = await CollapseWithRehome.QueueAsync(jobs, collapse, sourceId, result.Target.Id, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await RehomeCarry.ApplyAsync(db, RehomeCarryPlan.For(result.TargetCreated, old.IsRetired), oldDeviceId, result.Target.Id,
+        await RehomeCarry.ApplyAsync(db, ingestViews, RehomeCarryPlan.For(result.TargetCreated, old.IsRetired), oldDeviceId, result.Target.Id,
             result.Source.PluginInstanceId, now, logger, cancellationToken).ConfigureAwait(false);
-        await DeviceCapabilityRows.SyncAsync(db, result.Target.Id, sourceId, DeviceCapabilityRows.FromDescriptor(descriptor).ToList(),
+        await DeviceCapabilityRows.SyncAsync(db, ingestViews, result.Target.Id, sourceId, DeviceCapabilityRows.FromDescriptor(descriptor).ToList(),
             cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         signal.Pulse();

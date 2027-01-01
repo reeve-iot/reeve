@@ -828,6 +828,13 @@ the batch is flushed, not when the context is disposed. A view has no lifetime: 
 stays wrong until the device changes again, a message is missed or the replica restarts. A change written in SQL
 by hand is such a change.
 
+A view also holds the stored captured and last-seen times of each source, read with it, and a slot for the rows of
+`device_capabilities`, filled on demand with one read for all the views that lack it. A write that changes those rows
+drops the view like any other change, and a write that changes nothing must not: dropping a view also forgets what was
+checked for a [repeated announcement](device-model.md#a-repeated-announcement-is-skipped), so an unchanged announcement
+would be checked again forever. A fill that finishes after its view was dropped stays on that view. The stored times
+the device state writer moves do not drop a view; the device grain holds the newer captured time.
+
 ### Change-only telemetry forgets a source another replica wrote
 
 Change-only telemetry is judged against the values the receiving replica remembers. Every state the device grain accepts

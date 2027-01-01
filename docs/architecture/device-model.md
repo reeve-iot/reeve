@@ -84,9 +84,9 @@ is logged and not repeated, and what it missed sees the new source at its next r
 
 When a plugin announces a device again exactly as the last time, and nothing about the stored device changed in between,
 the sink skips the announcement: it sends no statement and does not advance the times of the last discovery. The replica
-keeps what it checked in its ingest view of the device. A change of the device, one of its sources or its descriptor,
-and a new finding about it, drop that view on every replica, so the next announcement is checked in full. So is the
-first one of each device after a replica starts.
+keeps what it checked in its ingest view of the device. A change of the device, one of its sources, its descriptor or
+its capability rows, and a new finding about it, drop that view on every replica, so the next announcement is checked in
+full. So is the first one of each device after a replica starts.
 
 ### A down plugin instance holds its sources Offline
 

@@ -93,6 +93,8 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
 
     public FakeClusterBus Bus => services.GetRequiredService<FakeClusterBus>();
 
+    public DeviceIngestViewCache Views => services.GetRequiredService<DeviceIngestViewCache>();
+
     public static async Task<AnnouncementReplica> StartAsync(AnnouncementHome home, string connectionString)
     {
         AnnouncementReplica? started = null;
