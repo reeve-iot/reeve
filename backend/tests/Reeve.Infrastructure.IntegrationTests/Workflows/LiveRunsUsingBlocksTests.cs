@@ -52,8 +52,7 @@ public sealed class LiveRunsUsingBlocksTests
         var live = new Dictionary<Guid, WorkflowExecutionStateStatus>();
         foreach (var (state, parked, status) in new[]
         {
-            ("Admitted", (string?)null, WorkflowExecutionStateStatus.Pending),
-            ("Queued", null, WorkflowExecutionStateStatus.Pending),
+            ("Queued", (string?)null, WorkflowExecutionStateStatus.Pending),
             ("RestartPending", null, WorkflowExecutionStateStatus.Pending),
             ("Running", null, WorkflowExecutionStateStatus.Running),
             ("Parked", "Sleep", WorkflowExecutionStateStatus.Sleeping),
@@ -172,7 +171,7 @@ public sealed class LiveRunsUsingBlocksTests
     private static async Task<Guid> AdmitAsync(ReeveDbContext db, DateTimeOffset admittedAt, params MachineRunPin[] pinned)
     {
         var executionId = Guid.NewGuid();
-        await MachineRuns(db).AdmitAsync(new MachineRunAdmission(
+        await WorkflowContextForTests.SharingStoreWith(db).QueueAsync(new MachineRunAdmission(
             executionId, pinned[0].WorkflowId, "{}"u8.ToArray(), "{}", Guid.NewGuid(), null, WorkflowStartKind.Manual,
             WorkflowTraceMode.Full, true, admittedAt, pinned));
         return executionId;

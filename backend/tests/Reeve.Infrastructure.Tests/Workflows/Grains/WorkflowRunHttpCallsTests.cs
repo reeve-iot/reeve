@@ -5,6 +5,7 @@ using NSubstitute;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Tests.Shared;
@@ -45,13 +46,15 @@ public sealed class WorkflowRunHttpCallsTests
     }
 
     private WorkflowRunStore Storing(WorkflowRunHttpCalls calls) =>
-        new(inner, calls, new WorkflowRunDeviceWait(
+        new(inner, calls, new WorkflowRunWaitAttachments(
             executionId,
-            new DevicePropertyWaits(
-                new FakeLiveDeviceStates(),
-                IngestViewCaching.Standalone(Substitute.For<ISystemClock>()),
-                TestMatchGate.EveryDeviceVisible,
-                NullLogger<DevicePropertyWaits>.Instance),
+            new WorkflowRunWaitSources(
+                new DevicePropertyWaits(
+                    new FakeLiveDeviceStates(),
+                    IngestViewCaching.Standalone(Substitute.For<ISystemClock>()),
+                    TestMatchGate.EveryDeviceVisible,
+                    NullLogger<DevicePropertyWaits>.Instance),
+                new HelperValueWaits(Substitute.For<ILiveHelperValues>(), NullLogger<HelperValueWaits>.Instance)),
             _ => { }), new WorkflowRunMemory());
 
     private static Task<MachineRunCommitResult> Stored() =>

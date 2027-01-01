@@ -15,6 +15,9 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Waking;
+using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Helpers;
 
@@ -25,6 +28,8 @@ internal sealed partial class HelperGrain(
     IApplicationClock clock,
     HelperValueWriter writer,
     ISiloStatusOracle silos,
+    IMachineRunStore runs,
+    WorkflowRunCalls calls,
     ILogger<HelperGrain> logger) : Grain, IHelperGrain, IGrainMigrationParticipant
 {
     private const string WaitingRequest = "waitingRequest";
@@ -40,6 +45,7 @@ internal sealed partial class HelperGrain(
 
     private readonly HelperEvaluationWindow window = new(clock.Time);
     private readonly CancellationTokenSource deactivating = new();
+    private readonly Dictionary<Guid, long> waiting = [];
     private CancellationToken hostStopping;
     private Task pass = Task.CompletedTask;
     private IGrainTimer? windowEnd;
@@ -59,6 +65,11 @@ internal sealed partial class HelperGrain(
         feed = services.GetRequiredService<InfrastructureDeviceStateFeed>();
         systemClock = services.GetRequiredService<ISystemClock>();
         realtime = services.GetRequiredService<IHelperRealtimeNotifier>();
+        foreach (var waiter in await runs.FindWaitersAsync([HelperWaitKey.Of(this.GetPrimaryKey())], cancellationToken))
+        {
+            Wait(waiter.ExecutionId, waiter.WaitSequence);
+        }
+
         var known = Known();
         var claimed = await services.GetRequiredService<ReeveDbContext>().Database
             .SqlQueryRaw<ClaimedRow>(ClaimSql, this.GetPrimaryKey(), Helper.ValueVersionLeap)
@@ -71,6 +82,7 @@ internal sealed partial class HelperGrain(
                 window.Request();
             }
 
+            AskWaitingRuns();
             EvaluateWhenDue();
         }
     }
@@ -197,7 +209,36 @@ internal sealed partial class HelperGrain(
         await deactivating.CancelAsync();
         await pass;
         await StoreHeldAsync(CancellationToken.None);
+        AskWaitingRuns();
         DeactivateOnIdle();
+    }
+
+    public Task AttachAsync(Guid executionId, long waitSequence)
+    {
+        if (state is null)
+        {
+            DeactivateOnIdle();
+            return Task.CompletedTask;
+        }
+
+        Wait(executionId, waitSequence);
+        return Task.CompletedTask;
+    }
+
+    public Task DetachAsync(Guid executionId, long waitSequence)
+    {
+        if (state is null)
+        {
+            DeactivateOnIdle();
+            return Task.CompletedTask;
+        }
+
+        if (waiting.TryGetValue(executionId, out var held) && held == waitSequence)
+        {
+            waiting.Remove(executionId);
+        }
+
+        return Task.CompletedTask;
     }
 
     public Task RefusedAsync(long version)
@@ -208,6 +249,26 @@ internal sealed partial class HelperGrain(
         }
 
         return Task.CompletedTask;
+    }
+
+    private void Wait(Guid executionId, long waitSequence)
+    {
+        if (!waiting.TryGetValue(executionId, out var held) || waitSequence >= held)
+        {
+            waiting[executionId] = waitSequence;
+        }
+    }
+
+    private void AskWaitingRuns()
+    {
+        var key = HelperWaitKey.Of(this.GetPrimaryKey());
+        foreach (var (executionId, waitSequence) in waiting)
+        {
+            calls.Deliver(
+                GrainFactory.GetGrain<IWorkflowRunGrain>(executionId),
+                executionId,
+                new WorkflowRunDelivery(key, waitSequence, null, null));
+        }
     }
 
     private static bool HasExpression(State held) =>
@@ -285,18 +346,33 @@ internal sealed partial class HelperGrain(
             Offer(held);
         }
 
-        return valueMoved ? PublishAsync(held, previous, now, window.LateReportAtUtc(evaluation.FreshDevices)) : Task.CompletedTask;
+        if (!valueMoved)
+        {
+            return Task.CompletedTask;
+        }
+
+        AskWaitingRuns();
+        return PublishAsync(held, previous, now, window.LateReportAtUtc(evaluation.FreshDevices));
     }
 
     private async Task<HelperAnswer> AnnounceAsync(State held, string previous, DateTimeOffset capturedAtUtc)
     {
         var answer = Held(held);
+        var changed = held.ValueJson != previous;
         if (hostStopping.IsCancellationRequested)
         {
-            return answer with { Unannounced = Change(held, previous, capturedAtUtc) };
+            answer = answer with { Unannounced = Change(held, previous, capturedAtUtc) };
+        }
+        else
+        {
+            await PublishAsync(held, previous, capturedAtUtc, lateReportAtUtc: null);
         }
 
-        await PublishAsync(held, previous, capturedAtUtc, lateReportAtUtc: null);
+        if (changed)
+        {
+            AskWaitingRuns();
+        }
+
         return answer;
     }
 

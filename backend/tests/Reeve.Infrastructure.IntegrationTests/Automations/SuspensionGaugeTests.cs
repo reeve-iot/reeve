@@ -12,6 +12,7 @@ using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine.Kernel;
 using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
+using Reeve.Infrastructure.IntegrationTests.Workflows;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 
@@ -126,7 +127,7 @@ public sealed class SuspensionGaugeTests : IDisposable
         var version = await store.WorkflowVersions.Where(row => row.WorkflowId == workflowId).Select(row => row.Id).SingleAsync();
         var owner = await store.Workflows.Where(row => row.Id == workflowId).Select(row => row.CreatedByUserId).SingleAsync();
         var executionId = Guid.NewGuid();
-        await new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()).AdmitAsync(new MachineRunAdmission(
+        await provider.QueueAsync(new MachineRunAdmission(
             executionId, workflowId, "{}"u8.ToArray(), "{}", owner, null, WorkflowStartKind.Manual,
             WorkflowTraceMode.Full, true, DateTimeOffset.UtcNow, [new MachineRunPin(workflowId, version)]));
         await store.Database.ExecuteSqlAsync(

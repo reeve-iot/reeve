@@ -858,12 +858,12 @@ restart of every backend also for the adapters, at most 2 minutes, before its ne
 ## Wait blocks
 
 These blocks pause a run until a condition arrives or a timeout elapses. The run parks in the database and survives a
-restart. A trigger fire or a device report wakes it, and it is woken once.
+restart. A trigger fire, a device report or a change of a helper it reads wakes it, and it goes on once.
 
 | Block | Config | Outputs |
 |---|---|---|
 | `WaitForTrigger` | `TriggerIds*` (comma-separated), `TimeoutSeconds*` | `Outcome` = `satisfied`/`timed_out`, `TriggerData` |
-| `WaitTemplate` | `Expression*` (must start with `expr:`), `TimeoutSeconds*`, `PollIntervalSecondsOverride` | `Outcome`, `LastEvaluation` |
+| `WaitTemplate` | `Expression*` (must start with `expr:`), `TimeoutSeconds*` | `Outcome`, `LastEvaluation` |
 | `WaitForProperty` | `Predicate*`, `TimeoutSeconds` (default 300); `Target` is a port | `Outcome` = `satisfied`/`timed_out`, `Value` |
 | `WaitForDuration` | `DurationMs*` | `Completed`, `DurationMs` |
 
@@ -891,17 +891,24 @@ is a `Json` value.) A fire whose payload the host clipped also adds one **Warnin
 started or woke, naming the keys and the rule, never a value. A queued run has no history yet, so only the backend log
 names them.
 
-`WaitTemplate` is evaluated again at `Workflow:WaitPollIntervalSeconds` (default 5), whatever
-the expression reads. That includes an expression over helpers only and a constant one: a helper change does not wake a
-wait. `PollIntervalSecondsOverride` is not read. Every parked template is looked at on the one cadence,
-which can only make a wait resolve sooner than the override asked for.
+`WaitTemplate` evaluates its expression when the run arrives. If it is not yet true, what the expression reads decides
+when it is evaluated again:
 
-To control polling cadence system-wide, wrap the raw reference in a helper that carries the condition, give the
-helper a sensible cadence, and write the wait against the helper. The same helper can start an automation, through an
-ordinary `StateChange` trigger on it.
+| The expression reads | It is evaluated again |
+|---|---|
+| Helpers, with or without `${trigger.…}` | When one of those [helpers](helpers.md#runs-that-wait-on-a-helper) changes |
+| The time (`${now.…}`) | Every 5 seconds, and when a helper it also reads changes |
+| A helper that does not exist, when the wait starts | Every 5 seconds, and when a helper it also reads changes |
+| Neither helpers nor the time | No change and no schedule asks for it, as its answer cannot change: the wait ends `timed_out` at its timeout |
 
-A delivery that a stopping replica did not hand over is logged with a warning and counted there; that run waits to its
-timeout and takes the timeout branch.
+The run stores nothing between the start and the end of the wait, however often the expression is evaluated. The wait
+ends `satisfied` at the first evaluation that is true, and `timed_out` at its timeout otherwise. A read of a helper that
+fails, or an expression that cannot be evaluated, fails the run. Renaming a helper does not evaluate the expression; the
+next evaluation of one that names the helper by its old name fails the run, and a reference by id is not affected.
+
+A delivery that a stopping replica did not hand over is logged with a warning and counted there. A run that waits on a
+trigger or a property then waits to its timeout and takes the timeout branch. Runs that wait on helpers are asked again
+after a start and after the set of replicas changes.
 
 ### Modelling a process that takes hours or days
 
@@ -1133,7 +1140,7 @@ dashboards and automations that miss a device or a helper, replacing the user's 
 | A workflow input value silently becomes empty | An edge maps a source output that no longer exists. The dangling wire is skipped. Fix or delete the mapping. |
 | A workflow does not compile and reports `expression-unknown-namespace` on `${device.…}` or `${deviceRaw.…}` | Only a helper expression reads a device directly. Read state with a device-property block and reference that node's output (see [expressions](expressions.md#device-state-in-a-workflow)). |
 | Inside a branch, a reference to an earlier top-level node resolves to nothing | The sub-canvas is seeded only with the branching node's inputs. Carry the value in on the parent node: ticking its name in that node's **passthrough** list gives the parent the input port to wire it into. See [crossing the sub-canvas boundary](#crossing-the-sub-canvas-boundary). |
-| A waiting run ends only with its timeout | For a trigger wait, the referenced trigger belongs to an automation that does not run, or has a type that does not exist. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
+| A waiting run ends only with its timeout | For a trigger wait, the referenced trigger belongs to an automation that does not run, or has a type that does not exist. For an expression wait, the condition did not become true. |
 | An automation never fires and System status shows `automation.trigger_unarmed` | A trigger can never fire: its type does not exist, or its schedule or configuration is invalid. The message names the type and the reason. Correct the trigger or choose another type. |
 | A scheduled automation did not run and System status shows `automation.schedule_missed` | No replica could start it within 10 minutes of its due time. Start it by hand if it still matters (see [schedules](#schedules-and-missed-occurrences)). |
 | A sun-triggered automation never fires | The home has no location. There is no execution record and the debugger shows nothing. System status carries `home.location_missing`. |

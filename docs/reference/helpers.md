@@ -147,6 +147,13 @@ A helper sends at most one message a second and always ends with its latest valu
 a [type change](#type-change) included, sends none by itself; other open screens show it at their next read. After a
 reconnect the browser reads the helpers it shows again. The phone app does not show helpers.
 
+## Runs that wait on a helper
+
+A workflow run can wait until a condition over helpers holds
+([wait blocks](automation-and-workflows.md#wait-blocks)). The condition is evaluated when the value of a helper it reads
+changes, whether a person, an automation or an evaluation changed it. A change of the evaluation status alone and a
+rename do not evaluate it. Deleting such a helper does, and an expression that then needs its value fails the run.
+
 ## Expression-derived helpers
 
 An expression helper is event-driven and is never polled.

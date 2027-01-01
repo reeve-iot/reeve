@@ -11,6 +11,8 @@ internal sealed class FakeLiveHelperValues(IServiceScopeFactory stored) : ILiveH
     private readonly Lock gate = new();
     private readonly List<Guid[]> reads = [];
     private readonly List<Guid[]> resets = [];
+    private readonly List<(Guid Helper, Guid Execution, long Sequence)> attached = [];
+    private readonly List<(Guid Helper, Guid Execution, long Sequence)> detached = [];
 
     public Dictionary<Guid, HelperReading> Held { get; } = [];
 
@@ -76,6 +78,48 @@ internal sealed class FakeLiveHelperValues(IServiceScopeFactory stored) : ILiveH
         lock (gate)
         {
             resets.Add([.. helperIds]);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public (Guid Helper, Guid Execution, long Sequence)[] Attached
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. attached];
+            }
+        }
+    }
+
+    public (Guid Helper, Guid Execution, long Sequence)[] Detached
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. detached];
+            }
+        }
+    }
+
+    public Task AttachAsync(Guid helperId, Guid executionId, long waitSequence)
+    {
+        lock (gate)
+        {
+            attached.Add((helperId, executionId, waitSequence));
+        }
+
+        return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
+    }
+
+    public Task DetachAsync(Guid helperId, Guid executionId, long waitSequence)
+    {
+        lock (gate)
+        {
+            detached.Add((helperId, executionId, waitSequence));
         }
 
         return Task.CompletedTask;

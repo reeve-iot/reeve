@@ -57,11 +57,11 @@ public sealed class WorkflowAdmissionRecorderTests
     }
 
     [Theory]
-    [InlineData(MachineRunState.Admitted, 0)]
+    [InlineData(null, 0)]
     [InlineData(MachineRunState.Queued, 0)]
     [InlineData(MachineRunState.RestartPending, 1)]
     public async Task Only_a_restarted_start_reaches_the_supersession_metric_when_the_workflow_cannot_be_read(
-        MachineRunState from, int restarts)
+        MachineRunState? from, int restarts)
     {
         await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.Granted(Row(), from)));
 
@@ -75,7 +75,7 @@ public sealed class WorkflowAdmissionRecorderTests
     {
         workflows.State = WorkflowDefinitionState.Build([LoadedWorkflows.Row(WorkflowId, WorkflowMode.Parallel)], []);
 
-        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.Granted(Row(), MachineRunState.Admitted)));
+        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.Granted(Row(), null)));
 
         metrics.Received(1).RecordSupersession(WorkflowId, "Parallel", "started");
     }

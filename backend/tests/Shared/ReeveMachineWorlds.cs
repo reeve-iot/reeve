@@ -15,6 +15,8 @@ using Reeve.Application.Devices;
 using Reeve.Application.Scenes;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Workflows.Waking;
 using Microsoft.Extensions.Http;
 using Reeve.PluginAbstractions.Cameras;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
@@ -187,6 +189,8 @@ internal sealed record ReeveMachineWorldOptions
 
     public Func<TimeProvider, IHelperResolver>? Helpers { get; init; }
 
+    public Guid? HelperId { get; init; }
+
     public IReadOnlyDictionary<string, object?>? Parameters { get; init; }
 
     public CanvasSignature? Signature { get; init; }
@@ -207,6 +211,15 @@ internal static class ReeveMachineWorlds
     public static readonly Guid ExecutionId = Guid.Parse("77777777-7777-7777-7777-777777777777");
 
     public static readonly Guid Owner = Guid.Parse("55555555-5555-5555-5555-555555555555");
+
+    public static readonly Guid HelperId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+
+    public static ReeveMachineWorldOptions HelperChangesAfter(TimeSpan after) => new()
+    {
+        Helpers = clock => new HelperTrueFrom(clock, after),
+        HelperId = HelperId,
+        Deliveries = [new MachineDelivery(T0 + after, HelperWaitKey.Of(HelperId))],
+    };
 
     public static MachineWorld Build(
         ReeveWorkflow.Core.Model.WorkflowDefinition graph, ReeveMachineEffects effects, ReeveMachineWorldOptions? options = null)
@@ -291,7 +304,7 @@ internal static class ReeveMachineWorlds
             leafMode: options.Mode)
         {
             Gate = effects.Gate,
-            RecheckInterval = TimeSpan.FromSeconds(new WorkflowOptions().WaitPollIntervalSeconds),
+            RecheckInterval = WaitTemplateBlock.ClockRecheckInterval,
         };
         return options.Deliveries is null ? world : world = world.WithDeliveries(options.Deliveries);
     }
@@ -329,6 +342,7 @@ internal static class ReeveMachineWorlds
         services.AddSingleton<IScriptWorkflowStarter>(effects.Starter);
         services.AddSingleton<IScriptHostServicesFactory>(provider => new ScriptHostServicesFactory(
             provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IHttpClientFactory>()));
+        services.AddSingleton<IHelperIds>(new MachineHelperIds(options.HelperId));
         options.Configure?.Invoke(services, effects);
         return services.BuildServiceProvider();
     }
@@ -340,6 +354,14 @@ internal static class ReeveMachineWorlds
             effects.HttpRequests.Enqueue(request.RequestUri!.ToString());
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("stubbed") });
         }
+    }
+
+    private sealed class MachineHelperIds(Guid? id) : IHelperIds
+    {
+        public Task<IReadOnlyDictionary<HelperPath, Guid>> ResolveIdsAsync(
+            IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<HelperPath, Guid>>(
+                id is { } known ? paths.ToDictionary(path => path, _ => known) : new Dictionary<HelperPath, Guid>());
     }
 
     private sealed class ClockOver(TimeProvider time) : ISystemClock

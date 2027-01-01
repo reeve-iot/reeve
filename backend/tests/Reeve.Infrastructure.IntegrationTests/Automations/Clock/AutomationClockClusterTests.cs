@@ -29,6 +29,7 @@ using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations.Clock;
@@ -45,6 +46,8 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     private readonly SwitchedPlugins plugins = new();
     private readonly FakeConfigView<HelperState> helpers = new();
     private readonly FakeConfigView<DeviceState> devices = new();
+    private readonly IHelperWaitingRuns waitingRuns = Substitute.For<IHelperWaitingRuns>();
+    private readonly ConcurrentQueue<Guid[]> askedForWaitingRuns = new();
 
     private volatile bool reachesHelpers = true;
     private ReeveDbContext db = null!;
@@ -53,6 +56,11 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         db = await TestDbContextFactory.CreateAsync();
+        waitingRuns.AskAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            askedForWaitingRuns.Enqueue([.. call.Arg<IReadOnlyCollection<Guid>>()]);
+            return Task.CompletedTask;
+        });
         cluster = await BackendTestCluster.StartAsync(0, Compose);
     }
 
@@ -208,6 +216,26 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_runs_waiting_on_any_helper_are_asked_at_the_start_and_when_a_replica_leaves()
+    {
+        await StartSilosAsync();
+        await TickedAsync();
+        askedForWaitingRuns.Should().BeEmpty("the configuration is not loaded yet");
+        Guid[] all = [Guid.NewGuid(), Guid.NewGuid()];
+        devices.Publish(DeviceState.Load([]));
+        helpers.Publish(HelperState.Load(
+            [new HelperRow(all[0], "status", null), new HelperRow(all[1], "alone", null)],
+            [(all[0], "device:Lamp:Light:state")]));
+        await Spin.UntilAsync(() => askedForWaitingRuns.Count == 1, Generous, "the start did not ask the waiting runs");
+        var holder = await HolderAsync();
+
+        await cluster.StopAsync(cluster.Silos.First(silo => silo != holder));
+
+        await Spin.UntilAsync(() => askedForWaitingRuns.Count == 2, Generous, "the replica that left did not ask the waiting runs");
+        askedForWaitingRuns.Should().AllSatisfy(asked => asked.Should().BeEquivalentTo(all));
+    }
+
+    [Fact]
     public async Task Helpers_that_were_not_reached_are_asked_again()
     {
         reachesHelpers = false;
@@ -274,6 +302,8 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         services.AddSingleton(home);
         services.AddSingleton<IConfigView<AutomationState>>(automations);
         services.AddSingleton(requests);
+        services.AddSingleton<IConfigView<HelperState>>(helpers);
+        services.AddSingleton(waitingRuns);
         services.AddSingleton(new HelperGraphs(
             helpers, devices, requests, NullLogger<HelperGraphs>.Instance));
         services.AddSingleton(Options.Create(new HelpersOptions { TimeTickIntervalSeconds = 0 }));

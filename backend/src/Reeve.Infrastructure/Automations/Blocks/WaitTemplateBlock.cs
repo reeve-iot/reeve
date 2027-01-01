@@ -1,41 +1,78 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
-using Reeve.Domain.Entities;
-using Reeve.PluginAbstractions;
+using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Workflows.Waking;
 using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
+using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowLeafWaits
+public sealed class WaitTemplateBlock : IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
 {
+    internal static readonly TimeSpan ClockRecheckInterval = TimeSpan.FromSeconds(5);
+
+    private static readonly Dictionary<string, object?> NoVariables = [];
+
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
         CancellationToken cancellationToken) =>
         throw new WorkflowBlockNotExecutableException("WaitTemplate");
 
-    public Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+    public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(WorkflowLeafAnswer.Wait(Park(inputs).Wait));
-
-    private WaitCoreResult.Park Park(IReadOnlyDictionary<string, object?> inputs)
+        CancellationToken cancellationToken)
     {
-        var timeoutSeconds = ResolvePositiveInt(inputs, "TimeoutSeconds");
-
-        if (inputs.TryGetValue("PollIntervalSecondsOverride", out var pollRaw) && pollRaw is not null
-            && IntPortInput.Read(pollRaw, "PollIntervalSecondsOverride") < 5)
+        var timeout = TimeSpan.FromSeconds(ResolvePositiveInt(inputs, "TimeoutSeconds"));
+        if (context.Expressions.Evaluate(WaitTemplateBlockFactory.ExpressionInput, NoVariables) is true)
         {
-            throw new ArgumentException("'PollIntervalSecondsOverride' must be >= 5.");
+            return WorkflowLeafAnswer.Done(Outputs(WorkflowWaitOutcomes.Satisfied));
         }
 
-        var now = time.GetUtcNow();
-        var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
+        var check = new WorkflowWaitCheck(WaitTemplateBlockFactory.ExpressionInput);
+        return WorkflowLeafAnswer.Wait(await WakingOfAsync(context, cancellationToken).ConfigureAwait(false) switch
+        {
+            Waking.OnHelperChange helpers => new WorkflowWaitTrigger(helpers.Keys, check, timeout),
+            Waking.ByTheClock clock => new WorkflowWaitRecheck(ClockRecheckInterval, check, clock.Keys, timeout),
+            Waking.OnlyTheTimeout => new WorkflowWaitRecheck(timeout, check, null, timeout),
+            _ => throw new UnreachableException(),
+        });
+    }
 
-        return new WaitCoreResult.Park(new WorkflowWaitRecheck(
-            null, new WorkflowWaitCheck(WaitTemplateBlockFactory.ExpressionInput), null, timeoutAtUtc - now, null));
+    public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>
+        Outputs(outcome.GetProperty("outcome").GetString());
+
+    private static Dictionary<string, object?> Outputs(string? outcome) => new()
+    {
+        ["Outcome"] = outcome,
+        ["LastEvaluation"] = outcome == WorkflowWaitOutcomes.Satisfied ? true : null,
+    };
+
+    private static async Task<Waking> WakingOfAsync(WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        var reads = context.Expressions.ReadsOf(WaitTemplateBlockFactory.ExpressionInput);
+        HelperPath[] paths = [.. reads.HelperPaths.Select(segments => new HelperPath(segments))];
+        var ids = paths.Length == 0
+            ? new Dictionary<HelperPath, Guid>()
+            : await context.Services.GetRequiredService<IHelperIds>()
+                .ResolveIdsAsync(paths, cancellationToken)
+                .ConfigureAwait(false);
+        string[] keys = [.. ids.Values.Distinct().Select(HelperWaitKey.Of)];
+
+        var byTheClock = reads.ReadsClock
+            || ids.Count < paths.Length
+            || reads.HostNamespaces.Any(name => name != ReeveExpressionNamespaces.Trigger.Namespace);
+        if (byTheClock)
+        {
+            return new Waking.ByTheClock(keys);
+        }
+
+        return keys.Length > 0 ? new Waking.OnHelperChange(keys) : new Waking.OnlyTheTimeout();
     }
 
     private static int ResolvePositiveInt(IReadOnlyDictionary<string, object?> inputs, string key)
@@ -49,9 +86,22 @@ public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin,
 
         return value;
     }
+
+    private abstract record Waking
+    {
+        private Waking()
+        {
+        }
+
+        public sealed record OnHelperChange(IReadOnlyList<string> Keys) : Waking;
+
+        public sealed record ByTheClock(IReadOnlyList<string> Keys) : Waking;
+
+        public sealed record OnlyTheTimeout : Waking;
+    }
 }
 
-public sealed class WaitTemplateBlockFactory(TimeProvider time) : IWorkflowBlockFactory
+public sealed class WaitTemplateBlockFactory : IWorkflowBlockFactory
 {
     public string BlockTypeId => "WaitTemplate";
     public string DisplayName => "Wait For Template";
@@ -63,8 +113,7 @@ public sealed class WaitTemplateBlockFactory(TimeProvider time) : IWorkflowBlock
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
         new BlockPortDefinition(ExpressionInput, ExpressionInput, PortValueType.OfDeclaration("Expression<Boolean>"), true),
-        new BlockPortDefinition("TimeoutSeconds", "Timeout (s)", PortValueType.Int, true),
-        new BlockPortDefinition("PollIntervalSecondsOverride", "Poll Interval Override (s)", PortValueType.Int, false)
+        new BlockPortDefinition("TimeoutSeconds", "Timeout (s)", PortValueType.Int, true)
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
@@ -77,16 +126,11 @@ public sealed class WaitTemplateBlockFactory(TimeProvider time) : IWorkflowBlock
     [
         new BlockConfigFieldDefinition(ExpressionInput, ExpressionInput,
             ConfigFieldType.String, Required: false,
-            Description: "A Boolean expression; the wait is satisfied when it is true. " +
-                         "Evaluated on the engine's own pass, at WaitPollIntervalSeconds, whatever it references: " +
-                         "a helper change no longer resumes the wait the instant it lands."),
+            Description: "A Boolean expression; the wait is satisfied when it is true. It is checked when a helper it " +
+                         "reads changes, and every 5 seconds if it reads the time."),
         new BlockConfigFieldDefinition("TimeoutSeconds", "Timeout (seconds)",
             ConfigFieldType.Int, Required: false, DefaultValue: "300",
-            Description: "Maximum seconds to wait. Resumes with outcome='timed_out' after this delay."),
-        new BlockConfigFieldDefinition("PollIntervalSecondsOverride", "Poll Interval Override (seconds)",
-            ConfigFieldType.Int, Required: false,
-            Description: "Accepted and stored, but without effect: every waiting run is rechecked at " +
-                         "WaitPollIntervalSeconds. Minimum 5.")
+            Description: "Maximum seconds to wait. Resumes with outcome='timed_out' after this delay.")
     ];
 
     public bool IsIdempotent => false;
@@ -95,5 +139,5 @@ public sealed class WaitTemplateBlockFactory(TimeProvider time) : IWorkflowBlock
 
     public string? WaitBoundFrom => "TimeoutSeconds";
 
-    public IWorkflowBlockPlugin Create() => new WaitTemplateBlock(time);
+    public IWorkflowBlockPlugin Create() => new WaitTemplateBlock();
 }

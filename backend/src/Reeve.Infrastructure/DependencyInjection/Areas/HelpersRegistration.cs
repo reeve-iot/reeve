@@ -68,6 +68,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IHelperService>(sp => sp.GetRequiredService<HelperService>());
         services.AddSingleton<HelperResolver>();
         services.AddSingleton<IHelperResolver>(sp => sp.GetRequiredService<HelperResolver>());
+        services.AddSingleton<IHelperIds>(sp => sp.GetRequiredService<HelperResolver>());
         services.AddSingleton<IHelperEvaluationResolvers, HelperEvaluationResolvers>();
     }
 }

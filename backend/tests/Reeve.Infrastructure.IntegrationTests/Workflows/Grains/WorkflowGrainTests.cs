@@ -263,7 +263,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_run_that_was_admitted_and_left_undecided_is_decided_at_the_next_tick()
+    public async Task A_queued_run_with_a_free_place_is_granted_at_the_next_tick()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
         var left = await world.AdmitAsync(workflowId);
@@ -356,7 +356,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
 
         await world.Signals.NextRunAsync(run);
         await world.Signals.NextRunAsync(otherRun);
-        (await world.RowAsync(stuck))!.State.Should().Be(MachineRunState.Admitted);
+        (await world.RowAsync(stuck))!.State.Should().Be(MachineRunState.Queued);
         (await world.ReminderCountAsync()).Should().Be(3, "the backstop is armed before the kernel is asked, also for the workflow it fails on");
     }
 

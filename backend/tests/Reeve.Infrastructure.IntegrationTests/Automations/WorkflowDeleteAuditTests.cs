@@ -14,6 +14,7 @@ using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Machine.Kernel;
+using Reeve.Infrastructure.IntegrationTests.Workflows;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 
@@ -98,7 +99,7 @@ public sealed class WorkflowDeleteAuditTests
         await using var provider = services.BuildServiceProvider();
         var version = await db.WorkflowStore().WorkflowVersions
             .Where(row => row.WorkflowId == workflowId).Select(row => row.Id).SingleAsync();
-        await new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()).AdmitAsync(new MachineRunAdmission(
+        await provider.QueueAsync(new MachineRunAdmission(
             Guid.NewGuid(), workflowId, "{}"u8.ToArray(), "{}", owner, null, WorkflowStartKind.Manual,
             WorkflowTraceMode.Full, true, Now, [new MachineRunPin(workflowId, version)]));
     }

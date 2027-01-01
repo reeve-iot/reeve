@@ -43,10 +43,9 @@ public sealed class StartAsAnotherUserMachineTests
             },
             Probe("after"),
             new GraphStep("call", "SubWorkflow") { Config = new Dictionary<string, object?> { ["WorkflowId"] = CalleeId.ToString("D") } });
-        var options = new ReeveMachineWorldOptions
+        var options = ReeveMachineWorlds.HelperChangesAfter(TimeSpan.FromSeconds(12)) with
         {
             ExtraBlocks = [new UserProbeBlock()],
-            Helpers = clock => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)),
             Callees = [new ReeveMachineCallee(CalleeId, CalleeVersion, MachineGraphs.Chain(Probe("inCallee")))],
         };
         var compiled = await ReeveMachinePostgresWorlds.CompileAsync(seed.Owner, graph, options);

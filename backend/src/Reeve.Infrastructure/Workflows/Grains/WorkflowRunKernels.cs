@@ -57,7 +57,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     private readonly WorkflowRunEligibility eligibility;
     private readonly int imageWarningBytes;
     private readonly MachineDebugOptions debugging;
-    private readonly DevicePropertyWaits propertyWaits;
+    private readonly WorkflowRunWaitSources waitSources;
 
     public WorkflowRunKernels(
         IMachineRunStore store,
@@ -73,10 +73,10 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         IWorkflowExecutionNotifier notifier,
         IOptions<DebugOptions> debugOptions,
         InterruptedRunHold hold,
-        DevicePropertyWaits propertyWaits)
+        WorkflowRunWaitSources waitSources)
     {
         this.hold = hold;
-        this.propertyWaits = propertyWaits;
+        this.waitSources = waitSources;
         this.notifier = notifier;
         this.store = store;
         this.scopes = scopes;
@@ -103,7 +103,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, notifier, observerLogger, httpCalls);
         var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution, hold, httpCalls);
         MachineRunKernel? kernel = null;
-        var wait = new WorkflowRunDeviceWait(executionId, propertyWaits, delivery => kernel!.Deliver(delivery));
+        var wait = new WorkflowRunWaitAttachments(executionId, waitSources, delivery => kernel!.Deliver(delivery));
         var memory = new WorkflowRunMemory();
         kernel = new MachineRunKernel(
             executionId,
@@ -116,7 +116,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
 
 internal sealed class WorkflowRunKernel(
     MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves, WorkflowRunExecutionCount execution,
-    MachineDebugOptions debugging, WorkflowRunDeviceWait wait, WorkflowRunMemory memory) : IWorkflowRunKernel
+    MachineDebugOptions debugging, WorkflowRunWaitAttachments wait, WorkflowRunMemory memory) : IWorkflowRunKernel
 {
     public Guid? WorkflowId => observer.WorkflowId;
 

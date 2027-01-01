@@ -54,7 +54,6 @@ public sealed class ConfigurationBindingTests
         Setting<WorkflowOptions>("Workflow:Retention:MaxVersionsPerWorkflow", "7", o => o.Retention.MaxVersionsPerWorkflow, 7),
         Setting<WorkflowOptions>("Workflow:ExecutionHistory:RetentionDays", "30", o => o.ExecutionHistory.RetentionDays, 30),
         Setting<WorkflowOptions>("Workflow:ExecutionHistory:MaxSweepSeconds", "120", o => o.ExecutionHistory.MaxSweepSeconds, 120),
-        Setting<WorkflowOptions>("Workflow:WaitPollIntervalSeconds", "45", o => o.WaitPollIntervalSeconds, 45),
         Setting<WorkflowOptions>("Workflow:Engine:ContainerTimeoutSeconds", "600", o => o.Engine.ContainerTimeoutSeconds, 600),
         Setting<AutomationFreshnessOptions>("Automations:Freshness:StaleTtlSeconds", "77", o => o.StaleTtl, TimeSpan.FromSeconds(77)),
         Setting<CameraMotionOptions>("CameraMotion:PtzQuietSeconds", "33", o => o.PtzQuietSeconds, 33),
