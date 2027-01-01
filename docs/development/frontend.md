@@ -197,7 +197,7 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 - Send all API traffic through the shared axios instance. Importing axios directly bypasses the credential and 401 interceptors. External hosts use the external-fetch helper, which carries no credentials.
 - Parse responses through Zod schemas. Do not use `any` or an untyped cast.
 - Take query keys from the shared factory.
-- A dashboard widget or the custom-widget bridge reads one device through `typedDeviceQueryOptions` (`features/devices/joinedDeviceRead.ts`). Reads asked for in the same tick go out as one `GET /api/devices/bulk`, and the cache keeps one entry per device. A device the answer leaves out counts as removed.
+- The widget host, for a built-in and a custom widget alike, reads one device through `typedDeviceQueryOptions` (`features/devices/joinedDeviceRead.ts`). Reads asked for in the same tick go out as one `GET /api/devices/bulk`, and the cache keeps one entry per device. A device the answer leaves out counts as removed.
 
 ### The device list
 
@@ -210,10 +210,10 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 ### The widget host
 
-`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, and `contract/` holds the types. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
+`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, `frame/` serves a sandboxed widget over a message port, `runtime/` is the script inside that frame, and `contract/` holds the types. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
 
 - Lint keeps `features/dashboard/widgets` off TanStack Query, `lib/api`, `lib/queryKeys`, `lib/fetchExternal`, the shared device readers and command modules, and the SignalR modules (a type may still be imported from a `use*RealtimeSync` module). A reader the host does not serve is a hook of its own feature: `features/weather/useWeather.ts` for the forecast, `features/widgets/useCustomWidgetManifest.ts` for an installed widget's manifest. Settings forms in `features/dashboard/configuration` read as pages do.
-- Lint also fixes the import direction: `contract` ← `host` ← `react` ← dashboard widgets, and `contract` ← `frame`. No layer imports from `features/dashboard`. A `runtime` folder imports its own files and only types from `contract` and `frame/messages`.
+- Lint also fixes the import direction: `contract` ← `host` ← `react` ← dashboard widgets, and `contract` ← `frame`. No layer imports from `features/dashboard`. `runtime` imports its own files and only types from `contract` and `frame/messages`.
 - A watched reference is live state; a question is a read of what is asked, such as a history chart or usage figures. `useQuestion(null)` asks nothing. The cache key is the content of the question, so widgets that ask the same share the answer and the refresh. A time window is given as a number of hours and the host takes the instants when it reads. Where another page reads the same thing (home, tariffs, geofences, latest positions, users), the question uses that page's key.
 - `useWatch(null)` stays `loading` and asks for nothing. A device or helper that turns `missing` is reported to the widget's slot, which shows the removed notice; a caller that only adds detail to a device it did not name, such as the expanded card of a room, passes `reportRemoved: false`. A helper is `missing` when the helper list does not have it.
 - A `deviceCommands` action asks one confirmation for all its critical devices and then sends every command. The `onSuccess` given to `act` also runs when the widget is gone by the time the answer arrives.
@@ -337,15 +337,48 @@ Leaflet measures its container once. A map mounted in a zero-sized container, or
 
 ## Custom widgets
 
-Third-party widgets run as sandboxed iframes without same-origin. They use message passing only, never receive a token, and touch only devices named in their dashboard data bindings. The host bridge enforces this on every action and subscription. Do not widen the sandbox or pass credentials across the bridge. See [custom-widgets.md](../reference/custom-widgets.md).
+Third-party widgets run as sandboxed iframes without same-origin. They use message passing only, never receive a token, and touch only devices named in their dashboard data bindings. Do not widen the sandbox or pass credentials to a frame. See [custom-widgets.md](../reference/custom-widgets.md).
+
+### The frame
+
+`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview. The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the source, the manifest's capabilities, the bound devices or the configuration.
+
+`/widget-sdk.js` is `features/widget-sdk/runtime` bundled alone into one classic script by `frontend/widget-runtime.ts`, both in a build and by the dev server. It ships neither React nor Zod.
+
+1. The script posts `reeve:hello` to its parent.
+2. One listener for the page finds the session by `event.source`. `event.origin` is `"null"` for every sandboxed frame and proves nothing.
+3. The session answers `reeve:welcome` with the manifest's version, the configuration and one end of a `MessageChannel`. The runtime takes it only from its parent.
+4. Everything else goes through the port: `watch`, `stop`, `act`, `query`, `log` and `height`.
+
+### Session states
+
+| State | Hello from its window | Iframe `load` | Message on the port | Unmount, new configuration or ended login |
+|---|---|---|---|---|
+| waiting | open | waiting | none exists | closed |
+| open, not loaded | end the old port and its watches, open again | open, loaded | served | closed |
+| open, loaded | the same | the frame went to another page: end port and watches, waiting | served | closed |
+| closed | ignored | ignored | ignored, a late answer is dropped | closed |
+
+A command that waits for confirmation when the session closes stays in the dialog; only its reply is dropped.
+
+### Security rules
+
+- The version is read from the manifest only, never from the frame: absent or `1`, or `2`. Any other value shows that the widget needs a newer version, and no frame.
+- Messages are parsed with strict Zod schemas. Only a device watch, a history query, a command by value, a log line and a height can be expressed.
+- Each message is checked in this order: schema, capability (version 2: `realtime`, `action-execute`, `history-query`), bound device, then the widget host with the viewer's own rights and the confirmation of critical commands.
+- The bound devices are the GUID values of the manifest's `Device` and `DeviceList` bindings, compared exactly.
+- A view sent to a frame carries no device model. A log line's text is an argument, never the format.
+- A frame watches only what the widget asks for; nothing is read ahead for a bound device.
+
+### Bindings and catalogue
 
 - Bindings live in `widget.dataBindings`, separate from `widget.config`, and are merged with bindings winning.
 - Widget binding matching widens by unit only, from the canonical catalogue, because an outlet publishes power under a different key than a standalone meter. A key the catalogue does not declare, or declares without a unit, matches exactly.
 - Widgets use the canonical command path only. A non-canonical key answers 400 and is rejected before dispatch.
-- A posted `range` is reduced to valid window fields and a finite positive limit. A malformed one falls back to the default window.
+- The runtime reduces a history `range` to valid window fields and a finite positive limit. A malformed one falls back to the default window.
 - A device whose critical flags cannot be read is treated as all-critical.
 - The backend proxies a device camera tile and does not expose its workload.
-- The gallery preview mounts the runtime in an iframe whose `sandbox` is exactly `allow-scripts`, the same as production. Never add `allow-same-origin` or another token. The "preview" badge is a CSS overlay.
+- The gallery preview mounts the production runtime page with the same sandbox. The "preview" badge is a CSS overlay.
 - Join an installed widget to its catalogue entry on (`repositoryId`, `widgetId`).
 
 ## Wire contracts and the API client

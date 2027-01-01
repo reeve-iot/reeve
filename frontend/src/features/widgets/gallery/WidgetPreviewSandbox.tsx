@@ -6,14 +6,27 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Typography from '@mui/material/Typography'
 import Alert from '@mui/material/Alert'
 import { apiClient } from '../../../lib/api'
+import { previewHost } from '../../dashboard/widgets/custom/previewHost'
+import { widgetManifestSchema, type WidgetManifest } from '../../dashboard/widgets/custom/widgetManifestSchema'
+import { previewConfig } from '../../widget-sdk/frame/mockHost'
+import { WidgetFrame } from '../../widget-sdk/frame/WidgetFrame'
 
 interface WidgetPreviewSandboxProps {
   repoId: string
   widgetId: string
   widgetName: string
+  manifestJson: string
 }
 
-export function WidgetPreviewSandbox({ repoId, widgetId, widgetName }: WidgetPreviewSandboxProps) {
+function parsedManifest(json: string): WidgetManifest | null {
+  try {
+    return widgetManifestSchema.safeParse(JSON.parse(json)).data ?? null
+  } catch {
+    return null
+  }
+}
+
+export function WidgetPreviewSandbox({ repoId, widgetId, widgetName, manifestJson }: WidgetPreviewSandboxProps) {
   const createSession = useMutation({
     mutationFn: () => apiClient.widgets.createPreviewSession(repoId, widgetId),
   })
@@ -48,6 +61,15 @@ export function WidgetPreviewSandbox({ repoId, widgetId, widgetName }: WidgetPre
     )
   }
 
+  const manifest = parsedManifest(manifestJson)
+  if (!manifest) {
+    return (
+      <Alert severity="error" sx={{ m: 2 }}>
+        Invalid widget manifest
+      </Alert>
+    )
+  }
+
   const session = createSession.data
   const runtimeUrl = `/api/widgets/installed/${session.sessionId}/runtime.html?previewMode=true`
 
@@ -76,20 +98,20 @@ export function WidgetPreviewSandbox({ repoId, widgetId, widgetName }: WidgetPre
         </Typography>
       </Box>
 
-      <iframe
-        src={runtimeUrl}
-        sandbox="allow-scripts"
-        style={{
-          width: '100%',
-          height: 360,
-          border: 'none',
-          display: 'block',
-        }}
-        title={`Preview: ${widgetName}`}
-        data-testid="widget-preview-iframe"
-        data-preview-mode="true"
-        data-session-id={session.sessionId}
-      />
+      <Box sx={{ height: 360 }}>
+        <WidgetFrame
+          widgetId={widgetId}
+          src={runtimeUrl}
+          manifest={{ ...manifest, displayName: `Preview: ${widgetName}` }}
+          config={previewConfig(manifest)}
+          host={previewHost}
+          frameAttributes={{
+            'data-testid': 'widget-preview-iframe',
+            'data-preview-mode': 'true',
+            'data-session-id': session.sessionId,
+          }}
+        />
+      </Box>
     </Box>
   )
 }

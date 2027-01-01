@@ -20,5 +20,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "third-party-notices.ts"]
+  "include": ["vite.config.ts", "third-party-notices.ts", "widget-runtime.ts"]
 }

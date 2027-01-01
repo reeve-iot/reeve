@@ -144,6 +144,7 @@ export function asking(question: Question, viewer: Viewer): Asking<unknown> {
         queryFn: () => apiClient.devices.getHistory(deviceId, key, range),
         staleTime: 0,
         gcTime: 0,
+        retry: false,
       })
     }
     case 'chart': {

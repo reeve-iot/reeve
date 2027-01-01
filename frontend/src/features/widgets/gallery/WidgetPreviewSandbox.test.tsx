@@ -1,8 +1,9 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { render } from '../../../test/render'
+import { openedPort } from '../../../test/widgetFrame'
 import { WidgetPreviewSandbox } from './WidgetPreviewSandbox'
 
 afterEach(() => {
@@ -12,6 +13,40 @@ afterEach(() => {
 })
 
 const SESSION_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+
+const PLACEHOLDER = '00000000-0000-4000-8000-000000000001'
+
+const MANIFEST = JSON.stringify({
+  id: 'energy-flow',
+  version: '1.0.0',
+  displayName: 'Energy Flow',
+  configSchema: { properties: { label: { type: 'string', default: 'Whole-home power' } } },
+  dataBindings: [{ name: 'meter', type: 'Device', required: true }],
+  capabilities: ['realtime', 'action-execute', 'history-query'],
+})
+
+function createdSession() {
+  vi.spyOn(apiClient.widgets, 'endPreviewSession').mockResolvedValue(undefined)
+  return vi.spyOn(apiClient.widgets, 'createPreviewSession').mockResolvedValue({
+    sessionId: SESSION_ID,
+    userId: 'user-id',
+    repositoryId: 'repo-1',
+    widgetId: 'energy-flow',
+    createdUtc: new Date().toISOString(),
+    expiresUtc: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+  })
+}
+
+function preview(manifestJson = MANIFEST) {
+  render(
+    <WidgetPreviewSandbox
+      repoId="repo-1"
+      widgetId="energy-flow"
+      widgetName="Energy Flow"
+      manifestJson={manifestJson}
+    />,
+  )
+}
 
 describe('WidgetPreviewSandbox', () => {
   it('shows loading indicator while session is being created', async () => {
@@ -25,6 +60,7 @@ describe('WidgetPreviewSandbox', () => {
         repoId="repo-1"
         widgetId="energy-flow"
         widgetName="Energy Flow"
+        manifestJson={MANIFEST}
       />,
     )
 
@@ -46,6 +82,7 @@ describe('WidgetPreviewSandbox', () => {
         repoId="repo-1"
         widgetId="energy-flow"
         widgetName="Energy Flow"
+        manifestJson={MANIFEST}
       />,
     )
 
@@ -70,6 +107,7 @@ describe('WidgetPreviewSandbox', () => {
         repoId="repo-1"
         widgetId="energy-flow"
         widgetName="Energy Flow"
+        manifestJson={MANIFEST}
       />,
     )
 
@@ -92,6 +130,7 @@ describe('WidgetPreviewSandbox', () => {
         repoId="repo-1"
         widgetId="energy-flow"
         widgetName="Energy Flow"
+        manifestJson={MANIFEST}
       />,
     )
 
@@ -115,6 +154,7 @@ describe('WidgetPreviewSandbox', () => {
         repoId="repo-1"
         widgetId="energy-flow"
         widgetName="Energy Flow"
+        manifestJson={MANIFEST}
       />,
     )
 
@@ -137,9 +177,50 @@ describe('WidgetPreviewSandbox', () => {
         repoId="repo-1"
         widgetId="energy-flow"
         widgetName="Energy Flow"
+        manifestJson={MANIFEST}
       />,
     )
 
     await screen.findByText(/failed to start preview session/i)
   })
+
+  it('answers the previewed widget with its defaults and placeholder data, and sends nothing', async () => {
+    createdSession()
+    const command = vi.spyOn(apiClient.devices, 'sendCanonicalCommandByValue')
+    const bulk = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk')
+    preview()
+
+    const iframe = (await screen.findByTitle('Preview: Energy Flow')) as HTMLIFrameElement
+    const source = iframe.contentWindow!
+    const postMessage = vi.spyOn(source, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+    })
+    const frame = openedPort(postMessage as unknown as ReturnType<typeof vi.fn>)
+    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: PLACEHOLDER }, key: 'sensor.power' })
+    frame.send({
+      type: 'act',
+      n: 2,
+      action: { kind: 'deviceCommand', deviceId: PLACEHOLDER, form: 'byValue', values: {} },
+    })
+
+    expect(frame.welcome.config).toEqual({ label: 'Whole-home power', meter: PLACEHOLDER })
+    expect(await frame.answerTo(1)).toMatchObject([{ type: 'value', value: expect.any(Number) }])
+    expect(await frame.answerTo(2)).toEqual([{ type: 'result', n: 2, result: { success: true } }])
+    expect(command).not.toHaveBeenCalled()
+    expect(bulk).not.toHaveBeenCalled()
+    frame.port.close()
+  })
+
+  it.each([['no JSON', '{'], ['no manifest', '{"id":"energy-flow"}']])(
+    'shows no frame for %s',
+    async (_name, manifestJson) => {
+      createdSession()
+
+      preview(manifestJson)
+
+      expect(await screen.findByText('Invalid widget manifest')).toBeInTheDocument()
+      expect(screen.queryByTestId('widget-preview-iframe')).not.toBeInTheDocument()
+    },
+  )
 })

@@ -32,6 +32,7 @@ export function boundDeviceIds(
 export function frameSdkVersion(declared: unknown): FrameSdkVersion | null {
   switch (declared) {
     case undefined:
+    case 1:
       return 1
     case 2:
       return 2

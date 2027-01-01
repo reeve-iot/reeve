@@ -28,10 +28,11 @@ describe('boundDeviceIds', () => {
 })
 
 describe('frameSdkVersion', () => {
-  it('is read from the manifest only: absent is 1, 2 is 2, anything else is unknown', () => {
+  it('is read from the manifest only: absent and 1 are 1, 2 is 2, anything else is unknown', () => {
     expect(frameSdkVersion(undefined)).toBe(1)
     expect(frameSdkVersion(2)).toBe(2)
-    expect([1, 3, '2', null].map(frameSdkVersion)).toEqual([null, null, null, null])
+    expect(frameSdkVersion(1)).toBe(1)
+    expect([0, 3, '1', '2', null].map(frameSdkVersion)).toEqual([null, null, null, null, null])
   })
 })
 

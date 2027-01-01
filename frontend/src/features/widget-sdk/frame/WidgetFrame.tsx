@@ -22,6 +22,7 @@ interface WidgetFrameProps {
   host: FrameHost
   fitHeight?: boolean
   onMissing?: (deviceId: string) => void
+  frameAttributes?: Record<`data-${string}`, string>
 }
 
 type SessionSetup = Pick<FrameSessionOptions, 'widgetId' | 'sdk' | 'config' | 'capabilities' | 'boundDeviceIds'>
@@ -33,6 +34,7 @@ interface ConnectedFrameProps {
   host: FrameHost
   fitHeight: boolean
   onMissing?: (deviceId: string) => void
+  frameAttributes?: Record<`data-${string}`, string>
 }
 
 const hostKeys = new WeakMap<FrameHost, number>()
@@ -45,7 +47,7 @@ function hostKey(host: FrameHost): number {
   return hostCount
 }
 
-function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing }: ConnectedFrameProps) {
+function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAttributes }: ConnectedFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const sessionRef = useRef<FrameSession | null>(null)
   const missingRef = useRef(onMissing)
@@ -76,6 +78,7 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing }: Conne
 
   return (
     <iframe
+      {...frameAttributes}
       ref={iframeRef}
       src={src}
       sandbox="allow-scripts"
@@ -87,7 +90,7 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing }: Conne
 }
 
 export function WidgetFrame(props: WidgetFrameProps) {
-  const { widgetId, src, manifest, config, dataBindings, host, fitHeight = false, onMissing } = props
+  const { widgetId, src, manifest, config, dataBindings, host, fitHeight = false, onMissing, frameAttributes } = props
   const sdk = frameSdkVersion(manifest.sdk)
 
   if (sdk === null) {
@@ -117,6 +120,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
       host={host}
       fitHeight={fitHeight}
       onMissing={onMissing}
+      frameAttributes={frameAttributes}
     />
   )
 }

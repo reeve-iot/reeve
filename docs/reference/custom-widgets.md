@@ -13,7 +13,8 @@ sandbox allow-scripts; default-src 'none'; script-src 'self' <bundle hashes>; st
 
 The iframe attribute and the runtime page's own `sandbox` directive say the same thing, so the runtime URL opened
 outside its frame (a new tab, a link) still runs in an opaque origin, without the user's session. The SDK needs
-nothing more: it talks to the host only by `postMessage` to its parent.
+nothing more: its runtime script says hello to its parent with `postMessage`, the host answers with the configuration and one
+message port, and everything after that goes through the port.
 
 Widgets are not plugins. A plugin is an assembly or a program that runs in a pool with no runtime sandbox, which is
 why plugins are signed and trusted per publisher. A widget is contained by the browser, so widgets have no per-widget
@@ -22,7 +23,7 @@ trust badges, certification tiers or signing.
 | Rule | Detail |
 |---|---|
 | A widget never receives the user's token | All host communication is message passing. |
-| A widget may only touch devices explicitly bound to it in the dashboard configuration | The host bridge checks every action and every subscription against those bindings. |
+| A widget may only touch devices explicitly bound to it in the dashboard configuration | The host checks every action, subscription and history query against those bindings. |
 | The sandbox is never relaxed for preview | Preview mounts the production runtime with a flag, using the identical sandbox attribute and policy. |
 | The installed runtime policy never permits inline script | |
 
@@ -61,21 +62,42 @@ covers all declared bundle bytes in declaration order. A mismatch marks the entr
 
 ## SDK
 
+The runtime page loads `/widget-sdk.js` before the bundle's scripts. It sets `window.ReeveWidgetSDK`.
+
 | Call | Behaviour |
 |---|---|
-| `onConfig(cb)` | Receive the configuration, bindings merged in. It is delivered once per load: when the configuration or a binding changes, the host reloads the widget, which starts again with the new values and subscribes afresh. |
-| `subscribe(deviceId, capability, cb)` | Realtime state changes, checked against the bindings. |
-| `callAction(deviceId, action, params)` | Write to a bound device. A write to a critical capability waits for the resident to confirm it in the host; declined, it rejects and nothing is sent. |
-| `queryHistory(deviceId, capability, range)` | Historical telemetry. `range` is an optional `{ fromUtc?, toUtc?, limit? }` window; resolves to `{ deviceId, fromUtc, toUtc, telemetry[], stateEvents[] }`. |
+| `onConfig(cb)` | Receive the configuration, bindings merged in. `cb` is called after `onConfig` returns, never inside it. A second call replaces the callback and delivers again. |
+| `subscribe(deviceId, capability, cb)` | `cb` receives the current value, then the value each time it changes. An update that leaves the value as it was is not delivered. A later callback for the same device and capability receives the last value at once. |
+| `callAction(deviceId, action, params)` | Write to a bound device. Resolves with the command response. A write to a critical capability waits for the resident to confirm it in the host; declined, it rejects and nothing is sent. |
+| `queryHistory(deviceId, capability, range)` | Historical telemetry. `range` is an optional `{ fromUtc?, toUtc?, limit? }` window; other members and a limit that is not a positive whole number are ignored. Resolves to `{ deviceId, fromUtc, toUtc, telemetry[], stateEvents[] }`. |
 | `log(level, message)` | Send a line to the host console. |
+
+A call made before the host has answered waits for the answer. `callAction` and `queryHistory` reject with a text, not an
+`Error`.
+
+The value of a subscription is the canonical value of the capability, or, for a device that has none under that name, the
+raw state value. A capability without a value is `undefined`. A device that is not bound, was removed or cannot be read
+delivers nothing.
 
 Every action key must be a real canonical controllable capability key. It becomes the property key on the write, and
 the backend rejects anything else. `params` is either an object (the full property map, which is how composite writes
 are expressed), a scalar (the value for `action`) or omitted (a bare actuation). A literal `action` property is never
 sent on the wire.
 
-In preview, the bridge intercepts every SDK call at the persistence boundary, blocks state mutation, and returns
-placeholder data so an author can check layout without hardware.
+### Reload and navigation
+
+The host reloads a widget when its configuration or a binding changes. The widget starts again with the new values and
+subscribes afresh. A widget page that reloads itself does the same. A frame that goes to another page loses its
+subscriptions, and that page receives nothing unless it loads the SDK. A command that waits for confirmation when the
+widget goes away stays in the dialog and is sent if confirmed; no widget receives the answer.
+
+### Placeholder data
+
+The preview in the gallery and the preview in the widget configuration dialog answer the widget from made-up data, so an
+author can check the layout without hardware. Values and history are placeholders, `callAction` resolves with
+`{ success: true }`, and nothing is read from or sent to a device. The gallery preview configures the widget with the
+`default` values of `configSchema` and one placeholder device for each device binding. The dialog preview uses the
+configuration being edited, so a device has to be bound there to answer.
 
 ## Distribution
 
@@ -113,7 +135,7 @@ so a widget on a shared dashboard renders for each viewer. Browsing, previewing,
 and update checks need the `widgets.install` permission, and whoever holds it sees, update-checks, updates and
 uninstalls every installation, not only the ones they made. A dashboard editor (`dashboards.edit`) reads the
 installed widgets to place them without that permission. What a widget reaches is still decided per viewer: the host
-bridge acts with the viewer's own session, so a bound device that viewer may not see gives the widget nothing.
+acts with the viewer's own session, so a bound device that viewer may not see gives the widget nothing.
 
 ## Withdrawn versions
 
@@ -194,7 +216,7 @@ The values shown are the defaults. `GalleryPageSize` accepts 1 to 200 and `Previ
 | Symptom | Cause and fix |
 |---|---|
 | A widget write is rejected by the backend | The action key is not a real canonical controllable capability key. |
-| A widget action or subscription silently does nothing | The device is not among the widget's dashboard data bindings. The host bridge checks every call. |
+| A subscription never delivers, or a call is rejected with `Access denied` | The device is not among the widget's dashboard data bindings. The host checks every call. |
 | A widget cannot be installed and is marked tampered | The bundle bytes do not match the declared checksum, which covers all declared files in declaration order. |
 | A screenshot never appears | It exceeded the per-file size limit at sync time, or the path is not relative to the bundle. |
 
