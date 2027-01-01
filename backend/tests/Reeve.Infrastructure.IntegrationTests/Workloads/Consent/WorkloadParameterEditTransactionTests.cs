@@ -358,7 +358,8 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
             .WithApplicationServices()
             .UseNpgsql(connectionString)
             .UseTimescaleDb()
-            .AddInterceptors(provider.GetRequiredService<ConfigChangeInterceptor>(), faults)
+            .AddConfigChangeInterceptor(provider.GetRequiredService<ConfigChangeInterceptor>())
+            .AddInterceptors(faults)
             .Options));
 
         var engine = collection

@@ -51,6 +51,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Reeve.Infrastructure.IntegrationTests\Configuration\Watching\ConfigWriteGuard.cs" Link="Shared\ConfigWriteGuard.cs" />
+    <Compile Include="..\Reeve.Infrastructure.IntegrationTests\Configuration\Watching\RawWriteSearch.cs" Link="Shared\RawWriteSearch.cs" />
     <Compile Include="..\Shared\DatabaseStatements.cs" Link="Shared\DatabaseStatements.cs" />
     <Compile Include="..\Shared\RoundTripCounter.cs" Link="Shared\RoundTripCounter.cs" />
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />

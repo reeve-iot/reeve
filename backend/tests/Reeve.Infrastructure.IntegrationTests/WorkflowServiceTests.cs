@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -621,7 +622,7 @@ public sealed class WorkflowServiceTests
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
         await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
         publish.IsCompleted.Should().BeFalse("the cascade waits for the automation row");
-        await operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"IsEnabled\" = false WHERE \"Id\" = {0}", brokenId);
+        await operatorWrite.Context.ArrangeByHandAsync(() => operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"IsEnabled\" = false WHERE \"Id\" = {0}", brokenId));
         await operatorWrite.ReleaseAsync();
         var (_, cascade, _, _, _, _) = await publish;
 
@@ -650,7 +651,7 @@ public sealed class WorkflowServiceTests
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
         await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
         publish.IsCompleted.Should().BeFalse("the cascade waits for the automation row");
-        await operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"IsEnabled\" = true WHERE \"Id\" = {0}", brokenId);
+        await operatorWrite.Context.ArrangeByHandAsync(() => operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"IsEnabled\" = true WHERE \"Id\" = {0}", brokenId));
         await operatorWrite.ReleaseAsync();
         var (_, cascade, _, _, _, _) = await publish;
 
@@ -680,7 +681,7 @@ public sealed class WorkflowServiceTests
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
         await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
         publish.IsCompleted.Should().BeFalse("the cascade waits for the automation row");
-        await operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"WorkflowId\" = {0} WHERE \"Id\" = {1}", other.Id, reboundId);
+        await operatorWrite.Context.ArrangeByHandAsync(() => operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"WorkflowId\" = {0} WHERE \"Id\" = {1}", other.Id, reboundId));
         await operatorWrite.ReleaseAsync();
         var (_, cascade, _, _, _, _) = await publish;
 

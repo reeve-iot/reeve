@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using NSubstitute;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Application.Secrets;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -740,7 +741,7 @@ public sealed class DatabaseInitializerTests
             JournalExecutionId = unfinished,
         });
         var startedAt = new DateTimeOffset(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
-        await dbContext.Database.ExecuteSqlAsync(
+        await dbContext.ArrangeByHandAsync(() => dbContext.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO automation.workflows
                 (id, name, has_import_warnings, mode, max_concurrent_runs, max_queued_runs, overflow_behavior,
@@ -763,7 +764,7 @@ public sealed class DatabaseInitializerTests
                  suspended_at_utc, timeout_at_utc)
             VALUES ({Guid.NewGuid()}, {unfinished}, {workflowId}, 'wait-for-door', 0, 'Suspended', {"{}"}::jsonb,
                     {state}::jsonb, {startedAt}, {startedAt.AddYears(1)});
-            """);
+            """));
         (await OneXTablesAsync(dbContext)).Should().NotBeEmpty();
 
         await CreateInitializer(dbContext, new Pbkdf2PasswordHasher(), new TestClock(DateTimeOffset.UtcNow)).InitializeAsync();

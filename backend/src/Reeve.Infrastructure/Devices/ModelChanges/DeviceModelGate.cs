@@ -11,6 +11,8 @@ using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Configuration.Watching;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
@@ -542,7 +544,7 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         var json = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
-        await db.Database.ExecuteSqlAsync(
+        await db.WritingConfigAsync(ConfigGroup.Matter, () => db.Database.ExecuteSqlAsync(
             $"""
             WITH report AS (
                 INSERT INTO core.device_last_reports (device_source_id, captured_at_utc, last_seen_at_utc, state_version)
@@ -555,7 +557,7 @@ public sealed class DeviceModelGate(
             ON CONFLICT (device_source_id) DO UPDATE SET
                 capability_descriptor_json = EXCLUDED.capability_descriptor_json
             """,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
         ingestViewPending.AddSource(db, sourceId);
     }
 

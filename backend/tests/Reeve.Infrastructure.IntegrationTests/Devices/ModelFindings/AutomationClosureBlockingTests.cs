@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts;
 using Reeve.Application.Automations;
@@ -225,11 +226,11 @@ public sealed class AutomationClosureBlockingTests
         var parent = await WorkflowAsync(stage, Calls(middle));
         var automation = await AutomationAsync(stage, parent);
         var workflowDb = stage.Db.WorkflowStore();
-        await workflowDb.Database.ExecuteSqlRawAsync("UPDATE automation.workflows SET current_version_id = NULL, draft_version_id = NULL WHERE id = {0}", middle);
+        await workflowDb.ArrangeByHandAsync(() => workflowDb.Database.ExecuteSqlRawAsync("UPDATE automation.workflows SET current_version_id = NULL, draft_version_id = NULL WHERE id = {0}", middle));
         if (how == "deleted")
         {
             await workflowDb.Database.ExecuteSqlRawAsync("DELETE FROM automation.workflow_versions WHERE workflow_id = {0}", middle);
-            await workflowDb.Database.ExecuteSqlRawAsync("DELETE FROM automation.workflows WHERE id = {0}", middle);
+            await workflowDb.ArrangeByHandAsync(() => workflowDb.Database.ExecuteSqlRawAsync("DELETE FROM automation.workflows WHERE id = {0}", middle));
         }
         stage.Db.ChangeTracker.Clear();
 
@@ -287,9 +288,9 @@ public sealed class AutomationClosureBlockingTests
 
     private static async Task DeleteWorkflowRowsAsync(ReeveDbContext db, Guid workflowId)
     {
-        await db.Database.ExecuteSqlRawAsync("UPDATE automation.workflows SET current_version_id = NULL, draft_version_id = NULL WHERE id = {0}", workflowId);
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlRawAsync("UPDATE automation.workflows SET current_version_id = NULL, draft_version_id = NULL WHERE id = {0}", workflowId));
         await db.Database.ExecuteSqlRawAsync("DELETE FROM automation.workflow_versions WHERE workflow_id = {0}", workflowId);
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM automation.workflows WHERE id = {0}", workflowId);
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlRawAsync("DELETE FROM automation.workflows WHERE id = {0}", workflowId));
         db.ChangeTracker.Clear();
     }
 

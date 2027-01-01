@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
 
 namespace Reeve.Infrastructure.Configuration.Watching;
@@ -14,8 +15,18 @@ public static class ConfigurationWatchServiceCollectionExtensions
         services.AddSingleton(sp => new ConfigChangeInterceptor(
             sp.GetRequiredService<IConfigChanges>, sp.GetRequiredService<ILogger<ConfigChangeInterceptor>>()));
         services.AddSingleton<IInterceptor>(sp => sp.GetRequiredService<ConfigChangeInterceptor>());
+        services.AddSingleton<IInterceptor>(BulkWriteTagger.Shared);
+        services.ConfigureDbContext<ReeveDbContext>(options => options.ReplaceUpsertCommandRunner<ConfigUpsertCommandRunner>());
         services.ConfigureDbContext<WorkloadsDbContext>(
-            (sp, options) => options.AddInterceptors(sp.GetRequiredService<ConfigChangeInterceptor>()));
+            (sp, options) => options.AddConfigChangeInterceptor(sp.GetRequiredService<ConfigChangeInterceptor>()));
         return services;
+    }
+
+    internal static TBuilder AddConfigChangeInterceptor<TBuilder>(this TBuilder options, ConfigChangeInterceptor interceptor)
+        where TBuilder : DbContextOptionsBuilder
+    {
+        options.AddInterceptors(interceptor, BulkWriteTagger.Shared);
+        options.ReplaceUpsertCommandRunner<ConfigUpsertCommandRunner>();
+        return options;
     }
 }

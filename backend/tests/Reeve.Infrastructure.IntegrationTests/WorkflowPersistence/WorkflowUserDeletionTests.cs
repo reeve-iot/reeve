@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Application.Administration;
 using Reeve.Application.Authentication;
 using Reeve.Application.Authorization;
@@ -56,11 +57,11 @@ public sealed class WorkflowUserDeletionTests
         using var dbContext = TestDbContextFactory.Create(nameof(The_database_no_longer_refuses_to_delete_a_user_who_owns_a_workflow));
         var owner = await AddUserAsync(dbContext, "owner", SeedIds.HouseholdMemberRoleId);
         await dbContext.SeedWorkflowAsync(NewWorkflow(owner.Id, "orphan-me"));
-        await dbContext.Database.ExecuteSqlRawAsync(
-            "DELETE FROM auth.user_roles WHERE \"UserId\" = {0};", owner.Id);
+        await dbContext.ArrangeByHandAsync(() => dbContext.Database.ExecuteSqlRawAsync(
+            "DELETE FROM auth.user_roles WHERE \"UserId\" = {0};", owner.Id));
 
-        var deleteTheUser = async () => await dbContext.Database.ExecuteSqlRawAsync(
-            "DELETE FROM auth.users WHERE \"Id\" = {0};", owner.Id);
+        var deleteTheUser = async () => await dbContext.ArrangeByHandAsync(() => dbContext.Database.ExecuteSqlRawAsync(
+            "DELETE FROM auth.users WHERE \"Id\" = {0};", owner.Id));
 
         await dbContext.Database.ExecuteSqlRawAsync(
             """
