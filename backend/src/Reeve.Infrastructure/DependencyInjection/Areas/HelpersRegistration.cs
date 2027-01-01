@@ -57,10 +57,8 @@ public static partial class ServiceCollectionExtensions
         services.AddHelperValueWriter();
         services.AddSingleton<ILiveHelperValues, GrainHelperValues>();
         services.TryAddSingleton<IHelperRealtimeNotifier, NoHelperRealtimeNotifier>();
-        services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
-            new HelperGrainResetInterceptor(
-                () => sp.GetRequiredService<ILiveHelperValues>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<HelperGrainResetInterceptor>>()));
+        services.AddSingleton<Reeve.Infrastructure.Changes.IWriterChangeFollower>(sp =>
+            new HelperGrainResetFollower(sp.GetRequiredService<ILiveHelperValues>));
         services.AddSingleton<IHelperEvaluator, HelperEvaluator>();
         services.AddBackendSiloService<IHelperEvaluator>();
 

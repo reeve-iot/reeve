@@ -83,7 +83,8 @@ internal sealed partial class ChangeCatalogue
                 e => e.EvaluationDebounceMs, e => e.Type, e => e.ResultType, e => e.ConfigJson)
             .Own(
                 ChangeKind.Helper, e => e.ValueJson, e => e.ValueVersion, e => e.UpdatedAtUtc, e => e.LastEvaluationStatus,
-                e => e.LastEvaluationDetail, e => e.LastEvaluationStatusChangedAtUtc),
+                e => e.LastEvaluationDetail, e => e.LastEvaluationStatusChangedAtUtc)
+            .WhenChanged(ChangeKind.LiveHelper, e => e.Type, e => e.ResultType, e => e.ConfigJson),
         For<HelperExpressionDependency>()
             .Group(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey)
             .Owner(ChangeKind.Helper, e => e.HelperId),

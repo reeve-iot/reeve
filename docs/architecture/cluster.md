@@ -772,7 +772,8 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   was held under and the stored version is lower. A refused row, and a row of a removed helper, is told to the grain,
   which ends, and its next caller starts it from the stored row.
 - **Reset** follows the commit of a change of the type, the result type or the config, and of a removal, also by the
-  removal of the device. It cancels the running evaluation, has the writer store what it holds, asks the waiting runs to
+  removal of the device. A writer follower of [the change channel](#configuration-writes) does it, after the replica has
+  reloaded the configuration, and also after a save whose outcome is not known. It cancels the running evaluation, has the writer store what it holds, asks the waiting runs to
   check and ends the grain. A value accepted between the read of the grain that a type change makes and the reset was
   announced, and is then refused with a warning. A change whose reset failed holds once the grain's replica has reloaded
   the configuration. An expression helper whose type changed that way is evaluated at the next call to it.

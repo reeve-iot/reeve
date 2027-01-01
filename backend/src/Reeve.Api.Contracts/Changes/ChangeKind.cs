@@ -12,6 +12,7 @@ public enum ChangeKind
     MatterExposure,
     Scene,
     Helper,
+    LiveHelper,
     Dashboard,
     Automation,
     Workflow,

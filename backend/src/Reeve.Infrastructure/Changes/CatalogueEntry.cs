@@ -83,6 +83,9 @@ internal sealed class EntryOf<TEntity>
     public EntryOf<TEntity> WhenRemoved(ChangeKind kind) =>
         Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Only(new HashSet<string>()));
 
+    public EntryOf<TEntity> WhenChanged(ChangeKind kind, params Expression<Func<TEntity, object?>>[] columns) =>
+        Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Only(columns.Select(NameOf).ToHashSet()));
+
     public EntryOf<TEntity> WhenLeft(ChangeKind kind, Expression<Func<TEntity, object?>> owner) =>
         Kind(kind, new IdSource.Left(NameOf(owner)), new ColumnFilter.Only(new HashSet<string> { NameOf(owner) }));
 
