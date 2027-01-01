@@ -6,7 +6,7 @@ One rule covers every upgrade: **stop all replicas, then start the new image.** 
 
 ## Version compatibility
 
-Every backend assembly reports one host version, set in `backend/Directory.Build.props`. It is the number a widget's `minBackendVersion` is checked against. A plugin's floor is not checked against it: a plugin names the Reeve SDK it was built on, and the backend also reports the SDK it provides (`sdkVersion` in the system status), see [plugin compatibility](#plugin-compatibility).
+Every backend assembly reports one host version, set in `backend/Directory.Build.props`. It is the number a widget's `minBackendVersion` is checked against. A plugin's floor, and a widget's `minSdkVersion`, are not checked against it: they name a Reeve SDK version, and the backend also reports the SDK it provides (`sdkVersion` in the system status), see [plugin compatibility](#plugin-compatibility).
 
 - A release build reports its tag (`1.0.0`). A build from another commit reports the version in `backend/Directory.Build.props` with build metadata after a `+`. The compatibility check drops the metadata, so such a build of `1.0.0` meets a floor of `1.0.0`.
 - A stable image reports a release version. A release-candidate image reports its `-rc.N` version, and a prerelease label sorts below the equal release, so a release candidate of `1.1.0` does not meet a floor of `1.1.0`.

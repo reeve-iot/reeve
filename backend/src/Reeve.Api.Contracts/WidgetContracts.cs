@@ -65,7 +65,10 @@ public sealed record WidgetSummaryDto(
     string? InstalledVersion,
     bool UpdateAvailable,
     bool Yanked = false,
-    bool InstalledYanked = false);
+    bool InstalledYanked = false)
+{
+    public WidgetSdkCompatibilityDto? SdkCompatibility { get; init; }
+}
 
 public sealed record WidgetDetailsDto(
     string WidgetId,
@@ -82,7 +85,10 @@ public sealed record WidgetDetailsDto(
     bool UpdateAvailable,
     string ManifestJson,
     bool Yanked = false,
-    bool InstalledYanked = false);
+    bool InstalledYanked = false)
+{
+    public WidgetSdkCompatibilityDto? SdkCompatibility { get; init; }
+}
 
 public sealed record WidgetInstallationDto(
     Guid Id,
@@ -129,7 +135,10 @@ public sealed record WidgetGalleryItemDto(
     DateTimeOffset FetchedUtc,
     string Origin = "standalone",
     bool Yanked = false,
-    bool InstalledYanked = false);
+    bool InstalledYanked = false)
+{
+    public WidgetSdkCompatibilityDto? SdkCompatibility { get; init; }
+}
 
 /// <summary>Widget gallery list result (server-side pagination).</summary>
 public sealed record WidgetGalleryPageDto(
@@ -161,14 +170,20 @@ public sealed record WidgetGalleryDetailDto(
     string? ChangelogUrl,
     string? SourceUrl,
     bool Yanked = false,
-    bool InstalledYanked = false);
+    bool InstalledYanked = false)
+{
+    public WidgetSdkCompatibilityDto? SdkCompatibility { get; init; }
+}
 
 /// <summary>Result of a single-installation update check.</summary>
 public sealed record WidgetGalleryUpdateCheckDto(
     bool HasUpdate,
     string InstalledVersion,
     string LatestVersion,
-    bool LatestYanked = false);
+    bool LatestYanked = false)
+{
+    public WidgetSdkCompatibilityDto? SdkCompatibility { get; init; }
+}
 
 /// <summary>Installed widget summary for the installed-widgets page.</summary>
 public sealed record WidgetGalleryInstalledDto(
@@ -179,7 +194,10 @@ public sealed record WidgetGalleryInstalledDto(
     string InstalledVersion,
     DateTimeOffset InstalledUtc,
     int DashboardReferenceCount,
-    bool InstalledYanked = false);
+    bool InstalledYanked = false)
+{
+    public WidgetSdkCompatibilityDto? SdkCompatibility { get; init; }
+}
 
 /// <summary>An installed widget a dashboard editor can place on a dashboard.</summary>
 public sealed record InstalledWidgetChoiceDto(
@@ -187,7 +205,19 @@ public sealed record InstalledWidgetChoiceDto(
     Guid RepositoryId,
     string WidgetId,
     string DisplayName,
-    string InstalledVersion);
+    string InstalledVersion)
+{
+    public WidgetSdkCompatibilityDto? SdkCompatibility { get; init; }
+}
+
+public sealed record WidgetSdkCompatibilityDto(
+    bool Compatible,
+    string? Reason,
+    string? RequiredSdkVersion,
+    string ProvidedSdkVersion,
+    string? Message);
+
+public sealed record InstalledWidgetCompatibilityDto(WidgetSdkCompatibilityDto? SdkCompatibility);
 
 /// <summary>Filter parameters for gallery listing.</summary>
 public sealed record WidgetGalleryFilterDto(

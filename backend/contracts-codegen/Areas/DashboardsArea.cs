@@ -61,7 +61,8 @@ internal sealed class DashboardsArea : ContractArea
             .Response<WidgetGalleryDetailDto>()
             .Response<WidgetGalleryUpdateCheckDto>()
             .Response<WidgetGalleryInstalledDto>()
-            .Response<InstalledWidgetChoiceDto>();
+            .Response<InstalledWidgetChoiceDto>()
+            .Response<InstalledWidgetCompatibilityDto>();
 
         area.Response<UtilityMeterResponse>()
             .Request<CreateUtilityMeterRequest>()

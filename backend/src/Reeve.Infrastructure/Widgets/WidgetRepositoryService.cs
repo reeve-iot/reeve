@@ -7,6 +7,7 @@ using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Repositories;
+using Reeve.Application.Versioning;
 using Reeve.Application.Widgets;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Repositories.Sync;
@@ -34,7 +35,8 @@ internal sealed class WidgetRepositoryService(
     IBlockedEgressRecorder blockedEgressRecorder,
     IFeatureConfig<IndexesConfig> indexesConfig,
     IDeploymentCapabilities capabilities,
-    IRepositorySyncs repositorySyncs) : IWidgetRepositoryService
+    IRepositorySyncs repositorySyncs,
+    IHostRuntimeVersion host) : IWidgetRepositoryService
 {
     private const string WidgetRepositoryAuditEntity = "WidgetRepository";
 
@@ -237,6 +239,7 @@ internal sealed class WidgetRepositoryService(
 
             installationMap.TryGetValue((entry.RepositoryId, entry.WidgetId), out var installation);
             var listing = withdrawals.Of(entry.Repository);
+            var sdk = await JudgeAsync(entry.ContentKey, manifestEntry.Name, cancellationToken);
 
             result.Add(new WidgetSummaryDto(
                 entry.WidgetId,
@@ -250,9 +253,12 @@ internal sealed class WidgetRepositoryService(
                 manifestEntry.Description,
                 entry.IsTampered,
                 installation?.InstalledVersion,
-                listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
+                Admits(sdk) && listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
                 listing.IsWithdrawn(entry.Version),
-                listing.IsWithdrawn(installation?.InstalledVersion)));
+                listing.IsWithdrawn(installation?.InstalledVersion))
+            {
+                SdkCompatibility = sdk,
+            });
         }
 
         return result;
@@ -318,6 +324,7 @@ internal sealed class WidgetRepositoryService(
 
         var listing = (await IndexWithdrawals.LoadAsync(db, [entry.Repository.OwnerIndexId], cancellationToken))
             .Of(entry.Repository);
+        var sdk = WidgetSdkCompatibility.Judge(contentJson, manifestEntry.Name, host);
 
         return new WidgetDetailsDto(
             entry.WidgetId,
@@ -331,10 +338,13 @@ internal sealed class WidgetRepositoryService(
             manifestEntry.Description,
             entry.IsTampered,
             installation?.InstalledVersion,
-            listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
+            Admits(sdk) && listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
             contentJson ?? "{}",
             listing.IsWithdrawn(entry.Version),
-            listing.IsWithdrawn(installation?.InstalledVersion));
+            listing.IsWithdrawn(installation?.InstalledVersion))
+        {
+            SdkCompatibility = sdk,
+        };
     }
 
     public async Task<WidgetInstallationDto> InstallWidgetAsync(
@@ -457,6 +467,8 @@ internal sealed class WidgetRepositoryService(
         if (manifest is null)
             throw new WidgetTamperedOrUnavailableException(entry.WidgetId);
 
+        EnsureRunsHere(Encoding.UTF8.GetString(contentBlob), manifest.Name);
+
         foreach (var bundleFile in manifest.BundleFiles)
         {
             var fileBytes = await WidgetStorage.GetBytesAsync(entry.CacheFileKeyPrefix + bundleFile, cancellationToken)
@@ -479,6 +491,25 @@ internal sealed class WidgetRepositoryService(
 
         return manifest.BundleFiles;
     }
+
+    private void EnsureRunsHere(string widgetJson, string widgetName)
+    {
+        EnsureValidManifest(widgetJson);
+        if (WidgetSdkCompatibility.Judge(widgetJson, widgetName, host) is { Compatible: false } refused)
+            throw new WidgetSdkIncompatibleException(
+                refused.Reason!, refused.Message!, refused.RequiredSdkVersion!, refused.ProvidedSdkVersion);
+    }
+
+    private static void EnsureValidManifest(string widgetJson)
+    {
+        if (WidgetSdkCompatibility.ManifestError(widgetJson) is { } error)
+            throw new InvalidWidgetManifestException(error.TrimEnd('.'));
+    }
+
+    private async Task<WidgetSdkCompatibilityDto?> JudgeAsync(string contentKey, string widgetName, CancellationToken cancellationToken) =>
+        WidgetSdkCompatibility.Judge(await ReadWidgetBlobAsync(contentKey, cancellationToken), widgetName, host);
+
+    private static bool Admits(WidgetSdkCompatibilityDto? sdk) => sdk is not { Compatible: false };
 
     private async Task DeleteInstallationFilesAsync(Guid installationId, CancellationToken cancellationToken)
     {
@@ -528,6 +559,17 @@ internal sealed class WidgetRepositoryService(
     public async Task<string> GetInstalledManifestJsonAsync(Guid installationId, CancellationToken cancellationToken = default)
     {
         return await ReadInstalledBlobAsync(installationId, WidgetInstallation.InstallationContentKey(installationId), cancellationToken);
+    }
+
+    public async Task<InstalledWidgetCompatibilityDto> GetInstalledCompatibilityAsync(Guid installationId, CancellationToken cancellationToken = default)
+    {
+        var contentJson = await ReadInstalledBlobAsync(installationId, WidgetInstallation.InstallationContentKey(installationId), cancellationToken);
+        var manifestJson = await ReadWidgetBlobAsync(WidgetInstallation.InstallationManifestKey(installationId), cancellationToken)
+            ?? throw new WidgetInstallationNotFoundException(installationId);
+        var name = TryDeserializeManifestEntry(manifestJson)?.Name
+            ?? throw new WidgetInstallationNotFoundException(installationId);
+
+        return new InstalledWidgetCompatibilityDto(WidgetSdkCompatibility.Judge(contentJson, name, host));
     }
 
     public async Task<InstalledWidgetRuntimeContent> GetInstalledRuntimeAsync(Guid installationId, CancellationToken cancellationToken = default)
@@ -644,7 +686,8 @@ internal sealed class WidgetRepositoryService(
             if (latestEntry == null || latestEntry.IsTampered)
                 continue;
 
-            if (withdrawals.Of(installation.Repository).OffersUpdate(installation.InstalledVersion, latestEntry.Version))
+            if (withdrawals.Of(installation.Repository).OffersUpdate(installation.InstalledVersion, latestEntry.Version)
+                && Admits(await JudgeAsync(latestEntry.ContentKey, installation.WidgetId, cancellationToken)))
             {
                 result.Add(new WidgetUpdateAvailableDto(
                     installation.WidgetId,
@@ -851,6 +894,8 @@ internal sealed class WidgetRepositoryService(
     {
         if (!files.TryGetValue(manifestEntry.ManifestFile.TrimStart('/'), out var manifestFileBytes))
             throw new InvalidWidgetManifestException($"Artifact is missing the manifest file '{manifestEntry.ManifestFile}'.");
+
+        EnsureValidManifest(Encoding.UTF8.GetString(manifestFileBytes));
 
         var bundleContents = new List<(string Name, byte[] Content)>(manifestEntry.BundleFiles.Count);
         foreach (var bundleFile in manifestEntry.BundleFiles)

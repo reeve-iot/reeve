@@ -53,6 +53,27 @@ administrator added before an index listed it keeps the trust level the administ
 ones group under "Other". `minBackendVersion` drives a compatibility chip in the gallery. `screenshots` are relative
 paths inside the bundle; the first is the card thumbnail.
 
+### The SDK version a widget needs
+
+`minSdkVersion` is the lowest Reeve SDK version the widget needs. A Reeve runs the widget when the SDK it provides
+(`sdkVersion` in the system status) has the same major and is at least that version
+([the rule plugins follow](../architecture/plugins.md#a-plugins-floor-names-the-sdk-and-one-rule-judges-it)). It is
+never compared with the Reeve version.
+
+- A manifest that declares `minSdkVersion` beside `minBackendVersion` or `maxBackendVersion`, or whose
+  `minSdkVersion` is not a semantic version, is invalid. The repository sync fails and says why.
+- A widget without `minSdkVersion` is not judged by this rule; `minBackendVersion` only drives the gallery's chip and
+  filter.
+- Install and update refuse a widget whose `minSdkVersion` is not met, before anything is stored, with 409 and
+  `sdk_too_old` or `sdk_major_mismatch`. The message names both versions and says whether to upgrade Reeve or to ask
+  the publisher for a release built for this SDK major. Such a release is not offered as an update. The gallery still
+  lists the widget, marked as not compatible, with the reason.
+- An installed widget whose `minSdkVersion` is no longer met (after a downgrade of Reeve, or on a new SDK major) is
+  kept. `GET /api/widgets/installed/{installationId}/compatibility` reports it, as do the installed list and the
+  choices.
+- `Repositories:CompatibilityEnforcement=Warn` admits a widget refused as `sdk_too_old`, as it does a plugin. The
+  verdict still carries the reason. A major mismatch and an invalid manifest are refused in both modes.
+
 The host generates the configuration form from `configSchema` (JSON Schema draft 7). Custom formats render dedicated
 pickers: `device-id`, `room-id`, `color`, `duration`. Each `dataBindings` entry renders a picker filtered by the
 capabilities it requires.
@@ -196,7 +217,7 @@ Served to every signed-in user, for rendering an installed widget:
 
 | Method | Path |
 |---|---|
-| GET | `/api/widgets/installed/{installationId}/manifest` |
+| GET | `/api/widgets/installed/{installationId}/manifest` and `/api/widgets/installed/{installationId}/compatibility` |
 | GET | `/api/widgets/installed/{installationId}/runtime.html` and `/api/widgets/installed/{installationId}/files/{fileName}` |
 
 Preview sessions live encrypted in PostgreSQL (`auth.one_time_tokens`). No installation row is written, and the
@@ -217,6 +238,7 @@ The values shown are the defaults. `GalleryPageSize` accepts 1 to 200 and `Previ
 |---|---|
 | A widget write is rejected by the backend | The action key is not a real canonical controllable capability key. |
 | A subscription never delivers, or a call is rejected with `Access denied` | The device is not among the widget's dashboard data bindings. The host checks every call. |
+| Install or update answers `sdk_too_old` or `sdk_major_mismatch` | The widget needs an SDK version this Reeve does not provide. The message says whether to upgrade Reeve or to ask the publisher. |
 | A widget cannot be installed and is marked tampered | The bundle bytes do not match the declared checksum, which covers all declared files in declaration order. |
 | A screenshot never appears | It exceeded the per-file size limit at sync time, or the path is not relative to the bundle. |
 
