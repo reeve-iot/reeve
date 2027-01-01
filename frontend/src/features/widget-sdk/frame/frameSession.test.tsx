@@ -409,7 +409,7 @@ describe('answers', () => {
 
     frame.send(query(1))
 
-    expect(await frame.answerTo(1)).toEqual([{ type: 'result', n: 1, result: { telemetry: [] } }])
+    expect(await frame.answerTo(1)).toEqual([{ type: 'result', n: 1, result: expect.objectContaining({ telemetry: [] }) }])
     expect(host.query).toHaveBeenCalledWith(query(1).question)
   })
 

@@ -56,11 +56,16 @@ describe('WidgetFrame', () => {
     expect(iframe()).toHaveAttribute('src', '/runtime.html')
   })
 
-  it('shows no frame for a version it does not know', () => {
-    mount({ manifest: { ...manifest, sdk: 3 } })
+  it.each([
+    ['without minSdkVersion', {}, 1],
+    ['with minSdkVersion', { minSdkVersion: '1.20.0' }, 2],
+  ])('serves a manifest %s as that version of the API', (_name, declared, sdk) => {
+    mount({ manifest: { ...manifest, ...declared } })
 
-    expect(screen.getByText('This widget needs a newer version of Reeve')).toBeInTheDocument()
-    expect(screen.queryByTitle('Lamp widget')).not.toBeInTheDocument()
+    const frame = openedPort(sayHello())
+
+    expect(frame.welcome.sdk).toBe(sdk)
+    frame.port.close()
   })
 
   it('merges the bindings into the configuration it hands over', () => {

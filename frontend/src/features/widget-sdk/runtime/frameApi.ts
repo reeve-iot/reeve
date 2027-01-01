@@ -1,50 +1,39 @@
-import type { Action, ResultOf } from '../contract/actions'
-import type { AnswerOf, Question } from '../contract/questions'
-import type { DeviceRef, Ref, ViewOf } from '../contract/refs'
-import type { LogLevel, Snapshot, Stop } from '../contract/sdk'
-import type { FrameAction, HistoryQuestion } from '../frame/messages'
+import type { DeviceCommand, HistoryAnswer, Reeve, ReeveWidget } from '../contract/frame'
+import type { FrameAction } from '../frame/messages'
 import { logLine, type Connection } from './connect'
-
-export interface FrameSdk {
-  config: Record<string, unknown>
-  watch: <R extends Ref>(ref: R, listener: (snapshot: Snapshot<ViewOf<R, 'frame'>>) => void) => Stop
-  query: <Q extends Question>(question: Q) => Promise<AnswerOf<Q>>
-  act: <A extends Action>(action: A) => Promise<ResultOf<A>>
-  log: (level: LogLevel, message: string) => void
-}
 
 function asError(reason: string): never {
   throw new Error(reason)
 }
 
-function frameSdk(connection: Connection): FrameSdk {
+function frameSdk<Config>(connection: Connection): ReeveWidget<Config> {
   return {
-    config: connection.config,
-    watch: <R extends Ref>(ref: R, listener: (snapshot: Snapshot<ViewOf<R, 'frame'>>) => void) =>
+    config: connection.config as Config,
+    watch: (ref, listener) =>
       connection.watch(
-        (n) => ({ type: 'watch', n, ref: ref as DeviceRef }),
+        (n) => ({ type: 'watch', n, ref }),
         (answer) => {
-          if (answer.type === 'snapshot') listener(answer.snapshot as Snapshot<ViewOf<R, 'frame'>>)
+          if (answer.type === 'snapshot') listener(answer.snapshot)
           else if (answer.type === 'error') listener({ status: 'failed', message: answer.message })
         },
       ),
-    query: <Q extends Question>(question: Q) =>
+    query: (question) =>
       connection
-        .ask((n) => ({ type: 'query', n, question: question as HistoryQuestion }))
-        .then((result) => result as AnswerOf<Q>, asError),
-    act: <A extends Action>(action: A) =>
-      connection
-        .ask((n) => ({ type: 'act', n, action: action as FrameAction }))
-        .then((result) => result as ResultOf<A>, asError),
+        .ask((n) => ({ type: 'query', n, question }))
+        .then((result) => result as HistoryAnswer, asError),
+    act: (command: DeviceCommand) => {
+      const action: FrameAction = { ...command, form: 'byValue' }
+      return connection.ask((n) => ({ type: 'act', n, action })).then(() => undefined, asError)
+    },
     log: (level, message) => logLine(connection, level, message),
   }
 }
 
-export function frameApi(connection: Promise<Connection>) {
+export function frameApi(connection: Promise<Connection>): Reeve {
   return {
-    connect: (): Promise<FrameSdk> =>
+    connect: <Config>() =>
       connection.then((opened) =>
-        opened.sdk === 2 ? frameSdk(opened) : asError('Declare "sdk": 2 in the manifest'),
+        opened.sdk === 2 ? frameSdk<Config>(opened) : asError('Declare "minSdkVersion" in the manifest'),
       ),
   }
 }

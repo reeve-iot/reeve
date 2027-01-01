@@ -210,7 +210,7 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 ### The widget host
 
-`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, `frame/` serves a sandboxed widget over a message port, `runtime/` is the script inside that frame, and `contract/` holds the types. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
+`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, `frame/` serves a sandboxed widget over a message port, `runtime/` is the script inside that frame, and `contract/` holds the types; `contract/frame.ts` holds the ones a widget author sees. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
 
 - Lint keeps `features/dashboard/widgets` off TanStack Query, `lib/api`, `lib/queryKeys`, `lib/fetchExternal`, the shared device readers and command modules, and the SignalR modules (a type may still be imported from a `use*RealtimeSync` module). A reader the host does not serve is a hook of its own feature: `features/weather/useWeather.ts` for the forecast, `features/widgets/useCustomWidgetManifest.ts` for an installed widget's manifest. Settings forms in `features/dashboard/configuration` read as pages do.
 - Lint also fixes the import direction: `contract` ← `host` ← `react` ← dashboard widgets, and `contract` ← `frame`. No layer imports from `features/dashboard`. `runtime` imports its own files and only types from `contract` and `frame/messages`.
@@ -341,7 +341,7 @@ Third-party widgets run as sandboxed iframes without same-origin. They use messa
 
 ### The frame
 
-`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview. The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration.
+`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview, whose placeholder device has every capability of the canonical catalogue with a made-up value (`placeholder.ts`). The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration.
 
 `/widget-sdk.js` is `features/widget-sdk/runtime` bundled alone into one classic script by `frontend/widget-runtime.ts`, both in a build and by the dev server. It ships neither React nor Zod.
 
@@ -363,11 +363,11 @@ Ending the login declines every waiting confirmation, so such a command is not s
 
 ### Security rules
 
-- The version is read from the manifest only, never from the frame: absent or `1`, or `2`. Any other value shows that the widget needs a newer version, and no frame.
+- The API version is read from the manifest only, never from the frame: a manifest with `minSdkVersion` gets version 2 (`window.reeve`), one without it version 1 (`ReeveWidgetSDK`). The browser does not compare the version it names.
 - Messages are parsed with strict Zod schemas. Only a device watch, a history query, a command by value, a log line and a height can be expressed.
 - Each message is checked in this order: schema, capability (version 2: `realtime`, `action-execute`, `history-query`), bound device, then the widget host with the viewer's own rights and the confirmation of critical commands. Version 1 watches a key and version 2 a device; the other form is refused as malformed.
 - The bound devices are the GUID values of the manifest's `Device` and `DeviceList` bindings, compared exactly.
-- A view sent to a frame carries no device model. A log line's text is an argument, never the format.
+- A view sent to a version 2 frame is `DeviceView` of `contract/frame.ts` and nothing more: no device model, descriptor or source. A version 2 history answer is cut to `HistoryAnswer` and a version 2 command answers nothing; version 1 receives the REST bodies. A log line's text is an argument, never the format.
 - A frame watches only what the widget asks for; nothing is read ahead for a bound device.
 
 ### Bindings and catalogue

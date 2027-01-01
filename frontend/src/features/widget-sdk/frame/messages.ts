@@ -1,7 +1,5 @@
 import type { Action } from '../contract/actions'
-import type { Question } from '../contract/questions'
-import type { DeviceView } from '../contract/refs'
-import type { LogLevel, Snapshot } from '../contract/sdk'
+import type { DeviceRef, DeviceView, HistoryQuestion, LogLevel, Snapshot } from '../contract/frame'
 
 export type FrameSdkVersion = 1 | 2
 
@@ -9,7 +7,7 @@ export type FrameCapability = 'realtime' | 'action-execute' | 'history-query'
 
 export type FrameAction = Extract<Action, { kind: 'deviceCommand'; form: 'byValue' }>
 
-export type HistoryQuestion = Extract<Question, { kind: 'history' }>
+export type { HistoryQuestion }
 
 export interface HelloMessage {
   type: 'reeve:hello'
@@ -22,7 +20,7 @@ export interface WelcomeMessage {
 }
 
 export type FrameMessage =
-  | { type: 'watch'; n: number; ref: { kind: 'device'; id: string }; key?: string }
+  | { type: 'watch'; n: number; ref: DeviceRef; key?: string }
   | { type: 'stop'; n: number }
   | { type: 'act'; n: number; action: FrameAction }
   | { type: 'query'; n: number; question: HistoryQuestion }

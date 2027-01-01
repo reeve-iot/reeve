@@ -1,24 +1,111 @@
-import type { DeviceRef, DeviceView, HostDeviceView } from '../contract/refs'
-import type { Snapshot, Stop } from '../contract/sdk'
+import type { CapabilityAvailability } from '../../../contracts/capabilityAvailability'
+import { getDeclaredCanonicalChannels } from '../../devices/controls/capabilityRendering'
+import type {
+  DeviceCapability,
+  DeviceRef,
+  DeviceValue,
+  DeviceView,
+  HistoryAnswer,
+  HistoryQuestion,
+  Snapshot,
+  Stop,
+} from '../contract/frame'
+import type { HostDeviceView } from '../contract/refs'
 import { legacyValue } from './legacyValue'
-import type { FrameAction, HistoryQuestion } from './messages'
+import type { FrameAction } from './messages'
 
 export interface FrameHost {
   watchDevice: (deviceId: string, listener: (snapshot: Snapshot<DeviceView>) => void) => Stop
   watchValue: (deviceId: string, key: string, listener: (snapshot: Snapshot<unknown>) => void) => Stop
-  query: (question: HistoryQuestion) => Promise<unknown>
+  query: (question: HistoryQuestion) => Promise<HistoryAnswer>
   act: (action: FrameAction) => Promise<unknown>
 }
 
 export interface ViewerHost {
   watch: (ref: DeviceRef, listener: (snapshot: Snapshot<HostDeviceView>) => void) => Stop
-  query: (question: HistoryQuestion) => Promise<unknown>
+  query: (question: HistoryQuestion) => Promise<HistoryAnswer>
   act: (action: FrameAction) => Promise<unknown>
 }
 
+function frameAvailability(availability: string): DeviceView['availability'] {
+  switch (availability) {
+    case 'Online':
+    case 'Offline':
+      return availability
+    case 'Orphaned':
+      return 'Offline'
+    default:
+      return 'Unknown'
+  }
+}
+
+function frameCapability(capability: CapabilityAvailability): DeviceCapability {
+  const { key, kind, label, controllable, isCritical } = capability
+  const common = { key, kind, label, controllable, isCritical }
+  switch (capability.kind) {
+    case 'Number': {
+      const { unit, min, max, step } = capability
+      return { ...common, unit, min, max, step }
+    }
+    case 'Enum':
+    case 'OpenEnum':
+    case 'TokenSet':
+      return { ...common, allowedTokens: capability.allowedTokens }
+    case 'Channel':
+      return {
+        ...common,
+        channels: getDeclaredCanonicalChannels(capability).map(({ index, label, controllable }) => ({
+          number: index,
+          label,
+          controllable,
+        })),
+      }
+    default:
+      return common
+  }
+}
+
+function frameValue(value: DeviceValue): DeviceValue {
+  if (typeof value !== 'object') return value
+  const { red, green, blue } = value
+  return { red, green, blue }
+}
+
 function frameView(view: HostDeviceView): DeviceView {
-  const { id, name, roomId, roomName, type, availability, freshness, silent, canControl, descriptor, values } = view
-  return { id, name, roomId, roomName, type, availability, freshness, silent, canControl, descriptor, values }
+  const { id, name, roomId, roomName, type, availability, silent, canControl, descriptor, values } = view
+  return {
+    id,
+    name,
+    roomId,
+    roomName,
+    type,
+    availability: frameAvailability(availability),
+    silent,
+    canControl,
+    capabilities: (descriptor?.capabilities ?? []).map(frameCapability),
+    values: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, frameValue(value)])),
+  }
+}
+
+export function frameHistory({ fromUtc, toUtc, telemetry, stateEvents }: HistoryAnswer): HistoryAnswer {
+  return {
+    fromUtc,
+    toUtc,
+    telemetry: telemetry.map(({ recordedAtUtc, metricName, unit, numericValue, textValue, boolValue }) => ({
+      recordedAtUtc,
+      metricName,
+      unit,
+      numericValue,
+      textValue,
+      boolValue,
+    })),
+    stateEvents: stateEvents.map(({ occurredAtUtc, stateProperty, previousValue, newValue }) => ({
+      occurredAtUtc,
+      stateProperty,
+      previousValue,
+      newValue,
+    })),
+  }
 }
 
 function mapReady<T, V>(snapshot: Snapshot<T>, map: (value: T) => V): Snapshot<V> {

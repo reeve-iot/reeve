@@ -1,9 +1,10 @@
 import type { CanonicalCapabilityStateValue } from '../../../contracts/capabilityAvailability'
 import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { isSilentDevice, silenceListing } from '../../devices/sensorSilence'
+import type { DeviceValue } from '../contract/frame'
 import type { DeviceView, HostDeviceView, RoomDeviceView } from '../contract/refs'
 
-function valueOf(entry: CanonicalCapabilityStateValue): unknown {
+function valueOf(entry: CanonicalCapabilityStateValue): DeviceValue | null | undefined {
   switch (entry.kind) {
     case 'Toggle':
       return entry.toggle
@@ -20,11 +21,11 @@ function valueOf(entry: CanonicalCapabilityStateValue): unknown {
   }
 }
 
-function valuesOf(device: TypedDeviceSummary | TypedDeviceDetail): Record<string, unknown> {
+function valuesOf(device: TypedDeviceSummary | TypedDeviceDetail): Record<string, DeviceValue> {
   return Object.fromEntries(
     Object.entries(device.canonicalState ?? {}).flatMap(([key, entry]) => {
       const value = entry === null ? undefined : valueOf(entry)
-      return value === undefined || value === null ? [] : [[key, value]]
+      return value === undefined || value === null ? [] : [[key, value] as const]
     }),
   )
 }

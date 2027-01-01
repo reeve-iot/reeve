@@ -1,6 +1,5 @@
 import { vi } from 'vitest'
-import type { DeviceView } from '../features/widget-sdk/contract/refs'
-import type { Snapshot } from '../features/widget-sdk/contract/sdk'
+import type { DeviceView, Snapshot } from '../features/widget-sdk/contract/frame'
 import type { FrameHost } from '../features/widget-sdk/frame/frameHost'
 import type { HostMessage, WelcomeMessage } from '../features/widget-sdk/frame/messages'
 
@@ -29,7 +28,12 @@ export function fakeHost() {
     watchValue: vi.fn((id: string, key: string, listener: (snapshot: Snapshot<unknown>) => void) =>
       open(id, key, listener),
     ),
-    query: vi.fn<FrameHost['query']>(async () => ({ telemetry: [] })),
+    query: vi.fn<FrameHost['query']>(async () => ({
+      fromUtc: '2026-06-01T00:00:00Z',
+      toUtc: '2026-06-02T00:00:00Z',
+      telemetry: [],
+      stateEvents: [],
+    })),
     act: vi.fn<FrameHost['act']>(async () => ({ status: 'Accepted' })),
   }
   return { host, watches }

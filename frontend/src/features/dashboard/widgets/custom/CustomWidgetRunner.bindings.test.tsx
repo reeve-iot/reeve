@@ -149,10 +149,9 @@ describe('CustomWidgetRunner on the widget frame', () => {
   })
 
   it.each([
-    ['declares version 2 without action-execute', { sdk: 2, capabilities: ['realtime'] }, 'error', []],
-    ['declares version 2 with action-execute', { sdk: 2, capabilities: ['action-execute'] }, 'result', ['command']],
-    ['declares version 1 explicitly', { sdk: 1, capabilities: [] }, 'result', ['command']],
-    ['declares no version', { capabilities: [] }, 'result', ['command']],
+    ['asks for an SDK and not action-execute', { minSdkVersion: '1.20.0', capabilities: ['realtime'] }, 'error', []],
+    ['asks for an SDK and action-execute', { minSdkVersion: '1.20.0', capabilities: ['action-execute'] }, 'result', ['command']],
+    ['asks for no SDK', { capabilities: [] }, 'result', ['command']],
   ])('lets a widget that %s command as its manifest says', async (_name, declared, answer, sent) => {
     manifest = { ...manifest, ...declared }
     renderRunner(boundWidget(lamp))
@@ -162,14 +161,6 @@ describe('CustomWidgetRunner on the widget frame', () => {
 
     expect(await frame.answerTo(1)).toMatchObject([{ type: answer }])
     expect(requests.filter((request) => request === 'command')).toEqual(sent)
-  })
-
-  it('shows no frame for a manifest of a newer version', async () => {
-    manifest = { ...manifest, sdk: 3 }
-    renderRunner(boundWidget(lamp))
-
-    expect(await screen.findByText('This widget needs a newer version of Reeve')).toBeInTheDocument()
-    expect(screen.queryByTitle('Hello World')).not.toBeInTheDocument()
   })
 
   it('starts the widget again with the new binding when the binding changes while it runs', async () => {

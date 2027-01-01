@@ -1,6 +1,6 @@
 import { currentSessionGeneration, isSessionGenerationStale } from '../../../lib/queryClient'
-import type { Snapshot, Stop } from '../contract/sdk'
-import type { FrameHost } from './frameHost'
+import type { Snapshot, Stop } from '../contract/frame'
+import { frameHistory, type FrameHost } from './frameHost'
 import { frameMessageSchema } from './messageSchemas'
 import type { FrameCapability, FrameMessage, FrameSdkVersion, HostMessage, WelcomeMessage } from './messages'
 
@@ -22,6 +22,8 @@ export interface FrameSession {
 }
 
 type Watch = Extract<FrameMessage, { type: 'watch' }>
+type Act = Extract<FrameMessage, { type: 'act' }>
+type Query = Extract<FrameMessage, { type: 'query' }>
 
 interface Connection {
   port: MessagePort
@@ -197,6 +199,12 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
     }
   }
 
+  const act = ({ action }: Act): Promise<unknown> =>
+    sdk === 2 ? host.act(action).then(() => undefined) : host.act(action)
+
+  const query = ({ question }: Query): Promise<unknown> =>
+    sdk === 2 ? host.query(question).then(frameHistory) : host.query(question)
+
   const serve = (connection: Connection, message: FrameMessage) => {
     switch (message.type) {
       case 'watch':
@@ -209,10 +217,10 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
         return
       }
       case 'act':
-        void answer(connection, message.n, () => host.act(message.action), 'Action failed')
+        void answer(connection, message.n, () => act(message), 'Action failed')
         return
       case 'query':
-        void answer(connection, message.n, () => host.query(message.question), 'History query failed')
+        void answer(connection, message.n, () => query(message), 'History query failed')
         return
       case 'log':
         console.log('[Widget:%s] %s:', widgetId, message.level, message.message)

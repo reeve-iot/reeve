@@ -8,7 +8,7 @@ interface Subscription {
   delivered: { value: unknown } | null
 }
 
-const DECLARES_VERSION_2 = 'This widget declares "sdk": 2 in the manifest: use window.reeve.connect()'
+const DECLARES_VERSION_2 = 'This widget declares "minSdkVersion" in the manifest: use window.reeve.connect()'
 
 function commandValues(action: string, params: unknown): Record<string, unknown> {
   if (params !== null && typeof params === 'object' && !Array.isArray(params)) {

@@ -1,6 +1,7 @@
 import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
+import type { DeviceRef, DeviceValue } from './frame'
 
-export type DeviceRef = { kind: 'device'; id: string }
+export type { DeviceRef }
 export type RoomDevicesRef = { kind: 'roomDevices'; roomId: string }
 export type RoomsRef = { kind: 'rooms' }
 export type HelperRef = { kind: 'helper'; id: string }
@@ -21,7 +22,7 @@ export interface DeviceView {
   silent: boolean
   canControl: boolean
   descriptor: NonNullable<TypedDeviceSummary['availabilityDescriptor']> | null
-  values: Readonly<Record<string, unknown>>
+  values: Readonly<Record<string, DeviceValue>>
 }
 
 export interface HostDeviceView extends DeviceView {
@@ -75,10 +76,4 @@ export interface HostViews {
   cameraMotion: CameraMotionView
 }
 
-interface FrameViews extends Omit<HostViews, 'device' | 'roomDevices'> {
-  device: DeviceView
-  roomDevices: Omit<RoomDeviceView, 'model'>[]
-}
-
-export type ViewOf<R extends Ref, Side extends 'host' | 'frame' = 'host'> =
-  (Side extends 'host' ? HostViews : FrameViews)[R['kind']]
+export type ViewOf<R extends Ref> = HostViews[R['kind']]

@@ -1,6 +1,4 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import Box from '@mui/material/Box'
-import Typography from '@mui/material/Typography'
 import { useAuthStore } from '../../auth/authStore'
 import { boundDeviceIds, frameSdkVersion, type FrameBinding } from './bindings'
 import type { FrameHost } from './frameHost'
@@ -9,7 +7,7 @@ import { createFrameSession, type FrameSession, type FrameSessionOptions } from 
 
 export interface FrameManifest {
   displayName: string
-  sdk?: unknown
+  minSdkVersion?: string
   dataBindings: readonly FrameBinding[]
   capabilities: readonly string[]
 }
@@ -93,20 +91,10 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAt
 export function WidgetFrame(props: WidgetFrameProps) {
   const { widgetId, src, manifest, config, dataBindings, host, fitHeight = false, onMissing, frameAttributes } = props
   const userId = useAuthStore((state) => state.user?.id)
-  const sdk = frameSdkVersion(manifest.sdk)
-
-  if (sdk === null) {
-    return (
-      <Box sx={{ p: 2, color: 'errorText.main' }}>
-        <Typography variant="body2">This widget needs a newer version of Reeve</Typography>
-      </Box>
-    )
-  }
-
   const resolved = { ...config, ...dataBindings }
   const session: SessionSetup = {
     widgetId,
-    sdk,
+    sdk: frameSdkVersion(manifest.minSdkVersion),
     config: resolved,
     capabilities: manifest.capabilities,
     boundDeviceIds: boundDeviceIds(manifest.dataBindings, resolved),
