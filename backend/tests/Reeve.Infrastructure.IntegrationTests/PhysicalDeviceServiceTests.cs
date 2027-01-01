@@ -274,6 +274,24 @@ public sealed class PhysicalDeviceServiceTests
     }
 
     [Fact]
+    public async Task RemoveSourceAsync_on_a_device_without_an_active_source_announces_its_definition()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(RemoveSourceAsync_on_a_device_without_an_active_source_announces_its_definition));
+        await SeedViewerAsync(dbContext);
+        var deviceId = Guid.NewGuid();
+        var (main, backup) = SeedTwoSourceLight(dbContext, deviceId, activeBrightness: 10, standbyBrightness: 90);
+        var device = dbContext.LogicalDevices.Local.Single(d => d.Id == deviceId);
+        device.RecordSourceHealth(main, Reeve.Domain.Entities.SourceHealth.Offline, _now);
+        device.RecordSourceHealth(backup, Reeve.Domain.Entities.SourceHealth.Offline, _now);
+        await dbContext.SaveChangesAsync();
+        var definitions = new RecordingDefinitionAnnouncer();
+
+        await CreateWriteService(dbContext, definitions: definitions).RemoveSourceAsync(backup);
+
+        definitions.Announced.Should().Equal(deviceId);
+    }
+
+    [Fact]
     public async Task RemoveSourceAsync_of_the_only_source_tells_the_notifier_too()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(RemoveSourceAsync_of_the_only_source_tells_the_notifier_too));
@@ -804,7 +822,8 @@ public sealed class PhysicalDeviceServiceTests
 
     private LogicalDeviceService CreateWriteService(
         ReeveDbContext dbContext,
-        Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null)
+        Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
+        RecordingDefinitionAnnouncer? definitions = null)
         => new(
             dbContext,
             modelGate ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
@@ -816,7 +835,8 @@ public sealed class PhysicalDeviceServiceTests
             _authorizationService,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), _sourceRemovals,
             new NoWorkflowDraftRewrites(),
-            new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
+            new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
+            definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
 
     private sealed class RecordedSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

@@ -115,6 +115,8 @@ describe('an offline device about which nothing is known', () => {
 
     expect(screen.getByTestId('camera-device-control')).toBeInTheDocument()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.getByTestId('offline-badge')).toHaveTextContent('Offline')
+    expect(screen.queryByText(/Last state shown/)).not.toBeInTheDocument()
   })
 
   it('still shows the last press of a remote', () => {
@@ -132,5 +134,7 @@ describe('an offline device about which nothing is known', () => {
 
     expect(container.textContent).not.toContain('No recent events')
     expect(container.textContent).not.toContain('Unavailable')
+    expect(screen.getByTestId('offline-badge')).toHaveTextContent('Offline')
+    expect(screen.queryByText(/Last state shown/)).not.toBeInTheDocument()
   })
 })

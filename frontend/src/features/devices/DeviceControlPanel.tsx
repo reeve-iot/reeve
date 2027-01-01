@@ -102,6 +102,21 @@ function toneToChipColor(tone: ReturnType<typeof getHealthTone>): 'success' | 'w
   }
 }
 
+function OfflineNotice({ availability, showBadge, hasState }: { availability: string; showBadge: boolean; hasState: boolean }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+      {showBadge && (
+        <Chip label="Offline" size="small" color={toneToChipColor(getHealthTone(availability))} data-testid="offline-badge" />
+      )}
+      {hasState && (
+        <Typography variant="caption" color="textDisabled">
+          Last state shown — device is unreachable
+        </Typography>
+      )}
+    </Box>
+  )
+}
+
 export function DeviceControlPanel({
   device: given,
   canControl: canControlProp,
@@ -366,19 +381,11 @@ export function DeviceControlPanel({
             </Typography>
           )}
           {isOffline && !drawsNothing && showAvailabilityChrome && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-              {showOfflineBadge && (
-                <Chip
-                  label="Offline"
-                  size="small"
-                  color={toneToChipColor(getHealthTone(device.availability))}
-                  data-testid="offline-badge"
-                />
-              )}
-              <Typography variant="caption" color="textDisabled">
-                Last state shown — device is unreachable
-              </Typography>
-            </Box>
+            <OfflineNotice
+              availability={device.availability}
+              showBadge={showOfflineBadge}
+              hasState={device.canonicalState != null}
+            />
           )}
           <Box sx={isOffline && !isCamera ? { opacity: 0.5, pointerEvents: 'none' } : undefined}>
             {content}

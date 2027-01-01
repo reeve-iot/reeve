@@ -302,6 +302,10 @@ function tileCardSx(tone: Tone | null, isCamera: boolean, unavailable: boolean) 
   } as const
 }
 
+function tileDescriptor(device: TypedDeviceSummary) {
+  return device.canonicalState == null && isUnreachable(device.availability) ? null : device.availabilityDescriptor
+}
+
 function resolveTileModel(
   category: ReturnType<typeof normalizeDeviceCategory>,
   availabilityDescriptor: TypedDeviceSummary['availabilityDescriptor'],
@@ -369,8 +373,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const category = normalizeDeviceCategory(device.deviceType)
   const presented = presentedCategory(device)
   const { canonicalState, basicTilePreferences } = device
-  const availabilityDescriptor =
-    canonicalState == null && isUnreachable(device.availability) ? null : device.availabilityDescriptor
+  const availabilityDescriptor = tileDescriptor(device)
   const { entries, headline, primary } = useMemo(() => {
     return resolveTileModel(category, availabilityDescriptor, canonicalState, basicTilePreferences)
   }, [category, availabilityDescriptor, canonicalState, basicTilePreferences])

@@ -705,7 +705,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         bool logicalDeviceRemoved;
         RemovedDeviceSource removedSource;
         var modelRemovalRecorded = false;
-        var activeSourceSwitched = false;
+        LogicalDevice? survivor = null;
+        Guid? previousActiveSourceId = null;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -734,9 +735,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             else
             {
                 var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
-                var previousActiveSourceId = aggregate.ActiveSourceId;
+                previousActiveSourceId = aggregate.ActiveSourceId;
                 var detached = aggregate.DetachSource(sourceId, now);
-                activeSourceSwitched = ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId);
+                survivor = aggregate;
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
                 modelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(detached);
@@ -757,7 +758,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             return new RemovePhysicalDeviceResponse(sourceId, logicalDeviceId);
         }
 
-        if (activeSourceSwitched) await switches.AnnounceAsync([logicalDeviceId]);
+        if (survivor is not null) await AnnounceSwitchAsync(survivor, previousActiveSourceId);
         await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: false, cancellationToken);
         try
         {
