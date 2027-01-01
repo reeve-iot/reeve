@@ -713,13 +713,13 @@ EF Core is the only query translator. A statement is written in LINQ unless EF c
 
 - advisory-lock statements and row locks (`FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`, `FOR KEY SHARE`,
   `SKIP LOCKED`);
-- `INSERT … ON CONFLICT` upserts, including the `unnest` batch insert, and `UPDATE … RETURNING` queue claims;
+- `INSERT … ON CONFLICT` upserts that `Upsert` of FlexLabs.Upsert cannot express (a jsonb merge, the `unnest` batch insert, an entity split over two tables), and `UPDATE … RETURNING` queue claims;
 - recursive and data-modifying CTEs, window functions and ordered-set aggregates;
 - a FROM-less read of the database clock and jsonb merges over `jsonb_object_agg`/`jsonb_each`;
 - statements against tables outside the context's model, ADO.NET that runs before the service provider exists,
   and catalogue queries, DDL and DML on TimescaleDB internals.
 
-Such a statement stays SQL text, read through `FromSql` or `Database.SqlQuery<T>`. LINQ never moves work out of
+Such a statement stays SQL text, read through `FromSql` or `Database.SqlQuery<T>`. An upsert that writes the row it was given goes through `Upsert`, as one `INSERT … ON CONFLICT DO UPDATE`. LINQ never moves work out of
 the database: no client evaluation and no load-modify-save of what one statement did, because a split
 compare-and-set is a race. An upsert never lowers to `MERGE`. Converting a statement to LINQ keeps its rows,
 lock mode and single-statement atomicity, and `tools/sql-plan-compare` compares both plans. A new sequential scan on a large table, more chunks touched, more round trips or a slower median means the statement stays.
@@ -834,6 +834,10 @@ drops the view like any other change, and a write that changes nothing must not:
 checked for a [repeated announcement](device-model.md#a-repeated-announcement-is-skipped), so an unchanged announcement
 would be checked again forever. A fill that finishes after its view was dropped stays on that view. The stored times
 the device state writer moves do not drop a view; the device grain holds the newer captured time.
+
+No configuration group reads `device_capabilities`, so a raw write of it
+[declares none](#configuration-writes-are-announced-from-the-statements-themselves). The cache sees only tracked saves
+of it by itself: a bulk or raw write that changed a row calls `InvalidateAfterCommit` of the cache.
 
 The read of one device and the bulk read answer from these views, the configuration and access state and the device
 grain, and query no device table of their own. A field added to that answer is held by one of them.
@@ -1024,12 +1028,22 @@ Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:Repli
 
 ### Configuration writes are announced from the statements themselves
 
-A write service saves and does nothing else. `ConfigChangeInterceptor` watches the saves and the statements of `ReeveDbContext`, `WorkflowDbContext` and `WorkloadsDbContext`, collects the groups a transaction wrote and publishes them once it has committed. A rollback publishes nothing. `ConfigTables` names every table a group reads, with the columns that count.
+A write service saves and does nothing else. `ConfigChangeInterceptor` watches the saves and the statements of `ReeveDbContext`, `WorkflowDbContext` and `WorkloadsDbContext`, collects the groups a transaction wrote and publishes them once it has committed. A rollback publishes nothing. `ConfigTables` names every entity a group reads, with the properties that count. Nothing reads SQL text to learn what it writes; each kind of write says it in its own way.
 
-- A table or column that a group starts to read is added to `ConfigTables` in the same change.
-- A write to a table named there goes through one of the three contexts: a tracked save, `ExecuteUpdate`, `ExecuteDelete` or raw SQL run through EF. A command on a connection of its own is not seen.
-- A raw `INSERT` names its columns, because only the named ones count. An update of runtime columns only (health, timestamps, state values) announces nothing.
-- The expressions of `ConfigTables` live as long as the process, so they are built without `RegexOptions.NonBacktracking`, whose matching tables keep about 1 MB for each expression. They stay plain alternations between word boundaries, for which backtracking is linear in the length of the statement. Sonar rule S6444 is met by passing `Regex.InfiniteMatchTimeout`: a real timeout measures wall-clock time, so a paused process could lose the announcement of a committed write.
+| Write | Source of the groups |
+|---|---|
+| Tracked save | the change tracker: every group of an added or deleted entity, and the groups that watch a modified property |
+| `ExecuteUpdate`, `ExecuteDelete`, also those of the libraries | the entity and the setters of the LINQ expression, which EF puts into the statement as a tag when it compiles the query |
+| `Upsert` of FlexLabs.Upsert | every group of the entity, declared by the command runner |
+| Raw SQL | the call site |
+
+- An entity or property that a group starts to read is added to `ConfigTables` in the same change.
+- A new raw write of a watched column runs inside `db.WritingConfigAsync(ConfigGroup.X, () => …)`, which names its groups. A write that names several passes them as a list. A declaration holds for the commands the context runs during the call, and declarations do not nest. A declared command announces even when it changed no row. Raw SQL that writes only runtime columns (health, timestamps, state values) declares nothing.
+- A write goes through one of the three contexts. A command on a connection of its own is not seen, nor is a change the database makes by itself other than through a foreign key.
+- A delete also announces what its foreign keys change, as the EF model declares them: everything behind `Cascade`, and for `SetNull` the groups that watch the key's property.
+- A bulk statement that affected no row announces nothing.
+- A bulk statement names the property it sets directly (`row => row.Name`, or `EF.Property` with a constant name) and runs over an entity, not over a projection. When the entity is watched, any other shape of its setters throws when EF compiles the query, and a bulk statement over anything that is not an entity always throws.
+- The infrastructure and API integration tests check every raw command a context runs: one that writes a watched column without declaring its group fails. This covers only the paths a test runs.
 
 Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, which loads the attached helpers, so that their detachment is saved and announced beside the device.
 

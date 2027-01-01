@@ -9,6 +9,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Tests.Shared;
@@ -131,11 +132,11 @@ public sealed class LiveDetailReadTests(LiveDeviceWorld world) : IClassFixture<L
         var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
         var userId = await world.SeedMemberAsync();
         await using var database = world.Database();
-        await database.Database.ExecuteSqlAsync(
+        await database.ArrangeByHandAsync(() => database.Database.ExecuteSqlAsync(
             $"""
             DELETE FROM core.device_last_reports WHERE device_source_id = {device.SourceId};
             DELETE FROM core.device_current_states WHERE device_source_id = {device.SourceId}
-            """);
+            """));
         (await world.Grain(device.DeviceId).ReadAsync([device.SourceId])).Sources.Should().BeEmpty();
         var seen = DeviceRows.Start.AddMinutes(2);
         database.DeviceCurrentStates.Add(new DeviceCurrentState(device.SourceId, null, seen, seen));

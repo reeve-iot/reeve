@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Integrations;
@@ -101,7 +103,8 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
         object[] arguments = valueJson is null
             ? [logicalDeviceId, owningPluginInstanceId, now.UtcDateTime, key]
             : [logicalDeviceId, owningPluginInstanceId, now.UtcDateTime, key, valueJson];
-        var persisted = await db.Database.SqlQueryRaw<string>(sql, arguments).ToListAsync(ct).ConfigureAwait(false);
+        var persisted = await db.WritingConfigAsync(ConfigGroup.Matter, () => db.Database.SqlQueryRaw<string>(sql, arguments).ToListAsync(ct))
+            .ConfigureAwait(false);
         return JsonDocument.Parse(persisted[0]);
     }
 
@@ -117,7 +120,8 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
                     COALESCE({{KeptOf("t.metadata_json")}}, jsonb_build_object()) || COALESCE(EXCLUDED.metadata_json, jsonb_build_object()),
                     CASE WHEN EXCLUDED.metadata_json IS NULL THEN jsonb_build_object() END)
             """;
-        await db.Database.ExecuteSqlRawAsync(sql, [logicalDeviceId, pluginInstanceId, pluginMetadataJson!, now.UtcDateTime], ct).ConfigureAwait(false);
+        await db.WritingConfigAsync(ConfigGroup.Matter, () => db.Database.ExecuteSqlRawAsync(
+            sql, [logicalDeviceId, pluginInstanceId, pluginMetadataJson!, now.UtcDateTime], ct)).ConfigureAwait(false);
     }
 
     public async Task<bool> ClearPluginKeysAsync(Guid logicalDeviceId, DateTimeOffset now, CancellationToken ct)
@@ -137,7 +141,10 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
             )
             SELECT count(*) AS "Value" FROM removed
             """;
-        return (await db.Database.SqlQueryRaw<long>(sql, logicalDeviceId, now.UtcDateTime).ToListAsync(ct).ConfigureAwait(false))[0] > 0;
+        var removed = await db.WritingConfigAsync(
+            ConfigGroup.Matter, () => db.Database.SqlQueryRaw<long>(sql, logicalDeviceId, now.UtcDateTime).ToListAsync(ct))
+            .ConfigureAwait(false);
+        return removed[0] > 0;
     }
 
     public static async Task ReleasePluginInstanceAsync(
@@ -165,7 +172,8 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
             throw new InvalidOperationException("Releasing an instance's exposure runs inside the removal's transaction.");
         }
 
-        await db.Database.ExecuteSqlRawAsync(sql, [pluginInstanceId, skipped, now.UtcDateTime], ct).ConfigureAwait(false);
+        await db.WritingConfigAsync(ConfigGroup.Matter, () => db.Database.ExecuteSqlRawAsync(sql, [pluginInstanceId, skipped, now.UtcDateTime], ct))
+            .ConfigureAwait(false);
 
         var rewritten = db.ChangeTracker.Entries<DeviceCloudExposure>()
             .Where(entry => entry.State != EntityState.Deleted

@@ -59,14 +59,14 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
 
     public int NonQueryExecuted(DbCommand command, CommandExecutedEventData eventData, int result)
     {
-        PublishInBackground(AfterCommit(command.Transaction, WrittenBy(command, eventData)));
+        PublishInBackground(AfterCommit(command.Transaction, WrittenBy(command, eventData, result)));
         return result;
     }
 
     public async ValueTask<int> NonQueryExecutedAsync(
         DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
     {
-        await PublishAsync(AfterCommit(command.Transaction, WrittenBy(command, eventData))).ConfigureAwait(false);
+        await PublishAsync(AfterCommit(command.Transaction, WrittenBy(command, eventData, result))).ConfigureAwait(false);
         return result;
     }
 
@@ -151,10 +151,15 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
         }
     }
 
-    private static IReadOnlySet<ConfigGroup> WrittenBy(DbCommand command, CommandExecutedEventData eventData) =>
-        eventData.Context is null || eventData.CommandSource is CommandSource.SaveChanges or CommandSource.Migrations or CommandSource.LinqQuery
-            ? None
-            : ConfigTables.For(eventData.Context.Model).GroupsWrittenBy(command.CommandText);
+    internal static IReadOnlySet<ConfigGroup> WrittenBy(DbCommand command, CommandEventData eventData, int? affected = null) =>
+        eventData.CommandSource switch
+        {
+            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete when affected == 0 => None,
+            CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete => BulkWriteTagger.GroupsOf(command.CommandText) ?? None,
+            CommandSource.ExecuteSqlRaw or CommandSource.FromSqlQuery when eventData.Context is { } context =>
+                ConfigWriteDeclarations.DeclaredOn(context) ?? None,
+            _ => None,
+        };
 
     private IReadOnlySet<ConfigGroup> AfterCommit(DbTransaction? transaction, IReadOnlySet<ConfigGroup> groups)
     {

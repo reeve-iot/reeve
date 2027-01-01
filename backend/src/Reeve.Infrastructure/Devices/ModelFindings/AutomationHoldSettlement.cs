@@ -218,13 +218,11 @@ public static class AutomationHoldSettlement
         var automationId = plan.Automation.Id;
         foreach (var hold in plan.Place)
         {
-            await db.Database.ExecuteSqlAsync(
-                $"""
-                INSERT INTO automation.automation_holds (automation_id, reason, detail, placed_at, inputs_baseline_json)
-                VALUES ({automationId}, {hold.Reason}, CAST({hold.Detail} AS text), {now}, CAST({hold.BaselineInputs} AS text))
-                ON CONFLICT (automation_id, reason) DO UPDATE
-                SET detail = EXCLUDED.detail, inputs_baseline_json = EXCLUDED.inputs_baseline_json
-                """, cancellationToken).ConfigureAwait(false);
+            await db.AutomationHolds
+                .Upsert(new AutomationHold(automationId, hold.Reason, hold.Detail, now, hold.BaselineInputs))
+                .On(row => new { row.AutomationId, row.Reason })
+                .Exclude(row => row.PlacedAtUtc)
+                .RunAsync(cancellationToken).ConfigureAwait(false);
         }
 
         if (plan.Lift.Count > 0)

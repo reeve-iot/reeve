@@ -6,6 +6,7 @@ using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Alerts;
@@ -148,7 +149,7 @@ public sealed class AlertDeliveryOutboxStoreTests
         var rows = await SeedRowsAsync(db, 1);
         var store = new EfAlertDeliveryOutbox(db);
         var claimed = (await ClaimAsync(db)).Single();
-        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Superseded' WHERE id = {rows[0].Id}");
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Superseded' WHERE id = {rows[0].Id}"));
 
         (await store.RescheduleAsync(claimed.Id, claimed.ClaimToken!.Value, TimeSpan.FromSeconds(30), new TimeoutException())).Should().BeFalse();
         (await store.MarkSentAsync(claimed.Id, claimed.ClaimToken!.Value)).Should().BeFalse();
@@ -193,7 +194,7 @@ public sealed class AlertDeliveryOutboxStoreTests
         var claimed = (await ClaimAsync(db)).Single();
 
         (await store.BeginAttemptAsync(claimed.Id, Guid.NewGuid())).Should().BeNull();
-        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Superseded' WHERE id = {rows[0].Id}");
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Superseded' WHERE id = {rows[0].Id}"));
         (await store.BeginAttemptAsync(claimed.Id, claimed.ClaimToken!.Value)).Should().BeNull();
     }
 
@@ -202,8 +203,8 @@ public sealed class AlertDeliveryOutboxStoreTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var rows = await SeedRowsAsync(db, 3);
-        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Sent', completed_at_utc = now() - interval '8 days' WHERE id = {rows[0].Id}");
-        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Failed', completed_at_utc = now() - interval '6 days' WHERE id = {rows[1].Id}");
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Sent', completed_at_utc = now() - interval '8 days' WHERE id = {rows[0].Id}"));
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Failed', completed_at_utc = now() - interval '6 days' WHERE id = {rows[1].Id}"));
 
         (await new EfAlertDeliveryOutbox(db).PurgeAsync()).Should().Be(1);
         var remaining = await db.AlertDeliveryOutbox.AsNoTracking().OrderBy(x => x.Id).ToListAsync();

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.RuntimeSettings;
 
 namespace Reeve.Infrastructure.ObjectStorage.Providers;
 
@@ -114,17 +115,13 @@ internal static class ProviderLocationLedger
     }
 
     public static async Task UpsertAsync(ReeveDbContext db, string key, string jsonValue, DateTimeOffset now, CancellationToken ct) =>
-        await db.Database.ExecuteSqlAsync(
-            $"""
-            INSERT INTO core.runtime_settings (category, key, value, sensitive, updated_utc, updated_by)
-            VALUES ({ObjectStorageStateCache.RuntimeSettingsCategory}, {key}, {jsonValue}::jsonb, false, {now}, NULL)
-            ON CONFLICT (category, key) DO UPDATE
-            SET value       = EXCLUDED.value,
-                sensitive   = EXCLUDED.sensitive,
-                updated_utc = EXCLUDED.updated_utc,
-                updated_by  = EXCLUDED.updated_by
-            """,
-            ct).ConfigureAwait(false);
+        await db.RuntimeSettings
+            .Upsert(new RuntimeSettingsEntity
+            {
+                Category = ObjectStorageStateCache.RuntimeSettingsCategory, Key = key, Value = jsonValue, UpdatedUtc = now,
+            })
+            .On(entity => new { entity.Category, entity.Key })
+            .RunAsync(ct).ConfigureAwait(false);
 
     public static async Task<IReadOnlyList<string>> CheckAsync(
         ReeveDbContext db,
