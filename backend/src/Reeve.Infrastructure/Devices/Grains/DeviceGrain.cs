@@ -1,23 +1,17 @@
-using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Placement;
 using Orleans.Runtime;
 using Orleans.Runtime.Placement;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Persistence;
-using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
 [KeepAlive, PreferLocalPlacement]
 internal sealed partial class DeviceGrain(
-    IApplicationScopes scopes,
+    DeviceWakeLoader wakes,
     IApplicationClock clock,
     DeviceStateWriter writer,
-    IMachineRunStore runs,
     ISiloStatusOracle silos,
     ILogger<DeviceGrain> logger) : Grain, IDeviceGrain, IGrainMigrationParticipant
 {
@@ -46,10 +40,16 @@ internal sealed partial class DeviceGrain(
             return;
         }
 
-        await LearnSourcesAsync(cancellationToken);
-        foreach (var run in await StoredWaitingRuns.ReadAsync(runs, scopes, this.GetPrimaryKey(), logger, cancellationToken))
+        var wake = await wakes.LoadAsync(this.GetPrimaryKey(), cancellationToken);
+        Learn(wake.Sources);
+        foreach (var run in wake.Runs.Waiting)
         {
             waiting[run.ExecutionId] = run;
+        }
+
+        foreach (var run in wake.Runs.Undeclared)
+        {
+            LogPropertyNotDeclared(logger, run, this.GetPrimaryKey());
         }
     }
 
@@ -105,7 +105,7 @@ internal sealed partial class DeviceGrain(
     {
         if (reports.Any(report => !sources.ContainsKey(report.SourceId)))
         {
-            await LearnSourcesAsync(CancellationToken.None);
+            await LearnSourcesAsync();
         }
 
         var answers = new DeviceReportAnswer[reports.Length];
@@ -143,7 +143,7 @@ internal sealed partial class DeviceGrain(
     {
         if (sourceIds.Any(sourceId => !sources.ContainsKey(sourceId)))
         {
-            await LearnSourcesAsync(CancellationToken.None);
+            await LearnSourcesAsync();
         }
 
         ForgetExpiredCommands();
@@ -255,45 +255,31 @@ internal sealed partial class DeviceGrain(
         finished.RemoveAll(held => clock.Time.GetElapsedTime(held.ArrivedAt) >= FinishedCommandsHeldFor);
     }
 
-    private async Task LearnSourcesAsync(CancellationToken cancellationToken)
-    {
-        var deviceId = this.GetPrimaryKey();
-        await using var scope = scopes.Open();
-        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var stored = await database.DeviceSources
-            .AsNoTracking()
-            .Where(source => source.LogicalDeviceId == deviceId)
-            .Select(source => new
-            {
-                source.Id,
-                RawPayload = source.CurrentState!.RawPayloadJson,
-                TypedState = source.CurrentState.TypedStateJson,
-                CapturedAtUtc = (DateTimeOffset?)source.CurrentState.CapturedAtUtc,
-                ObservedAtUtc = source.CurrentState.SourceObservedAtUtc,
-                StateVersion = (long?)source.CurrentState.StateVersion,
-            })
-            .ToListAsync(cancellationToken);
+    private async Task LearnSourcesAsync() =>
+        Learn((await wakes.LoadSourcesAsync(this.GetPrimaryKey(), CancellationToken.None)).Sources);
 
+    private void Learn(StoredDeviceSource[] stored)
+    {
         foreach (var row in stored)
         {
-            using var rawPayload = row.RawPayload;
-            using var typedState = row.TypedState;
-            if (sources.ContainsKey(row.Id))
+            if (sources.ContainsKey(row.SourceId))
             {
                 continue;
             }
 
-            var version = (row.StateVersion ?? 0) + VersionLeap;
-            sources.Add(row.Id, new Source(version, row.CapturedAtUtc is { } capturedAtUtc
-                ? new HeldSourceState(row.Id, TextOf(rawPayload), TextOf(typedState), capturedAtUtc, row.ObservedAtUtc, version)
+            var version = row.StateVersion + VersionLeap;
+            sources.Add(row.SourceId, new Source(version, row.CapturedAtUtc is { } capturedAtUtc
+                ? new HeldSourceState(
+                    row.SourceId, row.RawPayloadJson, row.TypedStateJson, capturedAtUtc, row.ObservedAtUtc, version)
                 : null));
         }
     }
 
-    private static string? TextOf(JsonDocument? document) => document?.RootElement.GetRawText();
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "The states of device {DeviceId} could not be stored before its grain ended.")]
     private static partial void LogEndsWithoutStore(ILogger logger, Exception exception, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The workflow run {ExecutionId} waits on a property of device {DeviceId} that is not declared any more; it ends at its timeout.")]
+    private static partial void LogPropertyNotDeclared(ILogger logger, Guid executionId, Guid deviceId);
 
     private sealed record Source(long Version, HeldSourceState? State, bool Unstored = false);
 }

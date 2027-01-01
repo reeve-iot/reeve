@@ -557,18 +557,18 @@ next reading of every series would then be stored although it repeats the last o
 A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
 source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
 
-- **Activation**, unless [the grain has moved here](#the-grain-follows-the-active-source), reads the sources of the
-  device and their stored state in one query. Then it rebuilds the waiting runs from the wait index of the run store: one
-  lookup by the device id and, only when a run waits on the device, one by the keys of the catalogue properties and of
-  the declared channel members, with the owners of the runs found. A run whose property is not declared any more is named
-  in a warning and ends at its timeout. The grain reads no commands back, so such an activation starts without them.
+- **Activation**, unless [the grain has moved here](#the-grain-follows-the-active-source), asks the replica's
+  `DeviceWakeLoader` for the sources of the device with their stored state and for the waiting runs, which it rebuilds
+  from the wait index of the run store. A run whose property is not declared any more is named in a warning and ends at
+  its timeout. The grain reads no commands back, so such an activation starts without them.
 - **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
   replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
   report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
-  grain reads the sources of the device once more.
+  grain asks the loader for the sources of the device once more.
 - **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands, the
   waiting runs and the finished commands.
-  When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
+  When one of the named sources is unknown to the grain, it asks for the sources of the device once more, as `Report`
+  does.
 - **The state version** goes up by one with each accepted report, and a move keeps it. An activation that reads the
   database, and a source learned later, continue at the stored version plus 2^20. A version therefore does not go back
   when a replica is lost with states it had not stored, which matters to the [plugin pools](plugins.md) and the Matter
@@ -583,6 +583,22 @@ source's lock for half a minute. A reset that takes longer still finishes on the
   which does not answer keeps no grain from moving. When the states are not stored by the end, a warning names the
   device. An activation that reads the database then answers the stored state until the device reports again; a move
   takes the held state with it.
+
+#### Devices that wake together
+
+`DeviceWakeLoader`, one per replica, merges the database reads of the device grains that wake on it. One batch loads at
+a time, and everyone who asks meanwhile forms the next one. No timer or window delays a batch, and no result is kept
+after it is delivered.
+
+A batch reads the sources and stored states of all its devices with one statement, then looks up the wait index for the
+devices that are activating with one statement. When runs wait on some of them, it reads the declared channel members of
+those devices, looks the runs up by the keys of the catalogue properties and of the members, and reads the owners of the
+runs found in pages. The statements run one after another, off the grains' schedulers.
+
+A query starts only after each of its devices asked, so it sees everything the previous activation of that device
+stored. A grain whose device is already in the running batch therefore waits for the next one. A failed batch fails
+exactly the activations in it, and the next batch starts; the next call activates the grain again. An activation that is
+cancelled ends only its own wait.
 
 #### The grain follows the active source
 

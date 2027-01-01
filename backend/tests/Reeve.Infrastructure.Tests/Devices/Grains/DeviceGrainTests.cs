@@ -190,6 +190,28 @@ public sealed class DeviceGrainTests : IAsyncLifetime
             statement => statement.Should().Contain("INSERT INTO core.device_current_states"));
     }
 
+    [Fact]
+    public async Task A_grain_that_moves_with_its_state_loads_nothing_on_the_new_replica()
+    {
+        await ReportAsync(Report(21) with { TakenBy = cluster.Second });
+        await cluster.ArrivedOnSecondAsync(device);
+
+        await cluster.Grain(device).ReadAsync([source]);
+
+        cluster.Wakes.Of(device).Should().Equal(DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns);
+    }
+
+    [Fact]
+    public async Task A_source_the_grain_does_not_know_is_loaded_without_the_waiting_runs()
+    {
+        var added = await cluster.AddSourceAsync(device);
+
+        await cluster.Grain(device).ReadAsync([added]);
+
+        cluster.Wakes.Of(device).Should().Equal(
+            DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns, DeviceWakeParts.Sources);
+    }
+
     private static FinishedDeviceCommand Finished(string name) => new(
         Guid.NewGuid(), null, null, name, null, default, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
 

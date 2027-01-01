@@ -47,6 +47,8 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
 
     private GrainArrivals SecondArrivals { get; } = new();
 
+    public RecordedWakes Wakes { get; } = new();
+
     public UnreachableStateStore FirstStore { get; } = new();
 
     public UnreachableStateStore SecondStore { get; } = new();
@@ -88,6 +90,18 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
         return (device.Id, source.Id);
     }
 
+    public async Task<Guid> AddSourceAsync(Guid deviceId)
+    {
+        await using var scope = main.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var device = await db.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == deviceId);
+        var source = new DeviceSource(Guid.NewGuid(), Guid.NewGuid().ToString("N"), "Light", null, Time.GetUtcNow());
+        device.AttachSource(source, Time.GetUtcNow());
+        db.DeviceSources.Add(source);
+        await db.SaveChangesAsync();
+        return source.Id;
+    }
+
     public async ValueTask DisposeAsync()
     {
         FirstStore.Release();
@@ -126,7 +140,8 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
         builder.Services.AddSingleton<ILoggerFactory>(Logs);
         builder.Services.AddSingleton<IApplicationScopes>(new ApplicationScopes(main.GetRequiredService<IServiceScopeFactory>()));
         builder.Services.AddSingleton<IApplicationClock>(new ApplicationClock(Time));
-        builder.Services.AddSingleton(Substitute.For<IMachineRunStore>());
+        builder.Services.AddSingleton(new DeviceWakeLoader(Wakes.Over(
+            new StoredDeviceWakes(main.GetRequiredService<IServiceScopeFactory>(), Substitute.For<IMachineRunStore>()))));
         builder.Services.AddSingleton(_ => new DeviceStateWriter(
             writtenServices.GetRequiredService<IServiceScopeFactory>(), Time, NullLogger<DeviceStateWriter>.Instance));
         builder.Services.AddSingleton<IConfigureGrainContextProvider>(arrivals);
@@ -174,6 +189,30 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
                     break;
                 }
             }
+        }
+    }
+}
+
+internal sealed class RecordedWakes
+{
+    private readonly ConcurrentQueue<KeyValuePair<Guid, DeviceWakeParts>> asked = new();
+
+    public DeviceWakeParts[] Of(Guid deviceId) =>
+        [.. asked.Where(entry => entry.Key == deviceId).Select(entry => entry.Value)];
+
+    public IDeviceWakeQuery Over(IDeviceWakeQuery inner) => new Recording(inner, asked);
+
+    private sealed class Recording(IDeviceWakeQuery inner, ConcurrentQueue<KeyValuePair<Guid, DeviceWakeParts>> asked)
+        : IDeviceWakeQuery
+    {
+        public Task<IReadOnlyDictionary<Guid, DeviceWake>> LoadAsync(IReadOnlyDictionary<Guid, DeviceWakeParts> devices)
+        {
+            foreach (var device in devices)
+            {
+                asked.Enqueue(device);
+            }
+
+            return inner.LoadAsync(devices);
         }
     }
 }
