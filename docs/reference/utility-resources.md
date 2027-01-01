@@ -56,26 +56,26 @@ Reeve stores one amount per meter and UTC hour: the energy of a power meter, the
 the sum of the counter steps of a counter meter, with a mark for a counter reset or an estimate. An hour with no stored
 amount is one nothing is known about, and a measured zero is stored as zero.
 
-- An hour closes ten minutes after it ends and does not change afterwards. Only what is not stored yet, normally the
-  running hour, is computed from raw readings when a page is read.
+- An hour closes ten minutes after it ends and does not change afterwards, unless its meter is filled anew. Only what is
+  not stored yet, normally the running hour, is computed from raw readings when a page is read.
 - A reading that arrives after its hour has closed counts in the first open hour, if it is newer than the last reading
   already counted and at most two days older than that open hour.
 - A range, bucket or tariff boundary inside a stored hour divides its amount by time.
-- Stored hours are kept for 1825 days. A closed period therefore keeps its total after its raw readings are deleted.
-  The exception: changing a meter's device, property, unit or kind fills it anew, and the part older than raw telemetry
-  becomes an estimate.
+- Stored hours are kept for 1825 days. A closed period therefore keeps its total after its raw readings are deleted, as
+  long as its meter is not filled anew.
 - Deleting a meter deletes its stored hours.
 
-A new meter, and one whose device, property, unit or kind changed, is filled once from what telemetry holds. Until then
-its figures read 0 with `HistoryPending`, the home's use has no figure and the electricity figures are not broken down.
-A re-pointed meter keeps the hours before the first one its new source has readings for. Changing a meter's source loses
-the old source's use since the last closed hour, normally at most about seventy minutes.
+A new meter is filled once from what telemetry holds. Changing a meter's device, property, unit or kind fills it anew
+from the first hour its source has telemetry for, raw or aggregated by the hour; earlier hours stay as they are. Until a
+meter is filled its figures read 0 with `HistoryPending`, the home's use has no figure and the electricity figures are
+not broken down. Changing a meter's source loses the old source's use since the last closed hour, normally at most about
+seventy minutes.
 
-The part older than the raw telemetry is an estimate and is marked `PartialEstimate`. A counter takes the highest value
-of each aggregated hour at the hour's end and a delta meter the hour's sum, while a power meter takes the hour's average
-for the part of the hour its readings cover at their typical spacing and the hour's lowest value for the rest, also
-holding that value over hours without readings. In history filled from telemetry, at the upgrade or after a meter's source,
-unit or kind changed, a value holds until the next reading, however long the silence.
+The filled part older than the raw telemetry is an estimate and is marked `PartialEstimate`. A counter takes the highest
+value of each aggregated hour at the hour's end and a delta meter the hour's sum, while a power meter takes the hour's
+average for the part of the hour its readings cover at their typical spacing and the hour's lowest value for the rest,
+also holding that value over hours without readings. In history filled from telemetry, at the upgrade or after a meter's
+source, unit or kind changed, a value holds until the next reading, however long the silence.
 
 ## Tariffs
 
