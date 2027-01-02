@@ -234,7 +234,7 @@ public sealed class DashboardService(ReeveDbContext dbContext, IBusinessEvents e
             .Where(d => d.UserId == userId && personalIds.Keys.Contains(d.Id))
             .ToListAsync(ct);
 
-        foreach (var dashboard in personalDashboards)
+        foreach (var dashboard in personalDashboards.Where(d => d.SortOrder != personalIds[d.Id]))
         {
             dashboard.Update(dashboard.Name, dashboard.DefinitionJson, personalIds[dashboard.Id], systemClock.UtcNow);
         }

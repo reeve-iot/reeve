@@ -72,6 +72,34 @@ public sealed class HelperServiceTests
             "B -> A closes the A -> B edge that only the database knows about");
     }
 
+    [Fact]
+    public async Task A_new_expression_keeps_the_rows_of_the_dependencies_it_still_has()
+    {
+        await using var fixture = await CycleFixture.CreateAsync(
+            nameof(A_new_expression_keeps_the_rows_of_the_dependencies_it_still_has));
+        var replica = fixture.CreateReplicas(1).Single();
+        await replica.CreateAsync(Derived(fixture, "kept", "1 > 0"), CancellationToken.None);
+        await replica.CreateAsync(Derived(fixture, "dropped", "1 > 0"), CancellationToken.None);
+        await replica.CreateAsync(Derived(fixture, "added", "1 > 0"), CancellationToken.None);
+        var reader = await replica.CreateAsync(
+            Derived(fixture, "reader", "${helper.kept} == ${helper.dropped}"), CancellationToken.None);
+        var before = await RowsAsync();
+
+        await replica.UpdateAsync(reader.Id,
+            new HelperUpdateInput("reader", "{}", ExpressionBody: "${helper.kept} == ${helper.added}"), CancellationToken.None);
+
+        var after = await RowsAsync();
+        after.Should().HaveCount(2);
+        after.Should().ContainSingle(row => before.Contains(row));
+
+        async Task<List<(Guid Id, string Key)>> RowsAsync()
+        {
+            await using var db = new ReeveDbContext(fixture.DbOptions);
+            return (await db.HelperExpressionDependencies.AsNoTracking().Where(row => row.HelperId == reader.Id).ToListAsync())
+                .Select(row => (row.Id, row.DependencyKey)).ToList();
+        }
+    }
+
     private sealed class FreshContextScopeFactory(string connectionString) : IServiceScopeFactory
     {
         private readonly string _connectionString = connectionString;

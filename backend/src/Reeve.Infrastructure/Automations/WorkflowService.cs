@@ -123,17 +123,14 @@ public sealed class WorkflowService(
     public async Task<UpdateWorkflowResponse> UpdateWorkflowAsync(
         Guid userId, Guid workflowId, UpdateWorkflowRequest request, CancellationToken cancellationToken = default)
     {
-        await EnsureOwnedAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
+        var before = await ReadBeforeSaveAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
         WorkflowScriptingSwitch.Ensure(capabilities, request.DefinitionJson, "This workflow holds a C# script block and cannot be saved.");
         var folderId = WorkflowFolderMetadata.Read(request.HostMetadata);
         await ValidateFolderAsync(userId, folderId, cancellationToken).ConfigureAwait(false);
         var named = await expressionNames.ConvertAsync(userId, request.DefinitionJson, cancellationToken).ConfigureAwait(false);
         request = request with { DefinitionJson = named.Json! };
-        var unpublishedInputs = request.AutoPublish
-            ? await ReadUnpublishedInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false)
-            : null;
+        var unpublishedInputs = request.AutoPublish ? before.UnpublishedInputParametersJson : null;
         var hosts = Seams.ReeveWorkflowEditorTransaction.JoinsAnother(db, workflowDb);
-        var revisionBefore = request.AutoPublish ? 0 : await ReadRevisionAsync(workflowId, cancellationToken).ConfigureAwait(false);
         var calledPolicy = await JudgeCalledRunPolicyAsync(userId, workflowId, request, cancellationToken).ConfigureAwait(false);
 
         var settlement = settlements.Promotion(() => workflowId, unpublishedInputs);
@@ -155,7 +152,7 @@ public sealed class WorkflowService(
         }
 
         var judged = !request.AutoPublish && !hosts && result.VersionId is { } written && result.Workflow.DraftVersionId == written
-            && await ReadRevisionAsync(workflowId, CancellationToken.None).ConfigureAwait(false) == revisionBefore + 1;
+            && await ReadRevisionAsync(workflowId, CancellationToken.None).ConfigureAwait(false) == before.Revision + 1;
         var outcome = WorkflowSaveOutcomes.Of(result, request.AutoPublish, judged);
         var cascade = result.VersionPublished ? settlement.Cascade : null;
         ThrowIfPublishUnfinished(result, outcome);
@@ -381,12 +378,15 @@ public sealed class WorkflowService(
         }
     }
 
-    private Task<string?> ReadUnpublishedInputParametersAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken) =>
-        workflowDb.Workflows
+    private sealed record BeforeSave(int Revision, string? UnpublishedInputParametersJson);
+
+    private async Task<BeforeSave> ReadBeforeSaveAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken) =>
+        await workflowDb.Workflows
             .AsNoTracking()
-            .Where(w => w.Id == workflowId && w.CreatedByUserId == userId && w.CurrentVersion == null)
-            .Select(w => w.DraftVersion!.InputParametersJson)
-            .FirstOrDefaultAsync(cancellationToken);
+            .Where(w => w.Id == workflowId && w.CreatedByUserId == userId)
+            .Select(w => new BeforeSave(w.Revision, w.CurrentVersion == null ? w.DraftVersion!.InputParametersJson : null))
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+        ?? throw new WorkflowNotFoundException(workflowId);
 
     public async Task<WorkflowExportDto> ExportWorkflowAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken = default)
     {

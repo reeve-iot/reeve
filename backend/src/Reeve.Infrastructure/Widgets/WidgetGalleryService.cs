@@ -47,8 +47,11 @@ internal sealed class WidgetGalleryService(
 
         var allInstallKeys = await db.WidgetInstallations
             .AsNoTracking()
-            .Select(i => new { i.RepositoryId, i.WidgetId })
+            .Select(i => new { i.RepositoryId, i.WidgetId, i.InstalledVersion, i.InstalledUtc })
             .ToListAsync(cancellationToken);
+        var latestVersions = allInstallKeys
+            .GroupBy(i => (i.RepositoryId, i.WidgetId))
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(i => i.InstalledUtc).First().InstalledVersion);
 
         var aggregator = WidgetInstallationCountAggregator.From(
             allInstallKeys.Select(i => (i.RepositoryId, i.WidgetId)));
@@ -72,13 +75,7 @@ internal sealed class WidgetGalleryService(
             if (!MatchesCategory(filter, manifestEntry, category) || !MatchesSearch(filter, manifestEntry))
                 continue;
 
-            var latestInstall = await db.WidgetInstallations
-                .AsNoTracking()
-                .Where(i => i.RepositoryId == entry.RepositoryId && i.WidgetId == entry.WidgetId)
-                .OrderByDescending(i => i.InstalledUtc)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            var installedVersion = latestInstall?.InstalledVersion;
+            var installedVersion = latestVersions.GetValueOrDefault((entry.RepositoryId, entry.WidgetId));
 
             if (!MatchesCompatibility(filter, extendedManifest, sdk))
                 continue;
