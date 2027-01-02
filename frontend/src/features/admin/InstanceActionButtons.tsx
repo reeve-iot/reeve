@@ -174,8 +174,6 @@ export function InstanceActionButtons({ instance }: InstanceActionButtonsProps) 
           initialFlow={{ flowId: actionFlowState.flowId, step: actionFlowState.step }}
           restartFlow={() => apiClient.actionFlow.start(instance.id, actionFlowState.actionId)}
           onClose={() => setActionFlowState(null)}
-          onComplete={() => {
-          }}
           consent={null}
         />
       ) : null}

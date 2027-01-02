@@ -34,7 +34,7 @@ interface ConfigFlowDialogProps {
   pluginTypeId: string
   pluginDisplayName: string
   onClose: () => void
-  onComplete: (pluginInstanceId: string) => void
+  onComplete?: (pluginInstanceId: string) => void
   initialFlow?: { flowId: string; step: ConfigFlowStep } | null
   title?: string
   restartFlow?: () => Promise<{ flowId: string; step: ConfigFlowStep }>
@@ -426,7 +426,7 @@ export function ConfigFlowDialog({
           const next = flowStateAfterSubmit(response, flowState, answers)
           if (next === null) return
           setFlowState(next)
-          if (next.phase === 'done') onComplete(next.pluginInstanceId)
+          if (next.phase === 'done') onComplete?.(next.pluginInstanceId)
         },
         onError: (error) => {
           setFlowState(flowStateAfterSubmitError(error, flowId))

@@ -56,15 +56,11 @@ export function RetainedDataPanel({ canApprove, canManage }: { canApprove: boole
   const [dismissTarget, setDismissTarget] = useState<RetainedVolumeSummary | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  function invalidate() {
-  }
-
   const purgeMutation = useMutation({
     mutationFn: (id: string) => apiClient.workloads.retainedVolumes.purge(id),
     onSuccess: () => {
       setPurgeTarget(null)
       setActionError(null)
-      invalidate()
     },
     onError: (error: Error) => {
       setPurgeTarget(null)
@@ -77,7 +73,6 @@ export function RetainedDataPanel({ canApprove, canManage }: { canApprove: boole
     onSuccess: () => {
       setDismissTarget(null)
       setActionError(null)
-      invalidate()
     },
     onError: (error: Error) => {
       setDismissTarget(null)
