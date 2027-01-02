@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Stack from '@mui/material/Stack'
@@ -13,7 +13,6 @@ import { LOGICAL_DEVICE_TABS } from '../../layout/pageTabsConfig'
 import { MergeSuggestionCard, type MergeRequest, type MergeSideState } from './MergeSuggestionCard'
 
 export function MergeSuggestionsPage() {
-  const queryClient = useQueryClient()
   const [mergeErrors, setMergeErrors] = useState<Record<string, string>>({})
 
   const suggestionsQuery = useQuery({
@@ -85,7 +84,6 @@ export function MergeSuggestionsPage() {
 
   const dismissMutation = useMutation({
     mutationFn: (id: string) => apiClient.mergeSuggestions.dismiss(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mergeSuggestions }),
   })
 
   const mergeMutation = useMutation({
@@ -98,10 +96,6 @@ export function MergeSuggestionsPage() {
         delete next[suggestionId]
         return next
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.mergeSuggestions })
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-    },
     onError: (error: Error, variables) =>
       setMergeErrors((previous) => ({ ...previous, [variables.suggestionId]: error.message })),
   })

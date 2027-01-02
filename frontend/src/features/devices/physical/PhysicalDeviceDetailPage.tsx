@@ -170,11 +170,8 @@ function usePhysicalDevicePage() {
       setRemoveConfirmOpen(false)
 
       queryClient.removeQueries({ queryKey: queryKeys.physicalDevice(sourceId ?? ''), exact: true })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
 
       if (result.removedLogicalDeviceId) {
-        void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
         void navigate('/app/devices')
         return
       }
@@ -183,7 +180,6 @@ function usePhysicalDevicePage() {
         void navigate('/app/devices')
         return
       }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.logicalDevices.detail(logicalDeviceId) })
       void navigate(`/app/logical-devices/${logicalDeviceId}`)
     },
     onError: (error) => {

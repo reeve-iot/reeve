@@ -13,6 +13,7 @@ import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { DIAGNOSTICS_STORAGE_KEY } from '../components/diagnosticsBlocks'
 import { resetViewModeStore, useViewModeStore } from '../../viewMode/viewModeStore'
+import { changesFrom } from '../../../test/changes'
 
 const STANDBY = `/app/devices/sources/${testIds.sourceKitchenGh}`
 const PRIMARY = `/app/devices/sources/${testIds.sourceKitchenZ2m}`
@@ -392,6 +393,7 @@ describe('PhysicalDeviceDetailPage — rename', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('heading', { name: 'Ceiling feed' })).toBeInTheDocument()
 
+    await changesFrom()('Device')
     await waitFor(async () =>
       expect((await sourcesOf()).find((source) => source.id === testIds.sourceKitchenGh)?.displayName).toBe('Ceiling feed'),
     )
@@ -414,8 +416,8 @@ describe('PhysicalDeviceDetailPage — rename', () => {
     expect(await renameBodies[0]).toEqual({ friendlyName: 'Kitchen Ceiling Feed' })
 
     expect(await screen.findByRole('heading', { name: 'Kitchen Ceiling Feed' })).toBeInTheDocument()
-    expect(gets.detail).toBe(1)
-    expect(gets.list).toBe(2)
+    await changesFrom()('Device')
+    await waitFor(() => expect(gets.list).toBe(2))
 
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Physical devices' }))
     expect(await screen.findByText('Kitchen Ceiling Feed')).toBeInTheDocument()
@@ -577,24 +579,6 @@ describe('PhysicalDeviceDetailPage — remove', () => {
     )
   })
 
-  it('leaves the typed-devices inventory stale when a surviving sibling was promoted', async () => {
-    queryClient.setQueryData(queryKeys.typedDevices, [{ id: testIds.logicalKitchenLight }])
-    expect(queryClient.getQueryState(queryKeys.typedDevices)?.isInvalidated).toBe(false)
-
-    const { router } = await renderApp({ path: STANDBY })
-    expect(await screen.findByRole('heading', { name: 'Kitchen Light Cloud' })).toBeInTheDocument()
-    await chooseFromMenu('Remove source')
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove source permanently' }))
-
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        `/app/logical-devices/${testIds.logicalKitchenLight}`,
-      ),
-    )
-    expect(queryClient.getQueryState(queryKeys.typedDevices)?.isInvalidated).toBe(true)
-    expect(router.state.location.pathname).not.toBe('/app/devices')
-  })
-
   it('navigates to the physical inventory when the last source took the device with it', async () => {
     const { router } = await renderApp({ path: ONLY_SOURCE })
 
@@ -604,6 +588,7 @@ describe('PhysicalDeviceDetailPage — remove', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/app/devices'))
     expect(await screen.findByText('Kitchen Light Zigbee')).toBeInTheDocument()
+    await changesFrom()('Device')
     await waitFor(() => expect(screen.queryByText('Hall Sensor Zigbee')).not.toBeInTheDocument())
   })
 

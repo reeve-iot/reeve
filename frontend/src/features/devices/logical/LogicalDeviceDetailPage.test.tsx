@@ -984,7 +984,6 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
     expect(payload.capabilityFriendlyNames?.['outlet.channels[8].isOn']).toBe('Named socket')
   })
 
-
   it('prefills the freshness window with the value currently in force', async () => {
     mockDetail(buildDetail({ deviceType: 'Sensor', freshnessTtlSecondsEffective: 1800, freshnessTtlSecondsOverride: null }))
 
@@ -1219,63 +1218,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
   })
 })
 
-describe('LogicalDeviceDetailPage typed-list invalidation', () => {
-  function mockKitchenLight() {
-    answerDevice(typedDeviceDetailsFixture[testIds.logicalKitchenLight])
-    vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.logicalKitchenLight])
-    vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
-  }
-
-  it('invalidates the typed device LIST after a rename, not just this device’s own entry', async () => {
-    const user = setupUser()
-    mockKitchenLight()
-    const rename = vi.spyOn(apiClient.logicalDevices, 'rename').mockResolvedValue(undefined)
-
-    await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
-    await screen.findByText('At a glance')
-
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-    const invalidatedKeys = () => invalidate.mock.calls.map((call) => call[0]?.queryKey)
-
-    await user.click(await screen.findByTestId('device-rename-button'))
-    const dialog = await screen.findByRole('dialog')
-    const field = within(dialog).getByLabelText(/friendly name/i)
-    await user.clear(field)
-    await user.type(field, 'Pantry Light')
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
-
-    await vi.waitFor(() => expect(rename).toHaveBeenCalledTimes(1))
-    expect(rename).toHaveBeenCalledWith(testIds.logicalKitchenLight, { friendlyName: 'Pantry Light' })
-
-    await vi.waitFor(() => {
-      expect(invalidatedKeys()).toContainEqual([...queryKeys.typedDevices])
-    })
-    expect(invalidatedKeys()).toContainEqual(['logical-devices'])
-  })
-
-  it('invalidates the typed device LIST after a room assignment too', async () => {
-    const user = setupUser()
-    mockKitchenLight()
-    const assignRoom = vi.spyOn(apiClient.logicalDevices, 'assignRoom').mockResolvedValue(undefined)
-
-    await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
-    await screen.findByText('At a glance')
-
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-    const invalidatedKeys = () => invalidate.mock.calls.map((call) => call[0]?.queryKey)
-
-    await chooseFromMenu('Change room')
-    const dialog = await screen.findByRole('dialog')
-    await user.selectOptions(within(dialog).getByRole('combobox'), roomsFixture[1].id)
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
-
-    await vi.waitFor(() => expect(assignRoom).toHaveBeenCalledTimes(1))
-
-    await vi.waitFor(() => {
-      expect(invalidatedKeys()).toContainEqual([...queryKeys.typedDevices])
-    })
-  })
-
+describe('LogicalDeviceDetailPage with model findings', () => {
   describe('model findings', () => {
     const otherDevice = '99999999-9999-4999-8999-999999999999'
     const finding = (id: string, objectType: string, message: string) => ({

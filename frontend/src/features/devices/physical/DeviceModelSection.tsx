@@ -136,15 +136,10 @@ function renderAppliedChanges({ event, eventsQuery }: Rediscovery) {
 }
 
 function renderRediscoveryApplied(rediscovery: Rediscovery) {
-  const { job, phase } = rediscovery
-  if (phase !== 'applied') return null
+  if (rediscovery.phase !== 'applied') return null
   return (
     <Stack spacing={1.5}>
-      <Alert severity={job?.revalidation === 'pending' ? 'info' : 'success'} role="status">
-        {job?.revalidation === 'pending'
-          ? 'The new model is applied. Dependent automations, scenes and workflows are still being checked, and the findings below update when that finishes.'
-          : 'The new model is applied and everything that uses this device has been checked.'}
-      </Alert>
+      <Alert severity="success" role="status">The new model is applied.</Alert>
       {renderAppliedChanges(rediscovery)}
     </Stack>
   )

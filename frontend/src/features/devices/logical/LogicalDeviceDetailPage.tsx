@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -128,7 +128,6 @@ const MERGE_CANDIDATE_PAGE_SIZE = 50
 function useLogicalDevicePage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const showDiagnostics = useDiagnosticsVisible()
 
@@ -175,28 +174,22 @@ function useLogicalDevicePage() {
 
   const promoteMutation = useMutation({
     mutationFn: (sourceId: string) => apiClient.logicalDevices.promotePrimary(id!, sourceId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const detachMutation = useMutation({
     mutationFn: (sourceId: string) => apiClient.logicalDevices.detachSource(id!, sourceId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const failoverMutation = useMutation({
     mutationFn: (policy: FailoverPolicy) => apiClient.logicalDevices.setFailoverPolicy(id!, { policy }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const renameMutation = useMutation({
     mutationFn: (friendlyName: string) => apiClient.logicalDevices.rename(id!, { friendlyName }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setRenameOpen(false)
     },
     onError: handleMutationError,
@@ -205,8 +198,6 @@ function useLogicalDevicePage() {
   const assignRoomMutation = useMutation({
     mutationFn: (roomId: string | null) => apiClient.logicalDevices.assignRoom(id!, { roomId }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
       setRoomOpen(false)
     },
     onError: handleMutationError,
@@ -214,14 +205,12 @@ function useLogicalDevicePage() {
 
   const reorderMutation = useMutation({
     mutationFn: (orderedSourceIds: string[]) => apiClient.logicalDevices.reorderPriorities(id!, { orderedSourceIds }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const mergeMutation = useMutation({
     mutationFn: (sourceLogicalDeviceId: string) => apiClient.logicalDevices.merge(id!, sourceLogicalDeviceId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setMergeOpen(false)
     },
     onError: handleMutationError,
@@ -231,8 +220,6 @@ function useLogicalDevicePage() {
     mutationFn: () => apiClient.logicalDevices.remove(id!),
     onSuccess: () => {
       setRemoveConfirmOpen(false)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       void navigate('/app/logical-devices')
     },
     onError: (error: Error) => {
