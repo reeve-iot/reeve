@@ -259,7 +259,7 @@ internal sealed class BlueprintInstallationUpdater(
                 .ConfigureAwait(false) ?? exportDto.Name,
             DefinitionJson = resolvedJson,
         };
-        resolvedExport = await workflowRerender.MigrateAsync(resolvedExport, cancellationToken).ConfigureAwait(false);
+        resolvedExport = await workflowRerender.MigrateAsync(change.Gate.UserId, resolvedExport, cancellationToken).ConfigureAwait(false);
         await entryGate.GateResolvedAsync(change.Gate, resolvedExport.DefinitionJson, cancellationToken);
 
         return await installationRerender.ApplyAsync(

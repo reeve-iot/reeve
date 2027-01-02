@@ -590,7 +590,8 @@ public sealed class BlueprintScheduledSyncTests
             WorkflowContextForTests.TransactionFor(db),
             workflowService: null!, draftPublisher: null!, compiler: null!, workflowSecrets: null!, audit, clock, httpClientFactory, bindingValidator,
             options, provider, authorizationService, hostPolicy, credentialStore, ssrfGuard,
-            Substitute.For<IBlockedEgressRecorder>(), BlueprintAuditScopeFactory.ServingWriter(audit), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), repositorySyncs: SyncsFor(db, handler, unitStorage), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            Substitute.For<IBlockedEgressRecorder>(), BlueprintAuditScopeFactory.ServingWriter(audit), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), repositorySyncs: SyncsFor(db, handler, unitStorage), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance,
+            WorkflowContextForTests.NamesFor(db));
     }
 
     private static DirectRepositorySyncs SyncsFor(

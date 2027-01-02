@@ -75,7 +75,8 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
         service = new WorkflowService(
             db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
             audit, WorkflowContextForTests.SettlementsFor(db),
-            secrets, DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            secrets, DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
     }
 
     public async ValueTask DisposeAsync()

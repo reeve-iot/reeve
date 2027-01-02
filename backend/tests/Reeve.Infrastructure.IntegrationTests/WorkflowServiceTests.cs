@@ -99,7 +99,7 @@ public sealed class WorkflowServiceTests
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
     }
 
     private WorkflowService CreateServiceWithNotifyBlock(Reeve.Infrastructure.Persistence.ReeveDbContext db,
@@ -107,21 +107,21 @@ public sealed class WorkflowServiceTests
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db, events ?? new RecordedEvents(), _clock), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db, events ?? new RecordedEvents(), _clock), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
     }
 
     private WorkflowService CreateServiceWithDeviceBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _deviceBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _deviceBlockRegistry), _clock, _deviceBlockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_deviceBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            WorkflowContextForTests.CatalogOver(db, _deviceBlockRegistry), _clock, _deviceBlockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_deviceBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
     }
 
     private WorkflowService CreateServiceWithBuiltInBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _builtInBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
     }
 
     private async Task AdmitRunAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid workflowId, Guid owner)
@@ -757,7 +757,8 @@ public sealed class WorkflowServiceTests
             .Should().Be(switchedOn ? 1 : 0);
         var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db, events),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
 
         await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
 
@@ -813,7 +814,8 @@ public sealed class WorkflowServiceTests
         var events = new RecordedEvents();
         var workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db, events),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
         var automations = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, events), events: events,
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
@@ -922,7 +924,8 @@ public sealed class WorkflowServiceTests
             });
         var service = new WorkflowService(db, db.WorkflowStore(), editor,
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null),
-            DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
         var request = new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: !publishesADraft);
 
         if (publishesADraft)
@@ -1397,7 +1400,7 @@ public sealed class WorkflowServiceTests
             [new IfElseBlockFactory(), new RoomBlockFactory()],
             [], true);
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
 
         var blockTypes = await service.GetBlockTypesAsync(CancellationToken.None);
 

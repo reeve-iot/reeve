@@ -27,6 +27,7 @@ internal sealed class BlueprintWorkflowRerender(
     WorkflowService workflowService,
     WorkflowCompilationService compiler,
     IWorkflowDefinitionSecrets workflowSecrets,
+    WorkflowExpressionNames expressionNames,
     ISystemClock clock)
 {
     public async Task<string?> NameOrNullAsync(Guid workflowId, CancellationToken cancellationToken) =>
@@ -36,14 +37,17 @@ internal sealed class BlueprintWorkflowRerender(
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
-    public async Task<WorkflowExportDto> MigrateAsync(WorkflowExportDto export, CancellationToken cancellationToken)
+    public async Task<WorkflowExportDto> MigrateAsync(
+        Guid userId, WorkflowExportDto export, CancellationToken cancellationToken)
     {
         var migrated = await workflowService.MigrateImportAsync(
             export.DefinitionJson, export.InputParametersJson, export.OutputParametersJson, null, null, cancellationToken)
             .ConfigureAwait(false);
+        var named = await expressionNames.ConvertAsync(userId, migrated.DefinitionJson, cancellationToken)
+            .ConfigureAwait(false);
         return export with
         {
-            DefinitionJson = migrated.DefinitionJson,
+            DefinitionJson = named.Json,
             InputParametersJson = migrated.InputParametersJson,
             OutputParametersJson = migrated.OutputParametersJson,
         };

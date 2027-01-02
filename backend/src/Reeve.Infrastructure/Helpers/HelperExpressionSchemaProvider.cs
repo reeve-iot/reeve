@@ -15,6 +15,7 @@ namespace Reeve.Infrastructure.Helpers;
 public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProvider
 {
     private const string NamespaceNodeKind = "namespace";
+    private const string HelperRoot = "helper";
 
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authorizationService;
@@ -35,6 +36,14 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         this.deviceState = deviceState;
         this.helperState = helperState;
     }
+
+    public async Task<ExpressionContextSchemaNode> GetWorkflowHelperSchemaAsync(
+        Guid userId,
+        CancellationToken cancellationToken) =>
+        (await GetHelperSchemaAsync(userId, cancellationToken)).Single(root => root.Name == HelperRoot) with
+        {
+            Description = null,
+        };
 
     public async Task<IReadOnlyList<ExpressionContextSchemaNode>> GetHelperSchemaAsync(
         Guid userId,
@@ -64,7 +73,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             {
                 Description = "A device's raw vendor payload, JSON read through jsonPath or jsonPathText.",
             },
-            new ExpressionContextSchemaNode("helper", NamespaceNodeKind, BuildHelperNodes(helpers, lookup, offered))
+            new ExpressionContextSchemaNode(HelperRoot, NamespaceNodeKind, BuildHelperNodes(helpers, lookup, offered))
             {
                 Description = "The current value of another helper. Circular references are refused on save.",
             },
@@ -185,7 +194,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             var (written, label, description) = helper.DeviceId switch
             {
                 null => lookup.Find(new HelperReference.Helper(helper.Name)) is HelperTarget.Found found && found.Id == helper.Id
-                    ? (helper.Name, null, helper.DisplayName)
+                    ? (helper.Name, helper.Name, helper.DisplayName)
                     : (id, helper.Name, helper.DisplayName),
                 { } ownerId when owners.TryGetValue(ownerId, out var owner) =>
                     (id, $"{owner.Label} → {helper.Name}", WithRoom(helper.DisplayName, owner.Room)),

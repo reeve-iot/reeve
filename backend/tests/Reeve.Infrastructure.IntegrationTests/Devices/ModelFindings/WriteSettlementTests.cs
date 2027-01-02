@@ -92,7 +92,8 @@ public sealed class WriteSettlementTests
         var blocks = Blocks();
         return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks),
             Clock(), blocks, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
     }
 
     private static WorkflowBundleService Bundles(ReeveDbContext db)

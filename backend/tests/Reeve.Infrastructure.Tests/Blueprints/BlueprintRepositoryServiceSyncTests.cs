@@ -80,7 +80,7 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
             authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
             scopeFactory: null!,             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
-            capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(NewContext())), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(NewContext())), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance, expressionNames: null!);
     }
 
     private void SeedLiveEntry(string blueprintId)

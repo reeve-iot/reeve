@@ -47,7 +47,7 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(now);
         var blocks = new WorkflowBlockRegistry([], [], true);
-        sut = new WorkflowService(db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, audit, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        sut = new WorkflowService(db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, audit, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
     }
 
     public void Dispose() => db.Dispose();

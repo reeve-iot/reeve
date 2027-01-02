@@ -61,7 +61,8 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         WorkflowBlockRegistry blockRegistry,
         IRepositorySyncs repositorySyncs,
         IOptions<BlueprintMarketplaceOptions> marketplaceOptions,
-        ILogger<BlueprintRepositoryService> logger)
+        ILogger<BlueprintRepositoryService> logger,
+        Reeve.Infrastructure.Automations.WorkflowExpressionNames expressionNames)
     {
         this.objectStorageProvider = objectStorageProvider;
         this.logger = logger;
@@ -70,7 +71,7 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         var scriptGate = new BlueprintScriptGate(authorizationService, auditWriter, capabilities, blockRegistry);
         var entryGate = new BlueprintEntryGate(db, blobs, scriptGate, options);
         var bindingCheck = new BlueprintBindingCheck(bindingValidator);
-        var workflowRerender = new BlueprintWorkflowRerender(workflowDb, workflowService, compiler, workflowSecrets, clock);
+        var workflowRerender = new BlueprintWorkflowRerender(workflowDb, workflowService, compiler, workflowSecrets, expressionNames, clock);
         var history = new BlueprintInstallHistoryWriter(db, clock, objectStorageProvider, marketplaceOptions, logger);
 
         repositories = new BlueprintRepositoryAdministration(

@@ -47,7 +47,8 @@ public sealed class WorkflowScriptingSwitchServiceTests
             db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks),
             clock, blocks, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
-            capabilities, WorkflowContextForTests.CompanionsFor(db));
+            capabilities, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
     }
 
     private static readonly IDeploymentCapabilities Off = DeploymentCapabilities.Off(CapabilitySwitches.CSharpScripting);

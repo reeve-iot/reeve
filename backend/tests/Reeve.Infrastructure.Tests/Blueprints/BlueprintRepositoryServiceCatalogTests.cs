@@ -68,7 +68,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
         capabilities: DeploymentCapabilities.All, blockRegistry: ScriptPluginBlockFactory.RegistryWith(),
         repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
         marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
-        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance);
+        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance, expressionNames: null!);
 
     private static string Manifest(string id, string name, string? description = null, params string[] tags) =>
         JsonSerializer.Serialize(new

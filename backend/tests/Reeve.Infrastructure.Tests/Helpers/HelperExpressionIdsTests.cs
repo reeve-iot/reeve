@@ -41,16 +41,19 @@ public sealed class HelperExpressionIdsTests
     private static readonly Guid Hidden = Guid.Parse("66666666-0000-0000-0000-00000000000e");
     private static readonly Guid Timer = Guid.Parse("66666666-0000-0000-0000-00000000000f");
 
+    private static readonly Guid Vacation = Guid.Parse("66666666-0000-0000-0000-000000000010");
+
     private static HelperExpressionStorage Stored(string body, params (Guid Id, string Name)[] shown)
     {
         (Guid Id, string Name)[] visible = shown.Length == 0 ? [(Kitchen, "Kitchen")] : shown;
         var ids = visible.Select(device => device.Id).ToHashSet();
-        return HelperExpressionIds.Store(body, HelperExpressionIds.DeviceUses(body), new HelperStorageDevices(
+        return HelperExpressionIds.Store(body, HelperExpressionIds.NameUses(body), new HelperStorageDevices(
             new HashSet<Guid>(ids) { Hidden },
             ids,
             visible.ToLookup(device => device.Id, device => device.Name).ToDictionary(group => group.Key, group => group.First())
                 .ToLookup(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal),
-            new[] { (Device: Kitchen, Name: "timer", Id: Timer) }.ToLookup(helper => (helper.Device, helper.Name), helper => helper.Id)));
+            new[] { (Device: Kitchen, Name: "timer", Id: Timer) }.ToLookup(helper => (helper.Device, helper.Name), helper => helper.Id),
+            new Dictionary<string, Guid>(StringComparer.Ordinal) { ["vacation"] = Vacation }));
     }
 
     [Fact]
@@ -58,9 +61,9 @@ public sealed class HelperExpressionIdsTests
     {
         var kitchen = Kitchen.ToString("N");
 
-        Stored("concat(\"${device.Kitchen.x}\", ${device.Kitchen.sensor.temperature}) + ${deviceRaw.Kitchen[0]} + ${helper.Kitchen.timer} + ${helper.vacation}")
+        Stored("concat(\"${device.Kitchen.x}\", ${device.Kitchen.sensor.temperature}) + ${deviceRaw.Kitchen[0]} + ${helper.Kitchen.timer} + ${helper.vacation} + ${helper.unknown}")
             .Should().BeOfType<HelperExpressionStorage.Stored>().Which.Body.Should().Be(
-                $"concat(\"${{device.Kitchen.x}}\", ${{device.{kitchen}.sensor.temperature}}) + ${{deviceRaw.{kitchen}[0]}} + ${{helper.{Timer:N}}} + ${{helper.vacation}}");
+                $"concat(\"${{device.Kitchen.x}}\", ${{device.{kitchen}.sensor.temperature}}) + ${{deviceRaw.{kitchen}[0]}} + ${{helper.{Timer:N}}} + ${{helper.{Vacation:N}}} + ${{helper.unknown}}");
     }
 
     [Fact]

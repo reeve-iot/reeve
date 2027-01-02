@@ -64,6 +64,12 @@ internal static class WorkflowContextForTests
 
     private static readonly ConditionalWeakTable<ReeveDbContext, WorkflowWriteCompanionSlot> CompanionSlots = new();
 
+    internal static Reeve.Infrastructure.Automations.WorkflowExpressionNames NamesFor(ReeveDbContext host) =>
+        new(host, Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(),
+            Substitute.For<Reeve.Application.Authorization.ICurrentUserAccessor>(),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>>(),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Helpers.Reconciling.HelperState>>());
+
     internal static WorkflowWriteCompanionSlot CompanionsFor(ReeveDbContext host) =>
         CompanionSlots.GetValue(host, _ => new WorkflowWriteCompanionSlot());
 

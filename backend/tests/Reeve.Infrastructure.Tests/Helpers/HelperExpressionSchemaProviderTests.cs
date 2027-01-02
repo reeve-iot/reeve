@@ -258,7 +258,7 @@ public sealed class HelperExpressionSchemaProviderTests : IDisposable
         var offered = (await Offered("helper")).Single();
 
         (offered.Name, offered.Label, offered.Reference).Should().Be(
-            ("vacation_mode", null, helper.Id.ToString("N")));
+            ("vacation_mode", "vacation_mode", helper.Id.ToString("N")));
     }
 
     [Fact]

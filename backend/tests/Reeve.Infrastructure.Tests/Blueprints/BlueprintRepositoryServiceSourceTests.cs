@@ -69,7 +69,7 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
             capabilities: DeploymentCapabilities.All, blockRegistry: null!,
             repositorySyncs: new DirectRepositorySyncs(() => CreateService(NewContext())),
             marketplaceOptions: Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance);
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance, expressionNames: null!);
     }
 
     private async Task<BlueprintRepository> SeedAsync(string url, string path = "/", string? rawUrlTemplate = null, string branch = "main")

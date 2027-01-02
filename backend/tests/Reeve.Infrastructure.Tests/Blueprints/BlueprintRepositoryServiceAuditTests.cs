@@ -61,7 +61,7 @@ public sealed class BlueprintRepositoryServiceAuditTests : IDisposable
             capabilities: DeploymentCapabilities.All, blockRegistry: null!,
             repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             marketplaceOptions: Options.Create(new BlueprintMarketplaceOptions()),
-            logger: loggerFactory.CreateLogger<BlueprintRepositoryService>());
+            logger: loggerFactory.CreateLogger<BlueprintRepositoryService>(), expressionNames: null!);
     }
 
     private AuditEntry Single(string action) => audited.Should().ContainSingle(a => a.Action == action).Subject;

@@ -63,7 +63,7 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
         authorizationService: MayScript(), hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
         blockedEgressRecorder: null!, scopeFactory: null!,
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All,
-        blockRegistry: Blocks(), repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        blockRegistry: Blocks(), repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance, expressionNames: null!);
 
     private BlueprintRepositoryService ServiceThatRenders()
     {
@@ -74,7 +74,8 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
             WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
             Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
-            DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
         return new(
             db: db, workflowDb: db.WorkflowStore(), settlements: null!, workflowTransaction: null!, workflowService: workflows,
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
@@ -83,7 +84,7 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
             authorizationService: MayScript(), hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: null!, scopeFactory: null!,
             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All,
-            blockRegistry: blocks, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            blockRegistry: blocks, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance, WorkflowContextForTests.NamesFor(db));
     }
 
     private async Task<Guid> InstalledAsync(Guid userId, string bindingsJson)

@@ -7,4 +7,8 @@ public interface IHelperExpressionSchemaProvider
     Task<IReadOnlyList<ExpressionContextSchemaNode>> GetHelperSchemaAsync(
         Guid userId,
         CancellationToken cancellationToken);
+
+    Task<ExpressionContextSchemaNode> GetWorkflowHelperSchemaAsync(
+        Guid userId,
+        CancellationToken cancellationToken);
 }

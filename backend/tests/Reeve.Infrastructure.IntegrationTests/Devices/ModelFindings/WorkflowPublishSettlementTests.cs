@@ -127,7 +127,8 @@ public sealed class WorkflowPublishSettlementTests
             WorkflowContextForTests.CatalogOver(db, Blocks), clock, Blocks, Substitute.For<IAuditWriter>(),
             WorkflowContextForTests.SettlementsFor(db, events, clock),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(Blocks, null), DeploymentCapabilities.All,
-            WorkflowContextForTests.CompanionsFor(db));
+            WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
     }
 
     private static AutomationService Automations(ReeveDbContext db, IBusinessEvents events) =>

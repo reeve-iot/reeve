@@ -34,7 +34,8 @@ public sealed class WorkflowsController(
     WorkflowBlockRegistry blockRegistry,
     WorkflowCompilationService compiler,
     Reeve.Infrastructure.Workflows.WorkflowActiveRuns activeRuns,
-    Reeve.Infrastructure.Workflows.WorkflowRunCanceller canceller) : ReeveControllerBase
+    Reeve.Infrastructure.Workflows.WorkflowRunCanceller canceller,
+    WorkflowExpressionNames expressionNames) : ReeveControllerBase
 {
     private const string WorkflowNotFoundMessage = "Workflow not found";
 
@@ -91,14 +92,17 @@ public sealed class WorkflowsController(
 
         try
         {
+            var named = new WorkflowNamedDefinition(request.DefinitionJson, []);
             var analysis = await DraftAnalysisAnswer.AskAsync(async () =>
             {
                 if (request.WorkflowId is { } workflowId)
                     await workflowService.EnsureOwnedAsync(userId, workflowId, cancellationToken);
+                named = await expressionNames.ConvertAsync(userId, request.DefinitionJson, cancellationToken);
                 return await compiler.AnalyzeAsync(
-                    request.DefinitionJson, request.InputParametersJson, request.OutputParametersJson, cancellationToken);
+                    named.Json!, request.InputParametersJson, request.OutputParametersJson, cancellationToken);
             }, request.WorkflowId, cancellationToken);
-            return Ok(new DraftAnalysisResponse(request.Revision, analysis.RegistryGeneration, analysis.Diagnostics, analysis.Nodes));
+            return Ok(new DraftAnalysisResponse(
+                request.Revision, analysis.RegistryGeneration, named.Explain(analysis.Diagnostics), analysis.Nodes));
         }
         catch (WorkflowNotFoundException)
         {
