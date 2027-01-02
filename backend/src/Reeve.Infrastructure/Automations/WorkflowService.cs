@@ -65,7 +65,7 @@ public sealed class WorkflowService(
             request.InputParametersJson, request.OutputParametersJson, WorkflowFolderMetadata.Of(folderId),
             request.ExecutionTimeoutSeconds, request.RetryPolicyJson,
             request.Mode, request.MaxConcurrentRuns, request.MaxQueuedRuns, request.OverflowBehavior),
-            cancellationToken), switched, settlements.Promotion(() => switched.WorkflowId, null)).ConfigureAwait(false);
+            cancellationToken), switched, settlements.Promotion(() => switched.WorkflowId)).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.created", WorkflowEntityType, result.Workflow.Id, new { result.Workflow.Name }), cancellationToken).ConfigureAwait(false);
         await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
@@ -123,12 +123,14 @@ public sealed class WorkflowService(
         WorkflowScriptingSwitch.Ensure(capabilities, request.DefinitionJson, "This workflow holds a C# script block and cannot be saved.");
         var folderId = WorkflowFolderMetadata.Read(request.HostMetadata);
         await ValidateFolderAsync(userId, folderId, cancellationToken).ConfigureAwait(false);
-        var previousInputs = await ReadShownInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
+        var unpublishedInputs = request.AutoPublish
+            ? await ReadUnpublishedInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false)
+            : null;
         var hosts = Seams.ReeveWorkflowEditorTransaction.JoinsAnother(db, workflowDb);
         var revisionBefore = request.AutoPublish ? 0 : await ReadRevisionAsync(workflowId, cancellationToken).ConfigureAwait(false);
         var calledPolicy = await JudgeCalledRunPolicyAsync(userId, workflowId, request, cancellationToken).ConfigureAwait(false);
 
-        var settlement = settlements.Promotion(() => workflowId, previousInputs);
+        var settlement = settlements.Promotion(() => workflowId, unpublishedInputs);
         var result = await WriteAccompaniedAsync(() => editor.UpdateAsync(userId, workflowId, new Editor.UpdateWorkflowRequest(
             request.Name, request.Description, request.DefinitionJson,
             request.InputParametersJson, request.OutputParametersJson, WorkflowFolderMetadata.Of(folderId),
@@ -373,15 +375,12 @@ public sealed class WorkflowService(
         }
     }
 
-    private Task<string?> ReadShownInputParametersAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken) =>
-#pragma warning disable CS8602 // Both navigations are null-checked in the projection, which EF translates as written.
+    private Task<string?> ReadUnpublishedInputParametersAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken) =>
         workflowDb.Workflows
             .AsNoTracking()
-            .Where(w => w.Id == workflowId && w.CreatedByUserId == userId)
-            .Select(w => w.CurrentVersion != null ? w.CurrentVersion.InputParametersJson
-                : w.DraftVersion != null ? w.DraftVersion.InputParametersJson : null)
+            .Where(w => w.Id == workflowId && w.CreatedByUserId == userId && w.CurrentVersion == null)
+            .Select(w => w.DraftVersion!.InputParametersJson)
             .FirstOrDefaultAsync(cancellationToken);
-#pragma warning restore CS8602
 
     public async Task<WorkflowExportDto> ExportWorkflowAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken = default)
     {
@@ -486,7 +485,7 @@ public sealed class WorkflowService(
             definition.OverflowBehavior,
             ImportWarningsJson: importWarningsJson,
             Origin: ReeveWorkflow.Core.Hosting.WorkflowDefinitionOrigin.Imported),
-            cancellationToken), switched, settlements.Promotion(() => switched.WorkflowId, null)).ConfigureAwait(false);
+            cancellationToken), switched, settlements.Promotion(() => switched.WorkflowId)).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.imported", WorkflowEntityType, result.Workflow.Id, new { result.Workflow.Name }), cancellationToken).ConfigureAwait(false);
         await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
@@ -526,9 +525,8 @@ public sealed class WorkflowService(
             WorkflowScriptingSwitch.Ensure(capabilities, draft, "This workflow holds a C# script block and cannot be published.");
         }
 
-        var previousInputs = await ReadShownInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
         var result = await WriteAccompaniedAsync(() => editor.PublishAsync(userId, workflowId, cancellationToken),
-            settlements.Promotion(() => workflowId, previousInputs)).ConfigureAwait(false);
+            settlements.Promotion(() => workflowId)).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.published", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, result.VersionNumber }), CancellationToken.None).ConfigureAwait(false);
 
@@ -552,10 +550,9 @@ public sealed class WorkflowService(
             .Where(w => w.Id == workflowId && w.CreatedByUserId == userId)
             .Select(w => (int?)w.CurrentVersion!.VersionNumber)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        var previousInputs = await ReadShownInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
 
         var result = await WriteAccompaniedAsync(() => editor.RollbackAsync(userId, workflowId, versionNumber, cancellationToken),
-            settlements.Promotion(() => workflowId, previousInputs)).ConfigureAwait(false);
+            settlements.Promotion(() => workflowId)).ConfigureAwait(false);
         if (!result.VersionPublished)
         {
             await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);

@@ -120,6 +120,7 @@ public sealed class UtilityMeter
                        bool measuresWholeSupply = false)
     {
         EnsureMaySupply(measuresWholeSupply, utilityType, parentMeterId, includeInCalculations);
+        var before = Settings();
         MeasuresWholeSupply = measuresWholeSupply;
         Name = NormalizeRequired(name, nameof(name));
         UtilityType = utilityType;
@@ -131,8 +132,15 @@ public sealed class UtilityMeter
         ParentMeterId = parentMeterId;
         IncludeInCalculations = includeInCalculations;
         Description = NormalizeOptional(description);
-        UpdatedAtUtc = updatedAtUtc;
+        if (Settings() != before)
+        {
+            UpdatedAtUtc = updatedAtUtc;
+        }
     }
+
+    private (bool, string, UtilityType, Guid, string, string, MeasurementKind, Guid?, Guid?, bool, string?) Settings() =>
+        (MeasuresWholeSupply, Name, UtilityType, SourceDeviceId, SourceProperty, Unit, MeasurementKind, LocationId, ParentMeterId,
+            IncludeInCalculations, Description);
 
     private static void EnsureMaySupply(bool measuresWholeSupply, UtilityType utilityType, Guid? parentMeterId, bool includeInCalculations)
     {

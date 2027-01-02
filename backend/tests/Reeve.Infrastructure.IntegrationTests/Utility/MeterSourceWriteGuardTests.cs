@@ -128,7 +128,7 @@ public sealed class MeterSourceWriteGuardTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(At);
-        return new UtilityMeterService(db, clock, TestAccessContexts.Create(db), Substitute.For<IDeviceModelRevalidator>(),
+        return new UtilityMeterService(db, clock, TestAccessContexts.Create(db), Substitute.For<IObjectFindings>(),
             new PluginDeletionMeterSourceGuard(db), Substitute.For<Reeve.Application.Devices.IDeviceService>());
     }
 

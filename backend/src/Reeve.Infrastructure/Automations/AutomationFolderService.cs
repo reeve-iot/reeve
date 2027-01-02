@@ -73,14 +73,6 @@ public sealed class AutomationFolderService(
 
         var automations = await db.Automations.Where(a => a.FolderId == folderId).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        await using var write = await AutomationRowWrite.BeginAsync(db, automations.Select(a => a.Id).ToList(), cancellationToken).ConfigureAwait(false);
-        foreach (var automation in automations.Where(a => a.FolderId == folderId))
-        {
-            automation.Update(automation.Name, automation.Description, automation.WorkflowId, automation.InputParametersJson, clock.UtcNow, null);
-        }
-
-        db.AutomationFolders.Remove(folder);
-
         await using (var workflowScope = await workflowTransaction.BeginAsync(cancellationToken).ConfigureAwait(false))
         {
             var now = clock.UtcNow;
@@ -96,6 +88,14 @@ public sealed class AutomationFolderService(
                 .ConfigureAwait(false);
             await workflowScope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        await using var write = await AutomationRowWrite.BeginAsync(db, automations.Select(a => a.Id).ToList(), cancellationToken).ConfigureAwait(false);
+        foreach (var automation in automations.Where(a => a.FolderId == folderId))
+        {
+            automation.Update(automation.Name, automation.Description, automation.WorkflowId, automation.InputParametersJson, clock.UtcNow, null);
+        }
+
+        db.AutomationFolders.Remove(folder);
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (ownTransaction is not null)

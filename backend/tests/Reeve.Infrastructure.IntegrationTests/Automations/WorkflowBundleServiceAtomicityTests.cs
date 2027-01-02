@@ -47,7 +47,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         clock.UtcNow.Returns(Now);
         return new WorkflowBundleService(db, db.WorkflowStore(), clock, workflowService,
             WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([], [], true)),
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), capabilities, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 
@@ -343,7 +343,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
                 : real.UpdateWorkflowAsync(call.ArgAt<Guid>(0), call.ArgAt<Guid>(1), call.ArgAt<UpdateWorkflowRequest>(2), call.ArgAt<CancellationToken>(3)));
         var bundleService = new WorkflowBundleService(db, db.WorkflowStore(), clock, service,
             WorkflowContextForTests.DraftPublisherFor(db, blocks),
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
 
         var (sourceA, sourceB) = (Guid.NewGuid(), Guid.NewGuid());
