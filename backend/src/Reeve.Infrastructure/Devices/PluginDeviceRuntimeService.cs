@@ -179,7 +179,9 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     private async Task SaveSyncedDeviceAsync(
         LogicalDevice aggregate, bool createdLogicalDevice, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        await using var newDevice = createdLogicalDevice ? await LockNewDeviceAsync(cancellationToken) : null;
+        await using var newDevice = createdLogicalDevice
+            ? await LockNewDeviceAsync(aggregate.Sources.Single().PluginInstanceId, cancellationToken)
+            : null;
         await dbContext.SaveChangesAsync(cancellationToken);
         if (createdLogicalDevice)
         {
@@ -192,7 +194,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         }
     }
 
-    private async Task<IDbContextTransaction?> LockNewDeviceAsync(CancellationToken cancellationToken)
+    private async Task<IDbContextTransaction?> LockNewDeviceAsync(Guid pluginInstanceId, CancellationToken cancellationToken)
     {
         if (!dbContext.Database.IsNpgsql())
         {
@@ -204,6 +206,15 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             : null;
         await dbContext.Database.AdvisoryXactLockAsync(
             AdvisoryLockKey.FromHashedText(NewDeviceLockName), cancellationToken: cancellationToken);
+        var present = await dbContext.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM integration.plugin_instances WHERE "Id" = {pluginInstanceId} FOR KEY SHARE
+            """).ToListAsync(cancellationToken);
+        if (present.Count == 0)
+        {
+            await using (transaction)
+                throw InstanceGone(pluginInstanceId);
+        }
+
         return transaction;
     }
 
@@ -217,9 +228,12 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
                 "Skipping discovered device {ExternalId} because plugin instance {PluginInstanceId} no longer exists.",
                 request.ExternalId,
                 request.PluginInstanceId);
-            throw new InvalidOperationException($"Plugin instance {request.PluginInstanceId} no longer exists.");
+            throw InstanceGone(request.PluginInstanceId);
         }
     }
+
+    private static InvalidOperationException InstanceGone(Guid pluginInstanceId) =>
+        new($"Plugin instance {pluginInstanceId} no longer exists.");
 
     private void ApplyReportedDeviceType(
         PluginDeviceRuntimeDiscoveryRequest request,
