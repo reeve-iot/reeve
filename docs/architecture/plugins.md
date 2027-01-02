@@ -284,8 +284,9 @@ and then the workflow blocks, workflow triggers and alert subscribers the manife
 is not applied again, and a type whose record is gone is withdrawn. A refresh loads no assembly, downloads nothing and
 calls no pool.
 
-A replica refreshes at two points: at boot, before it starts anything that needs a plugin type, and when the loaded
-plugin configuration changes, which every write of an installation record causes. A request is answered from what is
+A replica refreshes at boot, before it starts anything that needs a plugin type, when the loaded
+plugin configuration changes, which every write of an installation record causes, and when it reloads an instance, before
+the reload. A request is answered from what is
 registered: a type the replica does not hold is not installed there.
 The replica that installs or uninstalls refreshes before it answers. A refresh that cannot read the records leaves the
 types as they are and is repeated after 5 and 15 seconds and then every 60 seconds, except at boot, which fails. Refreshes, the removal of retired
@@ -299,7 +300,8 @@ affected. A type whose application fails is logged, and the refresh is repeated 
 
 `Plugins:PluginsDirectory` names a directory of development builds. It is empty by default. The same refresh, and with it
 every reload of an instance, reads the manifests in it, and a development build wins over the installed type of the same id for as long as it lies there. A
-registered type that has no installation record is therefore a development build.
+registered type that has no installation record is therefore a development build. A new build that has no instance to
+reload is offered after a restart or the next change of the plugin configuration.
 
 ### The artifact is stored in the cluster before the installation is recorded
 

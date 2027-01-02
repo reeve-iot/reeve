@@ -641,7 +641,7 @@ selected build of an installed type that has no signing information is refused.
   older one. The rest are removed only after the update has committed. A downgrade
   never removes its target or the version it replaced.
 - Every replica offers the plugin types of the installation records and needs no file of a plugin for that. An install or
-  uninstall on one replica reaches the others with their next refresh, right after the change is applied there. A request for a type a replica does not know reads the records first.
+  uninstall on one replica reaches the others with their next refresh, right after the change is applied there. Until then a replica answers that a newly installed type is not installed.
 - One installation record that cannot be used does not affect the other plugin types, and its reason is shown.
 - Files on a replica's disk never make a plugin type available, except a development build. A boot that cannot read the
   installation records fails.
