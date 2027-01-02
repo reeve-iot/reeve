@@ -13,7 +13,7 @@ public static class DeviceConfigGroup
         .AddConfigSnapshot<DeviceGroupRows, DeviceState>(
             ConfigGroup.Devices,
             DeviceStateLoader.Parts,
-            (rows, previous) => DeviceState.Load(rows.Joined, previous))
+            (rows, previous) => DeviceState.Load(rows.Join(), previous))
         .AddConfigReaction<DeviceState>(sp =>
         {
             var changes = sp.GetRequiredService<DeviceAccessChangeSource>();
