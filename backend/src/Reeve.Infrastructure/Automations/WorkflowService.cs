@@ -577,7 +577,10 @@ public sealed class WorkflowService(
         {
             await WriteAccompaniedAsync(() => editor.UpdateAsync(userId, workflowId, new Editor.UpdateWorkflowRequest(
                 workflow.Name, workflow.Description, named.Json!, draft.InputParametersJson, draft.OutputParametersJson,
-                workflow.HostMetadata, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson, null, false, null, null, null, null),
+                workflow.HostMetadata, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson, null, false, null, null, null, null)
+                {
+                    ExpectedRevision = workflow.Revision,
+                },
                 cancellationToken), settlements.RowAnnouncement(workflowId)).ConfigureAwait(false);
         }
 

@@ -7,6 +7,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
+using Reeve.Infrastructure.Helpers.Reconciling;
+using Reeve.Application.Generations;
+using Reeve.Application.Authorization;
 using Reeve.Application.Automations;
 using Reeve.Application.Workflows;
 using Reeve.Contracts;
@@ -95,11 +98,11 @@ public sealed class WorkflowServiceTests
         _clock.UtcNow.Returns(_now);
     }
 
-    private WorkflowService CreateService(Reeve.Infrastructure.Persistence.ReeveDbContext db)
+    private WorkflowService CreateService(Reeve.Infrastructure.Persistence.ReeveDbContext db, WorkflowExpressionNames? names = null)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
+            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), names ?? WorkflowContextForTests.NamesFor(db));
     }
 
     private WorkflowService CreateServiceWithNotifyBlock(Reeve.Infrastructure.Persistence.ReeveDbContext db,
@@ -1960,6 +1963,38 @@ public sealed class WorkflowServiceTests
 
         await act.Should().ThrowAsync<NoDraftVersionToPublishException>()
             .Where(e => e.WorkflowId == workflow.Id);
+    }
+
+    [Fact]
+    public async Task PublishWorkflowAsync_over_a_save_made_while_the_names_were_read_throws_and_keeps_the_draft()
+    {
+        var db = TestDbContextFactory.Create(nameof(PublishWorkflowAsync_over_a_save_made_while_the_names_were_read_throws_and_keeps_the_draft));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        await CreateService(db).UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("WF", null,
+            SeededWorkflow.WellFormed(SeededWorkflow.OneBlock.Replace("1 + 1", "${helper.vacation}", StringComparison.Ordinal)),
+            null, null));
+        var drafted = await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Id == workflow.Id);
+        var devices = Substitute.For<IConfigView<DeviceState>>();
+        devices.Current.Returns(DeviceState.Load([]));
+        var helpers = Substitute.For<IConfigView<HelperState>>();
+        helpers.Current.Returns(_ =>
+        {
+            db.WorkflowStore().Workflows.Where(w => w.Id == workflow.Id)
+                .ExecuteUpdate(set => set.SetProperty(w => w.Revision, w => w.Revision + 1));
+            return HelperState.Load([new HelperRow(Guid.NewGuid(), "vacation", null)], []);
+        });
+        var names = new WorkflowExpressionNames(db, Substitute.For<IAuthorizationService>(),
+            Substitute.For<ICurrentUserAccessor>(), devices, helpers);
+
+        var act = () => CreateService(db, names).PublishWorkflowAsync(userId, workflow.Id);
+
+        await act.Should().ThrowAsync<ReeveWorkflow.Editor.WorkflowRevisionMismatchException>();
+        var after = await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Id == workflow.Id);
+        after.DraftVersionId.Should().Be(drafted.DraftVersionId);
+        after.CurrentVersionId.Should().Be(drafted.CurrentVersionId);
     }
 
     [Fact]
