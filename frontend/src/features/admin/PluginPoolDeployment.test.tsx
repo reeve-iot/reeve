@@ -523,7 +523,7 @@ describe('The deployment of a pool', () => {
     render(<PluginPoolsPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Stop Garage pool' }))
-    await changesFrom()('PluginPool')
+    await changesFrom()('Workload')
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop' }))
 
     const start = await screen.findByRole('button', { name: 'Start Garage pool' })
@@ -531,7 +531,7 @@ describe('The deployment of a pool', () => {
       .toBeInTheDocument()
     await user.click(start)
 
-    await changesFrom()('PluginPool')
+    await changesFrom()('Workload')
     await screen.findByRole('button', { name: 'Stop Garage pool' })
     expect(recorded.enabled).toEqual([
       { id: GARAGE_APP_ID, body: { enabled: false } },
@@ -785,7 +785,7 @@ describe("The pools' update", () => {
         ],
       },
     ])
-    await changesFrom()('PluginPool')
+    await changesFrom()('Workload')
     expect(await screen.findByTestId('pools-updating')).toHaveTextContent('version 1.1.0')
   })
 
