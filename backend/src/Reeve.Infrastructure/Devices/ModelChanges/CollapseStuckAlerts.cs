@@ -175,7 +175,7 @@ public sealed class CollapseStuckAlerts(
     }
 
     private async Task<IReadOnlyList<RepairsIssueRaisedEvent>> RecordAsync(IReadOnlyCollection<Guid> jobIds,
-        IReadOnlyDictionary<Guid, AlertRow> before, CancellationToken cancellationToken)
+        Dictionary<Guid, AlertRow> before, CancellationToken cancellationToken)
     {
         var after = await OpenAsync(jobIds, cancellationToken).ConfigureAwait(false);
         foreach (var (_, row) in before.Where(item => !after.ContainsKey(item.Key)))

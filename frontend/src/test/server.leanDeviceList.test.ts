@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { apiClient } from '../lib/api'
 import { queryClient } from '../lib/queryClient'
-import { typedDevicesQueryOptions } from '../features/devices/typedDevicesQuery'
+import { deviceListQueryOptions } from '../features/devices/typedDevicesQuery'
 import { server } from './server'
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -45,7 +45,7 @@ describe('the SPA device list query', () => {
       }),
     )
 
-    await queryClient.fetchQuery({ ...typedDevicesQueryOptions, staleTime: 0 })
+    await queryClient.fetchQuery({ ...deviceListQueryOptions, staleTime: 0 })
 
     expect(requested?.searchParams.get('view')).toBe('lean')
     queryClient.clear()

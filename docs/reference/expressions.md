@@ -71,7 +71,8 @@ id. When a reference no longer leads to a device or helper, a stored helper rais
 
 A workflow can read a helper of a device by its id only, `${helper.<helper id>}`. The workflow editor does not suggest
 it, because a workflow that holds an id works only in the home it was written in. A workflow that names
-`${helper.<device>.<helper>}` raises no alert: its check refuses it when the workflow is saved or started.
+`${helper.<device>.<helper>}` raises no alert. The check of the workflow refuses it: a save keeps a draft that cannot
+be published, and a published workflow does not start and leaves a Failed run with the reason in its history.
 
 ### What the trigger namespace holds
 

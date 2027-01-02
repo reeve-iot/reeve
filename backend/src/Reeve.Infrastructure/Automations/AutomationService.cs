@@ -527,7 +527,7 @@ public sealed class AutomationService(
                 draft.Triggers.SavesTheAutomation ? nameof(UpdateAutomationRequest.Triggers) : nameof(CreateAutomationTriggerRequest.ConfigurationJson));
 
         var existing = current.Triggers.ToDictionary(trigger => trigger.Id);
-        var listed = draft.Triggers.Listed;
+        var listed = draft.Triggers.Listed();
         RefuseInvalidClaims(existing, listed);
         foreach (var item in listed)
         {
@@ -655,7 +655,7 @@ public sealed class AutomationService(
         CancellationToken cancellationToken)
     {
         var existing = automation.Triggers.ToDictionary(trigger => trigger.Id);
-        var listed = triggers.Listed;
+        var listed = triggers.Listed();
         RefuseInvalidClaims(existing, listed);
         var droppedIds = triggers.Dropped(automation);
         var resolved = listed

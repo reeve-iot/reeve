@@ -50,7 +50,6 @@ export const queryKeys = {
   deviceAreaLabels: (deviceId: string) => changedBy(['devices', deviceId, 'area-labels'] as const, device(deviceId)),
   typedDevices: changedBy(['typed-devices'] as const, ...DEVICES),
   typedDevice: (deviceId: string) => changedBy(['typed-devices', deviceId] as const, device(deviceId), ...DEVICE_PARTS),
-  typedDevicesBulk: (deviceIds: readonly string[]) => changedBy(['typed-devices', 'bulk', ...deviceIds] as const, ...DEVICES),
   physicalDevices: changedBy(['physical-devices'] as const, ...DEVICES),
   physicalDevice: (deviceSourceId: string) => changedBy(['physical-devices', deviceSourceId] as const, ...DEVICES),
   physicalDeviceRemovalNotices: (deviceSourceId: string) => changedBy(['physical-devices', deviceSourceId, 'removal-notices'] as const, 'PluginInstance'),

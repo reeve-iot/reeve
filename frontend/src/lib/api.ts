@@ -1055,15 +1055,6 @@ export const apiClient = {
         z.array(typedDeviceSummarySchema),
         signal,
       ),
-    getTypedDevice: (deviceId: string, signal?: AbortSignal) =>
-      apiRequest(
-        {
-          method: 'GET',
-          url: `/api/devices/${encodeURIComponent(deviceId)}`,
-        },
-        typedDeviceDetailSchema,
-        signal,
-      ),
     getCameraStreamInfo: (deviceId: string, signal?: AbortSignal) =>
       apiRequest(
         {

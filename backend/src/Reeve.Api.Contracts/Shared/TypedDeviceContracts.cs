@@ -94,6 +94,12 @@ public record TypedDeviceDetailResponse(
     /// <summary>Whose position this device reports; null for ordinary devices.</summary>
     public DeviceLocationSubject? LocationSubject { get; init; }
 
+    /// <summary>True only for a sensor or presence reporter, or a smoke, carbon monoxide or gas detector with its own
+    /// window, whose last report is older than a long window (24 h by default), so its last value is not current.
+    /// Independent of <see cref="Availability"/>; omitted when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Silent { get; init; }
+
     /// <summary>The operator's own freshness window for this device in seconds, or null when none is set.</summary>
     public int? FreshnessTtlSecondsOverride { get; init; }
 

@@ -70,11 +70,10 @@ describe('frameHostOf', () => {
     availability: 'Online',
     freshness: 'fresh',
     silent: false,
-    silenceKnown: true,
     canControl: true,
     descriptor: null,
     values: { 'light.isOn': true },
-    model: { sourceId: 'another-device', state: { vendor: 3 }, canonicalState: null },
+    model: { sourceId: 'another-device', details: { state: { vendor: 3 } }, canonicalState: null },
   } as unknown as HostDeviceView
 
   function hostOf(snapshot: Snapshot<HostDeviceView>) {

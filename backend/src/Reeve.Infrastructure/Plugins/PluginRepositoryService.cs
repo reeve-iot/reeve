@@ -25,6 +25,8 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
 
     internal const string RepositoryNotFoundCode = "repository_not_found";
 
+    internal const string RepositoryNotOnHostCode = "repository_not_on_host";
+
     internal const string InvalidManifestCode = "invalid_manifest";
 
     internal const string SignatureRequiredCode = "signature_required";

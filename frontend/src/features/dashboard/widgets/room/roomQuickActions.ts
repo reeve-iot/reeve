@@ -1,4 +1,3 @@
-import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
 import {
   canonicalToggle,
   canonicalEnum,
@@ -14,6 +13,7 @@ import {
 import { isUnreachable } from '../../../devices/basic/basicAvailability'
 import { normalizeDeviceCategory, DeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { tileCapabilityEntries } from '../../../home/tileHeadline'
+import type { Device } from '../../../devices/deviceStore'
 
 export interface RoomCommand {
   deviceId: string
@@ -26,12 +26,12 @@ export interface RoomQuickAction {
   commands: RoomCommand[]
 }
 
-const controllable = (devices: TypedDeviceSummary[], category: string) =>
+const controllable = (devices: Device[], category: string) =>
   devices.filter(
     (d) => normalizeDeviceCategory(d.deviceType) === category && d.effectiveAccess?.canControl,
   )
 
-function boostCommand(device: TypedDeviceSummary): RoomCommand | null {
+function boostCommand(device: Device): RoomCommand | null {
   const model = buildCapabilityModel(device)
   if (!model) return null
 
@@ -67,7 +67,7 @@ function boostCommand(device: TypedDeviceSummary): RoomCommand | null {
 
 const POWER_GANG = /^(switch|outlet)\.channels\[\d+\]\.isOn$/
 
-function lightCommand(device: TypedDeviceSummary, on: boolean): RoomCommand | null {
+function lightCommand(device: Device, on: boolean): RoomCommand | null {
   if (normalizeDeviceCategory(device.deviceType) === DeviceCategory.Light) {
     return { deviceId: device.id, command: { deviceType: CanonicalDeviceType.Light, values: [canonicalToggle('light.isOn', on)] } }
   }
@@ -77,7 +77,7 @@ function lightCommand(device: TypedDeviceSummary, on: boolean): RoomCommand | nu
   return { deviceId: device.id, command: { deviceType, values: gangs.map((gang) => canonicalToggle(gang.key, on)) } }
 }
 
-export function buildRoomQuickActions(roomDevices: TypedDeviceSummary[]): RoomQuickAction[] {
+export function buildRoomQuickActions(roomDevices: Device[]): RoomQuickAction[] {
   const devices = roomDevices.filter((device) => !isUnreachable(device.availability))
   const actions: RoomQuickAction[] = []
 

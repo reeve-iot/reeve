@@ -26,9 +26,9 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             foreach (var backend in ComposeStack.Backends.Keys)
             {
                 lastCrash = DateTimeOffset.UtcNow;
-                await stack.Compose.KillAsync(backend);
+                await ComposeStack.KillAsync(backend);
                 await report.WaitFor($"{backend} killed, the open page shows a switch change", TimeSpan.FromSeconds(30), stack.SwitchReactsAsync);
-                await stack.Compose.StartAsync(backend);
+                await ComposeStack.StartAsync(backend);
                 await stack.BackendReadyAsync(report, backend);
             }
 
@@ -50,17 +50,17 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             foreach (var backend in ComposeStack.Backends.Keys)
             {
                 var cut = DateTimeOffset.UtcNow;
-                await stack.Compose.CutNetworkAsync(backend);
+                await ComposeStack.CutNetworkAsync(backend);
                 await using var visits = new PageVisits(report, stack.Household.Client, Page, Readiness);
                 try
                 {
-                    await stack.Compose.KillAsync(backend);
+                    await ComposeStack.KillAsync(backend);
                     await stack.AutomationRunsAsync(report, $"{backend} cut off, the automation runs again", cut, TimeSpan.FromSeconds(90));
                 }
                 finally
                 {
-                    await stack.Compose.RestoreNetworkAsync(backend);
-                    await stack.Compose.StartAsync(backend);
+                    await ComposeStack.RestoreNetworkAsync(backend);
+                    await ComposeStack.StartAsync(backend);
                 }
 
                 await stack.BackendReadyAsync(report, backend);
@@ -76,8 +76,8 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
         async report =>
         {
             var before = await BackendStartTimesAsync();
-            await stack.Compose.KillAsync(ComposeStack.Pool);
-            await stack.Compose.StartAsync(ComposeStack.Pool);
+            await ComposeStack.KillAsync(ComposeStack.Pool);
+            await ComposeStack.StartAsync(ComposeStack.Pool);
             await report.WaitFor("pool killed, the switch reacts to a command", TimeSpan.FromSeconds(60), stack.SwitchReactsAsync);
             (await BackendStartTimesAsync()).Should().BeEquivalentTo(before, "no backend restarts");
         });
@@ -87,12 +87,12 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
         "backends stay ready, keep live connections and refuse a save in plain words while the database is away",
         async report =>
         {
-            var before = await stack.Compose.StartTimesAsync();
+            var before = await ComposeStack.StartTimesAsync();
             var interruptions = stack.LiveInterruptions;
             await using var readiness = new PageVisits(
                 report, stack.Household.Client, [.. ComposeStack.Backends.Values.Select(backend => $"{backend.AbsoluteUri.TrimEnd('/')}{Readiness}")]);
             var away = Stopwatch.StartNew();
-            await stack.Compose.PauseAsync(ComposeStack.Database);
+            await ComposeStack.PauseAsync(ComposeStack.Database);
             try
             {
                 await report.WaitFor("a save is refused in plain words", TimeSpan.FromSeconds(60), async cancellationToken =>
@@ -108,7 +108,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             }
             finally
             {
-                await stack.Compose.ResumeAsync(ComposeStack.Database);
+                await ComposeStack.ResumeAsync(ComposeStack.Database);
             }
 
             await report.WaitFor("a save works again", TimeSpan.FromSeconds(30), async cancellationToken =>
@@ -121,7 +121,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             report.Report($"the live connection broke {stack.LiveInterruptions - interruptions} times");
             readiness.Failures.Should().BeEmpty();
             stack.LiveInterruptions.Should().Be(interruptions);
-            (await stack.Compose.StartTimesAsync()).Should().BeEquivalentTo(before, "no container restarts");
+            (await ComposeStack.StartTimesAsync()).Should().BeEquivalentTo(before, "no container restarts");
         });
 
     [Fact]
@@ -131,10 +131,10 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
         {
             foreach (var backend in ComposeStack.Backends.Keys)
             {
-                var before = await stack.Compose.StartTimeAsync(backend);
+                var before = await ComposeStack.StartTimeAsync(backend);
                 var cut = DateTimeOffset.UtcNow;
                 var away = Stopwatch.StartNew();
-                await stack.Compose.CutFromDatabaseAsync(backend);
+                await ComposeStack.CutFromDatabaseAsync(backend);
                 try
                 {
                     await report.WaitFor($"{backend} was without the database", 2 * EvictedWithin, _ => Task.FromResult(away.Elapsed >= EvictedWithin));
@@ -142,11 +142,11 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
                 }
                 finally
                 {
-                    await stack.Compose.ReconnectToDatabaseAsync(backend);
+                    await ComposeStack.ReconnectToDatabaseAsync(backend);
                 }
 
                 await report.WaitFor(
-                    $"{backend} reached the database again and restarted", 2 * Minute, async _ => await stack.Compose.StartTimeAsync(backend) != before);
+                    $"{backend} reached the database again and restarted", 2 * Minute, async _ => await ComposeStack.StartTimeAsync(backend) != before);
                 await stack.BackendReadyAsync(report, backend);
                 await report.WaitFor($"{backend} is back, the switch reacts", 2 * Minute, stack.SwitchReactsAsync);
                 var pause = LongestPause([cut, .. await stack.Household.AutomationRunsAsync(cut, CancellationToken.None)]);
@@ -165,14 +165,14 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             await stack.AutomationRunsAsync(report, "one backend left, the automation runs", DateTimeOffset.UtcNow, 5 * Minute);
 
             await SecondOfTheMinuteAsync(report, 15);
-            var oldAddress = await stack.Compose.AddressAsync(OneBackend);
+            var oldAddress = await ComposeStack.AddressAsync(OneBackend);
             var crash = DateTimeOffset.UtcNow;
             var sinceCrash = Stopwatch.StartNew();
-            await stack.Compose.KillAsync(OneBackend);
+            await ComposeStack.KillAsync(OneBackend);
             await stack.Compose.DeleteAsync(OneBackend);
-            await using var occupied = await stack.Compose.OccupyFreedAddressesAsync();
+            await using var occupied = await ComposeStack.OccupyFreedAddressesAsync();
             await stack.Compose.RecreateAsync(OneBackend);
-            (await stack.Compose.AddressAsync(OneBackend)).Should().NotBe(oldAddress);
+            (await ComposeStack.AddressAsync(OneBackend)).Should().NotBe(oldAddress);
             await Task.WhenAll(
                 PageAnswersAsync(report, "crashed, the page answers", TimeSpan.FromSeconds(60), sinceCrash),
                 stack.AutomationRunsAsync(report, "crashed, the automation runs", crash, TimeSpan.FromSeconds(90), sinceCrash));
@@ -210,6 +210,6 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             return true;
         }, since);
 
-    private async Task<Dictionary<string, string>> BackendStartTimesAsync() =>
-        (await stack.Compose.StartTimesAsync()).Where(container => container.Key.Contains("-backend", StringComparison.Ordinal)).ToDictionary();
+    private static async Task<Dictionary<string, string>> BackendStartTimesAsync() =>
+        (await ComposeStack.StartTimesAsync()).Where(container => container.Key.Contains("-backend", StringComparison.Ordinal)).ToDictionary();
 }

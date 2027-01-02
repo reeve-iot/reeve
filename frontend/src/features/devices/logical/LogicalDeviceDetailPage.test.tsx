@@ -1,3 +1,4 @@
+import { answerDevice, seedDevices } from '../../../test/devices'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -507,7 +508,7 @@ describe('LogicalDeviceDetailPage permissions', () => {
 
 describe('LogicalDeviceDetailPage typed device surface', () => {
   it('opens on the control, with the other sections one tab away', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
 
@@ -536,7 +537,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
   it('offers the average-temperature switch in the Settings tab of a device that reads a temperature', async () => {
     const light = typedDeviceDetailsFixture[testIds.kitchenLight]
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
+    answerDevice({
       ...light,
       canonicalState: { ...light.canonicalState, 'sensor.temperature': { kind: CapabilityKind.Number, number: 21 } },
     })
@@ -554,7 +555,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
   })
 
   it('lists state transitions only inside the opened Transitions block of Diagnostics', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
 
@@ -569,7 +570,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
   it('says who sent each recent command', async () => {
     const detail = typedDeviceDetailsFixture[testIds.kitchenLight]
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
+    answerDevice({
       ...detail,
       recentCommands: [{
         id: '12121212-1212-4212-8212-121212121212',
@@ -593,8 +594,8 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
     const id = testIds.logicalKitchenLight
     const historyRequests: string[] = []
     server.use(
-      http.get(`/api/devices/${id}`, () =>
-        HttpResponse.json({
+      http.get('/api/devices/bulk', () =>
+        HttpResponse.json([{
           ...typedDeviceDetailsFixture[id],
           recentCommands: [1, 2].map((n) => ({
             id: `12121212-1212-4212-8212-12121212121${n}`,
@@ -606,7 +607,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
             completedAtUtc: null,
             requestedBy: null,
           })),
-        }),
+        }]),
       ),
       http.get(`/api/devices/${id}/history`, ({ request }) => {
         historyRequests.push(request.url)
@@ -633,8 +634,20 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
     expect(historyRequests).toHaveLength(1)
   })
 
+  it('shows the error instead of the diagnostics when the details of a listed device cannot be read', async () => {
+    const id = testIds.logicalKitchenLight
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockRejectedValue(new ApiError('Server error', 500))
+    seedDevices(queryClient, [{ ...typedDeviceDetailsFixture[testIds.kitchenLight], id }])
+
+    await renderApp({ path: `/app/logical-devices/${id}?tab=diagnostics` })
+
+    expect(await screen.findByText('Device detail is unavailable', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Diagnostics' })).not.toBeInTheDocument()
+  })
+
   it('draws no Transitions or Recent events box for a device that has neither', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue({ ...deviceHistoryFixture[testIds.kitchenLight], stateEvents: [] })
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
     const events = vi.spyOn(apiClient.events, 'list').mockResolvedValue([])
@@ -649,7 +662,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
   })
 
   it('shows stale telemetry clearly and view-only access for sensor', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.hallSensor])
+    answerDevice(typedDeviceDetailsFixture[testIds.hallSensor])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.hallSensor])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
 
@@ -660,7 +673,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
   })
 
   it('still renders the device detail when the auxiliary rooms query is forbidden (403)', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.hallSensor])
+    answerDevice(typedDeviceDetailsFixture[testIds.hallSensor])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.hallSensor])
     vi.spyOn(apiClient.rooms, 'list').mockRejectedValue(new ApiError('Forbidden', 403))
 
@@ -672,7 +685,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
   it('shows command errors when the raw-property dispatch fails via advanced panel', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
     vi.spyOn(apiClient.devices, 'setRawProperties').mockRejectedValue(
@@ -690,7 +703,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
   it('advanced panel writes the chosen capability + raw value through the raw-property path', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
     const setRawProperties = vi.spyOn(apiClient.devices, 'setRawProperties').mockResolvedValue({
@@ -720,7 +733,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
   })
 
   it('hides the Remove device button when the user lacks devices.manage', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.hallSensor])
+    answerDevice(typedDeviceDetailsFixture[testIds.hallSensor])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.hallSensor])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
 
@@ -735,7 +748,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
   it('removes the device: confirm dialog calls the API with the id and navigates back to inventory', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
     const remove = vi.spyOn(apiClient.logicalDevices, 'remove').mockResolvedValue(undefined)
@@ -804,7 +817,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
   it('disables the confirm button while the remove request is in flight (no double-submit)', async () => {
     const user = setupUser({ pointerEventsCheck: 0 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
 
@@ -839,7 +852,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
   }
 
   function mockDetail(detail: TypedDeviceDetail) {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(detail)
+    answerDevice(detail)
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
   }
@@ -1243,7 +1256,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
   })
 
   it('keeps the Advanced device detail on its own route, unchanged by the Basic drawer', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
 
@@ -1258,7 +1271,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
 describe('LogicalDeviceDetailPage typed-list invalidation', () => {
   function mockKitchenLight() {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.logicalKitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.logicalKitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.logicalKitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
   }
@@ -1444,7 +1457,7 @@ describe('LogicalDeviceDetailPage typed-list invalidation', () => {
 
 describe('LogicalDeviceDetailPage Diagnostics', () => {
   function stubKitchenLight() {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(typedDeviceDetailsFixture[testIds.kitchenLight])
+    answerDevice(typedDeviceDetailsFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.devices, 'getHistory').mockResolvedValue(deviceHistoryFixture[testIds.kitchenLight])
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(roomsFixture)
   }

@@ -19,7 +19,8 @@ import { DevicePicker } from '../components/DevicePicker';
 import { RoomPicker } from '../components/RoomPicker';
 import { DecimalField } from '../../../components/DecimalField';
 import { filterDevicesByCapability } from '../components/bindingCapabilityMatch';
-import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery';
+import { useDevices } from '../../devices/deviceTable';
+import { deviceListQueryOptions } from '../../devices/typedDevicesQuery';
 import { pluralize } from '../../../lib/plural';
 
 export interface DataBindingDefinition {
@@ -86,8 +87,8 @@ const BindingField: React.FC<BindingFieldProps> = ({
     enabled: type === 'Scene',
   });
 
-  const { data: devices } = useQuery({
-    ...typedDevicesQueryOptions,
+  const { data: devices } = useDevices({
+    ...deviceListQueryOptions,
     enabled: type === 'DeviceList',
   });
 

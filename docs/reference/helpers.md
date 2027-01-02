@@ -213,8 +213,9 @@ a device or helper again, when the expression is edited, or when the helper is d
 A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression. Its id can be written,
 and the editor writes it.
 
-A workflow expression that names `${helper.<device>.<helper>}` raises no alert. It fails as soon as the workflow is
-started or saved.
+A workflow expression that names `${helper.<device>.<helper>}` raises no alert. The check of the workflow refuses it: a
+save keeps a draft that cannot be published, and a published workflow does not start and leaves a Failed run with the
+reason in its history.
 
 ### The expression editor
 

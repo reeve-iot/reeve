@@ -84,7 +84,7 @@ internal static class StoredWaitingRuns
     }
 
     private static async Task<Dictionary<Guid, Guid>> OwnersAsync(
-        IMachineRunStore store, IReadOnlyCollection<Guid> executionIds, CancellationToken cancellationToken)
+        IMachineRunStore store, HashSet<Guid> executionIds, CancellationToken cancellationToken)
     {
         var owners = new Dictionary<Guid, Guid>(executionIds.Count);
         foreach (var chunk in executionIds.Chunk(MachineRunQuery.MaxPageSize))

@@ -74,7 +74,7 @@ public sealed class GitHubPluginProvider(
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            throw new PluginInstallFailedException("repository_not_found", $"GitHub repository '{slug}' was not found or is private.");
+            throw new PluginInstallFailedException(PluginRepositoryService.RepositoryNotOnHostCode, $"GitHub repository '{slug}' was not found or is private.");
         }
 
         if (!response.IsSuccessStatusCode)

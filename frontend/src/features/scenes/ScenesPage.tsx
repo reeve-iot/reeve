@@ -23,7 +23,7 @@ import { SceneForm } from './SceneForm'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Dependents } from '../../components/Dependents'
 import type { UpdateSceneRequest } from '../../contracts/generated/automations'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { useHasAnyPermission } from '../auth/authStore'
 import { describeSceneActivation, type SceneActivationNotice } from './sceneActivationNotice'
 
@@ -70,7 +70,7 @@ export function ScenesPage() {
     queryFn: ({ signal }) => apiClient.scenes.list(signal),
   })
 
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const sceneDetailQuery = useQuery({
     queryKey: queryKeys.scene(editingSceneId ?? ''),

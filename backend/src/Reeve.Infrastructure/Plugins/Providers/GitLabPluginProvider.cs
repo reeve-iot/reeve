@@ -62,7 +62,7 @@ public sealed class GitLabPluginProvider(
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            throw new PluginInstallFailedException("repository_not_found", $"GitLab project '{slug}' was not found or is private.");
+            throw new PluginInstallFailedException(PluginRepositoryService.RepositoryNotOnHostCode, $"GitLab project '{slug}' was not found or is private.");
         }
 
         if (!response.IsSuccessStatusCode)

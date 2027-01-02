@@ -247,10 +247,10 @@ public sealed class BabyMonitorApiTests : IDisposable
         var created = await (await client.PostAsJsonAsync(Profiles, Request(camera, [])))
             .Content.ReadFromJsonAsync<BabyMonitorProfileResponse>();
 
-        var firstUpdate = await client.PutAsJsonAsync($"{Profiles}/{created!.Id}", Request(camera, []) with { ExpectedVersion = created.Version });
+        var firstUpdate = await client.PutAsJsonAsync($"{Profiles}/{created!.Id}", Request(camera, []) with { Name = "Nursery", ExpectedVersion = created.Version });
         firstUpdate.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var staleUpdate = await client.PutAsJsonAsync($"{Profiles}/{created.Id}", Request(camera, []) with { ExpectedVersion = created.Version });
+        var staleUpdate = await client.PutAsJsonAsync($"{Profiles}/{created.Id}", Request(camera, []) with { Name = "Bedroom", ExpectedVersion = created.Version });
         staleUpdate.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
@@ -275,7 +275,7 @@ public sealed class BabyMonitorApiTests : IDisposable
         var created = await (await client.PostAsJsonAsync(Profiles, Request(camera, [])))
             .Content.ReadFromJsonAsync<BabyMonitorProfileResponse>();
 
-        await client.PutAsJsonAsync($"{Profiles}/{created!.Id}", Request(camera, []));
+        await client.PutAsJsonAsync($"{Profiles}/{created!.Id}", Request(camera, []) with { Name = "Nursery" });
         await client.DeleteAsync($"{Profiles}/{created.Id}");
 
         using var scope = factory.Services.CreateScope();

@@ -82,6 +82,21 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
         devices.Single(device => device.Id == lostDevice).Freshness.Should().Be("fresh");
     }
 
+    [Theory]
+    [InlineData("Sensor", 25, true)]
+    [InlineData("Sensor", 1, false)]
+    [InlineData("Light", 25, false)]
+    public async Task The_typed_detail_says_silent_only_for_a_device_whose_quiet_means_its_value_is_not_current(
+        string deviceType, int hoursSinceReport, bool silent)
+    {
+        await SeedViewerAsync();
+        var deviceId = await SeedOnlineDeviceAsync(healthyInstance, deviceType, Now.AddHours(-hoursSinceReport));
+
+        var detail = await CreateService().GetTypedDeviceAsync(userId, deviceId);
+
+        detail.Silent.Should().Be(silent);
+    }
+
     private DeviceService CreateService()
     {
         var clock = Substitute.For<ISystemClock>();
@@ -107,12 +122,15 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private async Task<Guid> SeedOnlineLightAsync(Guid pluginInstanceId)
+    private Task<Guid> SeedOnlineLightAsync(Guid pluginInstanceId) =>
+        SeedOnlineDeviceAsync(pluginInstanceId, "Light", Now);
+
+    private async Task<Guid> SeedOnlineDeviceAsync(Guid pluginInstanceId, string deviceType, DateTimeOffset reportedAt)
     {
         var deviceId = Guid.NewGuid();
-        var source = new DeviceSource(pluginInstanceId, $"ext-{deviceId:N}", "Light", "1.0", Now);
-        db.LogicalDevices.Add(new LogicalDevice(deviceId, "Light", "Lamp", roomId: null, source, Now));
-        db.DeviceCurrentStates.Add(new DeviceCurrentState(source.Id, rawPayloadJson: null, Now, Now));
+        var source = new DeviceSource(pluginInstanceId, $"ext-{deviceId:N}", deviceType, "1.0", Now);
+        db.LogicalDevices.Add(new LogicalDevice(deviceId, deviceType, "Lamp", roomId: null, source, Now));
+        db.DeviceCurrentStates.Add(new DeviceCurrentState(source.Id, rawPayloadJson: null, reportedAt, reportedAt));
         await db.SaveChangesAsync();
         return deviceId;
     }

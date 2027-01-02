@@ -64,19 +64,8 @@ internal sealed class CollapseRekey(ReeveDbContext db, IWorkflowDraftRewriter dr
         var carried = plan.Devices.Select(device => device.OldDeviceId).Where(plan.Carries).ToList();
         var automationIds = await AutomationsReferencingAsync(carried, cancellationToken).ConfigureAwait(false);
         var draftCandidates = await drafts.CandidatesAsync(carried, cancellationToken).ConfigureAwait(false);
-        await using var automationWrite = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken, async () =>
-        {
-            foreach (var id in plan.Devices.Select(device => device.OldDeviceId).Append(newDeviceId).Distinct().Order())
-                await db.Database.ExecuteSqlAsync($"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {id} FOR NO KEY UPDATE", cancellationToken)
-                    .ConfigureAwait(false);
-            var oldDeviceIds = plan.Devices.Select(device => device.OldDeviceId).ToArray();
-            await db.Database.ExecuteSqlAsync(
-                $"""
-                SELECT 1 FROM automation.helpers WHERE "AttachedToLogicalDeviceId" = ANY({oldDeviceIds})
-                ORDER BY "Id" FOR NO KEY UPDATE
-                """,
-                cancellationToken).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        await using var automationWrite = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken,
+            () => LockRewrittenRowsAsync(plan, newDeviceId, cancellationToken)).ConfigureAwait(false);
         var now = time.GetUtcNow();
         var oldJson = resolved.ToDictionary(item => item.Source.SourceId, item => item.DescriptorJson);
         var state = new RewriteState(await AccessCarry.LoadAsync(db, newDeviceId, cancellationToken).ConfigureAwait(false),
@@ -116,6 +105,20 @@ internal sealed class CollapseRekey(ReeveDbContext db, IWorkflowDraftRewriter dr
             await HelperReferenceAlerts.NoteDevicesAsync(db, events, [.. retired, newDeviceId], cancellationToken).ConfigureAwait(false);
         return new DeviceModelCollapseResult(newDeviceId, eventId, plan.Devices.Select(device => device.OldDeviceId).ToList(), retired,
             removed, plan.Ignored.Concat(state.Ignored).ToList()) { Mapped = plan.Devices, ExposureMovedFrom = state.ExposureMovedFrom };
+    }
+
+    private async Task LockRewrittenRowsAsync(CollapsePlan plan, Guid newDeviceId, CancellationToken cancellationToken)
+    {
+        foreach (var id in plan.Devices.Select(device => device.OldDeviceId).Append(newDeviceId).Distinct().Order())
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {id} FOR NO KEY UPDATE", cancellationToken)
+                .ConfigureAwait(false);
+        var oldDeviceIds = plan.Devices.Select(device => device.OldDeviceId).ToArray();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM automation.helpers WHERE "AttachedToLogicalDeviceId" = ANY({oldDeviceIds})
+            ORDER BY "Id" FOR NO KEY UPDATE
+            """,
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task ReleaseRemovedSourcesAsync(CollapseDevicePlan devicePlan, LogicalDevice old, Guid newDeviceId,

@@ -64,7 +64,7 @@ internal sealed class WorkflowSettlement(
         };
     }
 
-    private sealed record Facts(Guid? CurrentVersionId, bool HasPolicy, bool HoldsBlock);
+    private sealed record Facts(Guid? CurrentVersionId, bool HasPolicy, bool CarriesBlock);
 
     private async Task<Facts?> FactsAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -95,7 +95,7 @@ internal sealed class WorkflowSettlement(
 
     private static bool FactsMatter(Facts? before, Facts? after) =>
         before?.CurrentVersionId != after?.CurrentVersionId
-        && new[] { before, after }.Any(facts => facts is { HoldsBlock: true } or { HasPolicy: true });
+        && new[] { before, after }.Any(facts => facts is { CarriesBlock: true } or { HasPolicy: true });
 
     private async Task<Func<CancellationToken, Task>?> OfPromotionAsync(
         Guid id, Write.DraftPromoted promoted, CancellationToken cancellationToken)

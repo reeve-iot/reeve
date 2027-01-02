@@ -176,7 +176,9 @@ grain by load, so a test that needs a grain on a certain silo sets `IPlacementDi
 `Silo` for more silo settings, and `Clock`, a `FakeTimeProvider` that drives grain timers, reminders,
 `IApplicationClock` and the `TimeProvider` of the main container, while membership, messages and the silo's own
 `TimeProvider` stay on real time. Orleans arms a reminder in the background, so a test advances the clock to just before
-the reminder and then in small steps until it has fired. A dead silo is noticed after about two seconds and a reminder
+the reminder and then in small steps until it has fired. Orleans waits for the last part of a millisecond in a loop that
+never ends on a clock that stands still, so a test hands a clock to the reminders only through `RemindOn`, whose clock
+moves by one tick with every read. A dead silo is noticed after about two seconds and a reminder
 may be as short as one second; `ProductionMembership` restores the values of production.
 
 Every host of `ReeveApiFactory` and `TotpReplicaApiFactory` runs its own silo on `127.0.0.1` with a port of its own, so a

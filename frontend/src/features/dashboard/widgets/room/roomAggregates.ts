@@ -1,4 +1,3 @@
-import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
 import { CapabilityKind } from '../../../../contracts/capabilityAvailability'
 import { countsTowardsAverageTemperature, temperatureReadings } from '../../../devices/averageTemperature'
 import { isDeviceUnavailable, isUnreachable } from '../../../devices/basic/basicAvailability'
@@ -6,6 +5,7 @@ import { buildCapabilityModel, toggleValue, type CapabilityModelEntry } from '..
 import { detectionOf, isAlarmStateKey, isCriticalAlarmState } from '../../../devices/detection'
 import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { isLightOn } from '../../../home/homeSummary'
+import type { Device } from '../../../devices/deviceStore'
 
 export interface RoomStatus {
   temperature: { avg: number | null; min: number | null; max: number | null; count: number }
@@ -25,11 +25,11 @@ const BATTERY_LOW_SUFFIX = '.batteryLow'
 const endsWithAny = (key: string, suffixes: string[]) => suffixes.some((s) => key.endsWith(s))
 const round1 = (n: number) => Math.round(n * 10) / 10
 
-function isUndescribedSensor(device: TypedDeviceSummary): boolean {
+function isUndescribedSensor(device: Device): boolean {
   return device.availabilityDescriptor == null && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Sensor
 }
 
-function isUnheardDetector(device: TypedDeviceSummary): boolean {
+function isUnheardDetector(device: Device): boolean {
   if (device.retiredAtUtc != null) return false
   const category = normalizeDeviceCategory(device.deviceType)
   if (category !== DeviceCategory.SmokeCoDetector && category !== DeviceCategory.GasDetector) return false
@@ -57,7 +57,7 @@ interface RoomTally {
   batteryLow: number
 }
 
-function tallyLight(tally: RoomTally, device: TypedDeviceSummary) {
+function tallyLight(tally: RoomTally, device: Device) {
   if (presentedCategory(device) === DeviceCategory.Light) {
     tally.totalLights += 1
     if (isLightOn(device)) tally.lightsOn += 1
@@ -86,7 +86,7 @@ function hasCriticalAlarmState(entries: CapabilityModelEntry[]): boolean {
   )
 }
 
-function tallySafety(tally: RoomTally, device: TypedDeviceSummary, toggles: ToggleReading[], critical: boolean, unavailable: boolean) {
+function tallySafety(tally: RoomTally, device: Device, toggles: ToggleReading[], critical: boolean, unavailable: boolean) {
   const hazards = valuesOf(toggles, HAZARD_SUFFIXES)
   const tampers = valuesOf(toggles, [TAMPER_SUFFIX])
   if (hazards.length === 0 && tampers.length === 0 && !critical && !isUnheardDetector(device)) return
@@ -95,14 +95,14 @@ function tallySafety(tally: RoomTally, device: TypedDeviceSummary, toggles: Togg
   if (detectionOf(hazards.length > 0 ? hazards : tampers, unavailable) === 'unknown') tally.safetyUnavailable += 1
 }
 
-function tallyClimate(tally: RoomTally, device: TypedDeviceSummary, entries: CapabilityModelEntry[]) {
+function tallyClimate(tally: RoomTally, device: Device, entries: CapabilityModelEntry[]) {
   if (countsTowardsAverageTemperature(device)) tally.temps.push(...temperatureReadings(device).map((reading) => reading.celsius))
   for (const { key, value } of entries) {
     if (value?.kind === CapabilityKind.Number && value.number != null && endsWithAny(key, HUMIDITY_SUFFIXES)) tally.humidities.push(value.number)
   }
 }
 
-export function computeRoomStatus(devices: TypedDeviceSummary[]): RoomStatus {
+export function computeRoomStatus(devices: Device[]): RoomStatus {
   const tally: RoomTally = {
     temps: [],
     humidities: [],

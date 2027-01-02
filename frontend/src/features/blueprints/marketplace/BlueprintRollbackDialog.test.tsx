@@ -1,3 +1,4 @@
+import { answerDevice } from '../../../test/devices'
 import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { http, HttpResponse } from 'msw'
@@ -10,6 +11,7 @@ import { blueprintInstallationsFixture, blueprintsFixture, installedBlueprintsFi
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
 import { BlueprintRollbackDialog } from './BlueprintRollbackDialog'
+import type { TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -202,12 +204,12 @@ describe('BlueprintRollbackDialog', () => {
     vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue([
       { ...kitchen, inputBindingsJson: JSON.stringify({ socket: deviceId }) },
     ])
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
+    answerDevice({
       id: deviceId,
       availabilityDescriptor: {
         capabilities: [{ key: 'outlet.isOn', kind: CapabilityKind.Toggle, controllable: true, label: 'Power' }],
       },
-    } as unknown as Awaited<ReturnType<typeof apiClient.devices.getTypedDevice>>)
+    } as unknown as TypedDeviceDetail)
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('2.0.0')])
     const capability = {
       name: 'cap',
