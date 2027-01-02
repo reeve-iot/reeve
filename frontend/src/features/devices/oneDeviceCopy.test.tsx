@@ -17,6 +17,8 @@ import { deviceListQueryOptions } from './typedDevicesQuery'
 
 const lamp = '00000000-0000-4000-8000-000000000001'
 const button = '00000000-0000-4000-8000-000000000002'
+const main = '00000000-0000-4000-8000-00000000000a'
+const backup = '00000000-0000-4000-8000-00000000000b'
 
 const off = { 'light.isOn': { kind: 'Toggle' as const, toggle: false } }
 const on = { 'light.isOn': { kind: 'Toggle' as const, toggle: true } }
@@ -132,10 +134,10 @@ describe('one entry per device', () => {
   it.each([
     { name: 'keeps a later reading of the same source', held: reading, listed: {}, expected: reading },
     {
-      name: 'takes the list reading of another source',
+      name: 'takes the older list reading of another source with the same external id',
       held: reading,
-      listed: { sourceId: 'switched' },
-      expected: { sourceId: 'switched', canonicalState: off, capturedAtUtc: '2026-08-17T10:00:00Z' },
+      listed: { activeSourceId: backup },
+      expected: { activeSourceId: backup, canonicalState: off, capturedAtUtc: '2026-08-17T10:00:00Z' },
     },
     {
       name: 'takes a list reading later than its own',
@@ -152,6 +154,31 @@ describe('one entry per device', () => {
     await queryClient.query({ ...deviceListQueryOptions, staleTime: 0 })
 
     expect(cachedDevice(queryClient, lamp)).toMatchObject({ friendlyName: 'Listed again', ...expected })
+  })
+
+  it.each([
+    { name: 'during the read', early: true },
+    { name: 'after the read', early: false },
+  ])('takes the older reading of the new source, and a push of the old one $name changes nothing', async ({ early }) => {
+    backend.details.set(lamp, detail(lamp, { activeSourceId: main, canonicalState: on, capturedAtUtc: '2026-08-17T11:00:00Z' }))
+    await queryClient.query(deviceQueryOptions(lamp))
+    const single = held(() => [detail(lamp, { activeSourceId: backup, capturedAtUtc: '2026-08-17T09:00:00Z' })])
+    server.use(http.get('/api/devices/bulk', single.resolve))
+    renderHook(() => useDataHub())
+    const read = queryClient.query({ ...deviceQueryOptions(lamp), staleTime: 0 })
+    const late = { ...statePush(lamp, '2026-08-17T11:30:00Z'), deviceSourceId: main }
+
+    if (early) push('deviceStateChanged', late)
+    single.release()
+    await read
+    if (!early) push('deviceStateChanged', late)
+    await settleQueries(queryClient)
+
+    expect(cachedDevice(queryClient, lamp)).toMatchObject({
+      activeSourceId: backup,
+      canonicalState: off,
+      capturedAtUtc: '2026-08-17T09:00:00Z',
+    })
   })
 
   it('shows a new name while the device keeps pushing', async () => {

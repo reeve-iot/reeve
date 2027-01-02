@@ -333,6 +333,38 @@ public sealed class DeviceDetailViewModelTests
     }
 
     [Fact]
+    public async Task A_switch_gives_the_open_sheet_the_new_source_and_a_late_push_of_the_old_one_changes_nothing()
+    {
+        var deviceId = Guid.NewGuid();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        var at = new DateTimeOffset(2026, 7, 24, 12, 0, 0, TimeSpan.Zero);
+        var source = lost;
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(CreateReadingDeviceDetail(id) with
+            {
+                ActiveSourceId = source,
+                CapturedAtUtc = source == lost ? at : at.AddHours(-2),
+                Silent = source == took,
+            }),
+        };
+        var updates = new FakeDeviceUpdatesClient();
+        var sut = new DeviceDetailViewModel(
+            apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient),
+            timeProvider: new MutableTimeProvider(at));
+        await sut.LoadAsync(deviceId);
+
+        source = took;
+        updates.RaiseDeviceChanged(deviceId);
+        updates.RaiseDeviceStateChanged(
+            new DeviceStateChangedEvent(deviceId, null, at.AddHours(1), at.AddHours(1), "live") { DeviceSourceId = lost, Silent = false });
+
+        sut.Device!.ActiveSourceId.Should().Be(took);
+        sut.Device.CapturedAtUtc.Should().Be(at.AddHours(-2));
+        sut.Header.Should().Be(DeviceSheetHeader.From(sut.Device, at, silent: true));
+    }
+
+    [Fact]
     public async Task SheetKind_classifies_control_outlet_and_reading_devices()
     {
         var control = BuildSut(new FakeReeveApiClient

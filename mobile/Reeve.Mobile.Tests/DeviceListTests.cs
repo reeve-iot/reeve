@@ -84,6 +84,37 @@ public sealed class DeviceListTests
         Changed(rig.Summary(First), Change.State).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_late_push_of_the_source_that_lost_keeps_the_values_of_the_new_one(bool duringTheRead)
+    {
+        var rig = new Rig();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        await rig.LoadAsync(Device(First) with { ActiveSourceId = lost, CapturedAtUtc = Start });
+        var late = new DeviceStateChangedEvent(First, null, Start.AddHours(1), Start.AddHours(1), "Fresh", "Light", LightState(true))
+        {
+            DeviceSourceId = lost,
+        };
+
+        var read = rig.List.ReadDeviceAsync(First);
+        if (duringTheRead)
+        {
+            rig.Updates.RaiseDeviceStateChanged(late);
+        }
+
+        rig.DeviceReads[0].SetResult(TestData.CreateDeviceDetail(First, canControl: true) with
+        {
+            ActiveSourceId = took,
+            CapturedAtUtc = Start.AddHours(-1),
+        });
+        await read;
+        rig.Updates.RaiseDeviceStateChanged(late);
+
+        rig.Summary(First).ActiveSourceId.Should().Be(took);
+        rig.Summary(First).CapturedAtUtc.Should().Be(Start.AddHours(-1));
+    }
+
     [Fact]
     public async Task Several_changes_during_a_fetch_are_applied_in_arrival_order()
     {

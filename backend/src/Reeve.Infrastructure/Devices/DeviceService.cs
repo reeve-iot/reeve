@@ -1394,6 +1394,7 @@ public sealed class DeviceService(
             pluginTypeId,
             pluginDisplayName)
         {
+            ActiveSourceId = device.ActiveSourceId,
             LocationSubject = ResolveLocationSubject(device, subjectsByDevice),
             Silent = Reeve.Infrastructure.Configuration.DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, captured, now, freshness),
             RetiredAtUtc = device.RetiredAtUtc,

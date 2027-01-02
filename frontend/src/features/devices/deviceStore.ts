@@ -32,7 +32,7 @@ export function deviceOfSummary(summary: TypedDeviceSummary, held: Device | unde
 }
 
 function hasLaterReading(held: Device, summary: TypedDeviceSummary): boolean {
-  if (held.sourceId !== summary.sourceId || !held.capturedAtUtc) return false
+  if (held.activeSourceId !== summary.activeSourceId || !held.capturedAtUtc) return false
   return !summary.capturedAtUtc || new Date(held.capturedAtUtc) > new Date(summary.capturedAtUtc)
 }
 

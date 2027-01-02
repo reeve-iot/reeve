@@ -412,7 +412,8 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     private void OnDeviceStateChanged(DeviceStateChangedEvent e)
     {
-        if (e.DeviceId != currentDeviceId || Device is null)
+        if (e.DeviceId != currentDeviceId || Device is null
+            || DeviceSummaryPatch.SpokenByAnotherSource(Device.ActiveSourceId, e))
         {
             return;
         }
@@ -774,7 +775,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private TypedDeviceDetailResponse MergeReread(TypedDeviceDetailResponse current, TypedDeviceDetailResponse read, long ticket)
     {
         var merged = read;
-        if (stateTicket > ticket)
+        if (stateTicket > ticket && read.ActiveSourceId == current.ActiveSourceId)
         {
             merged = merged with
             {
@@ -788,6 +789,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         else
         {
             stateTicket = ticket;
+            listedSilent = read.Silent;
         }
 
         if (availabilityTicket > ticket)
