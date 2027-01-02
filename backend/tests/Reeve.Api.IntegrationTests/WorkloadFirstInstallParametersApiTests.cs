@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +26,7 @@ using Reeve.Workloads.Testing;
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
-public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
+public sealed partial class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
 {
     private const string WorkloadId = "adapter";
     private const string DeclaredParameter = "logLevel";
@@ -457,7 +458,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         return repoId;
     }
 
-    private async Task AddReleaseAsync(Guid repoId, string version)
+    private async Task AddReleaseAsync(Guid repoId, string version, bool deploys = true)
     {
         var dllBytes = await File.ReadAllBytesAsync(
             HelloWorldManifest.DllPath);
@@ -467,14 +468,26 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         var clock = scope.ServiceProvider.GetRequiredService<ISystemClock>();
         var repository = await db.PluginRepositories.AsNoTracking().SingleAsync(row => row.Id == repoId);
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, version, clock.UtcNow,
-            BuildManifest(sha, version),
+            BuildManifest(sha, version, deploys),
             $"https://github.com/{repository.Slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, clock.UtcNow));
         await db.SaveAllAsync();
         ConfigureAssetDownload(dllBytes);
     }
 
-    private string BuildManifest(string sha, string version = "1.0.0") => $$"""
+    private string BuildManifest(string sha, string version = "1.0.0", bool deploys = true)
+    {
+        var manifest = JsonNode.Parse(DeployingManifest(sha, version))!.AsObject();
+        if (!deploys)
+        {
+            manifest.Remove("deployment");
+            manifest["permissions"] = new JsonArray();
+        }
+
+        return manifest.ToJsonString();
+    }
+
+    private string DeployingManifest(string sha, string version) => $$"""
     {
       "pluginTypeId": "{{pluginTypeId}}",
       "version": "{{version}}",

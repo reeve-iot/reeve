@@ -365,18 +365,21 @@ effective provider, because that is the provider the install records consent for
 ## Values are stored with what they belong to
 
 A new plugin instance is stored in one transaction with its settings, its workload rows and the values given for its
-containers, and an [application](applications.md), with or without a plugin pool, with its workload rows and values. The
-same holds for the containers that a new version gives an existing instance. Either everything is there or nothing is, so no container starts on the author's defaults because the backend stopped halfway. The reconciler is
-told after the commit.
+containers, and so is an [application](applications.md), with or without a plugin pool, with its workload rows and
+values. Either everything is there or nothing is, so no container starts on the author's defaults because the backend
+stopped halfway. The reconciler is told after the commit.
 
 An instance created with values is refused when its containers cannot be created or a value is not accepted; nothing is
 stored, and the answer says why. An instance created without values is stored even when its containers cannot be created
 yet, and the consent enforcer creates them later.
 
-For a new version the values are stored after the version is installed. A value that is not accepted is logged and does
-not undo the installation; a volume restore that fails keeps its workload waiting. If the backend stops between the
-installation of the version and this transaction, the operation is shown as interrupted and the containers are later
-created with the defaults: check their parameters.
+An install or update that brings an instance its first containers, with values, commits the version, the workload rows and
+the values in one transaction. A value that is not accepted, a pending provider switch or any other failure refuses the
+install, and nothing of the new version stays. Without values the containers are created after the version is installed,
+with the defaults. Values given for containers that exist already are stored after the install; when one of them is not
+accepted, the containers keep the values they had, and a volume restore that fails keeps its workload waiting. Values
+given for an instance without containers, in an update that runs through the containers of other instances of the type,
+are not stored: its containers are created with the defaults.
 
 ## Tokens
 

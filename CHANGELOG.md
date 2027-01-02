@@ -257,6 +257,8 @@ Fixed:
 - **A new plugin instance keeps the values you give for its containers.** The instance, its settings, its containers and
   the values are stored together. A value that is not accepted refuses the creation, and nothing starts on the author's
   defaults after a crash ([values](docs/architecture/workloads.md#values-are-stored-with-what-they-belong-to)).
+- **An update that brings a plugin its first containers is installed with your values or not at all.** A value that is
+  not accepted now refuses the update instead of leaving containers on the defaults.
 - **An application or a plugin pool is deployed whole or not at all.** A crash during a deploy no longer leaves an
   application without containers or containers that start on the defaults.
 - **The hidden placeholder of a secret is no longer stored as the secret.** Adding a trigger that still holds the

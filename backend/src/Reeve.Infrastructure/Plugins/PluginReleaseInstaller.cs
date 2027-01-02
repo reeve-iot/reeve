@@ -219,8 +219,11 @@ internal sealed class PluginReleaseInstaller(
         if (attempt.InterceptForWorkloadUpdate)
             return await workloadUpdate.UpdateAsync(attempt, staged.Signature, cancellationToken);
 
-        await configMerge.SaveAsync(
-            attempt, token => grantCommit.CommitAsync(attempt, staged.Signature, token), cancellationToken);
+        await activation.CommitAsync(
+            attempt,
+            token => configMerge.SaveAsync(
+                attempt, commitToken => grantCommit.CommitAsync(attempt, staged.Signature, commitToken), token),
+            cancellationToken);
 
         cancellationToken = CancellationToken.None;
 

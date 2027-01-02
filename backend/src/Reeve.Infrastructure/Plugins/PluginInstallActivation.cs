@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
+using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Workloads.Consent;
@@ -20,6 +21,63 @@ internal sealed class PluginInstallActivation(
     IWorkloadWriteTransaction workloadWrites,
     Reeve.Workloads.Abstractions.IWorkloadReconcileNudge reconcileNudge)
 {
+    public async Task CommitAsync(
+        PluginInstallAttempt attempt, Func<CancellationToken, Task> commit, CancellationToken cancellationToken)
+    {
+        if (FirstContainersWithValues(attempt) is not { } first)
+        {
+            await commit(cancellationToken);
+            return;
+        }
+
+        try
+        {
+            attempt.StoredContainerValues = await workloadWrites.RunAsync(
+                async () =>
+                {
+                    await commit(cancellationToken);
+                    return await CreateWithValuesAsync(attempt, first, cancellationToken);
+                },
+                _ => true,
+                cancellationToken);
+        }
+        catch (PluginInstallFailedException refused) when (refused.Reason == PluginRepositoryService.WorkloadUpdateRefusedReason)
+        {
+            await auditWriter.WriteAsync(
+                attempt.Failed(new { attempt.Repo.Slug, attempt.Release.Version, reason = refused.Reason }), CancellationToken.None);
+            throw;
+        }
+    }
+
+    private FirstContainers? FirstContainersWithValues(PluginInstallAttempt attempt) =>
+        attempt is
+        {
+            TargetInstance: { } instance, TargetHasWorkloads: false, Manifest.Deployment: { } deployment,
+            Request.DeploymentParameters: { Count: > 0 } values,
+        }
+        && consentEnforcer is not null && workloadLifecycle is not null
+            ? new FirstContainers(instance.Id, deployment, values, consentEnforcer, workloadLifecycle)
+            : null;
+
+    private async Task<IReadOnlySet<string>> CreateWithValuesAsync(
+        PluginInstallAttempt attempt, FirstContainers first, CancellationToken cancellationToken)
+    {
+        var materialized = await first.Enforcer.MaterializeAsync(
+            first.InstanceId, WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(first.Deployment, first.Values),
+            suppressReconcileNudge: true, cancellationToken);
+        if (materialized.Outcome != WorkloadConsentMaterializeOutcome.Materialized)
+        {
+            throw new PluginInstallFailedException(
+                PluginRepositoryService.WorkloadUpdateRefusedReason,
+                $"'{attempt.Manifest.PluginTypeId}' {attempt.Release.Version} was not installed: its containers could not be "
+                + $"created, so the deployment values cannot be stored ({materialized.Message ?? "no reason was given"}). "
+                + "Remove the cause and install the version again.");
+        }
+
+        return await WorkloadDeploymentParameters.StoreCreationParametersAsync(
+            workloadInstanceRepository, first.Lifecycle, first.InstanceId, first.Deployment, first.Values, logger, cancellationToken);
+    }
+
     public async Task<NativePluginRefusal?> ActivateAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
         if (attempt.TargetInstance is { } targetInstance && workloadLifecycle is not null && attempt.Manifest.Deployment is { } deployment)
@@ -35,7 +93,8 @@ internal sealed class PluginInstallActivation(
         Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest deployment,
         Reeve.Workloads.Abstractions.IWorkloadLifecycleService lifecycle)
     {
-        var applied = await TryMaterializeAsync(attempt, targetInstance.Id, deployment, lifecycle);
+        var applied = attempt.StoredContainerValues
+            ?? await TryMaterializeAsync(attempt, targetInstance.Id, deployment, lifecycle);
         if (applied is null)
             return;
 
@@ -62,7 +121,7 @@ internal sealed class PluginInstallActivation(
         catch (Exception ex)
         {
             logger.LogWarning(ex,
-                "Materializing deployment workloads for installed plugin instance {InstanceId} failed (best-effort); the consent enforcer will converge them.",
+                "Materializing the deployment workloads of installed plugin instance {InstanceId} failed. Containers that exist keep the values they have; missing ones, for which no values were given, are created by the consent enforcer.",
                 instanceId);
             return null;
         }
@@ -84,7 +143,7 @@ internal sealed class PluginInstallActivation(
             if (outcome == WorkloadConsentMaterializeOutcome.Held && submitted is not null)
             {
                 logger.LogWarning(
-                    "A provider switch became pending while plugin instance {InstanceId} was being installed, so its workloads were not materialized and the restore bindings were not applied; the retained volumes stay retained and can be re-attached once the switch completes.",
+                    "A provider switch became pending while plugin instance {InstanceId} was being installed, so the values given with the install were not applied; its containers keep the values they have, and retained volumes stay retained.",
                     instanceId);
             }
 
@@ -97,6 +156,13 @@ internal sealed class PluginInstallActivation(
                 workloadInstanceRepository, lifecycle, instanceId, deployment,
                 submitted, attempt.WorkloadCandidates, logger, CancellationToken.None);
     }
+
+    private sealed record FirstContainers(
+        Guid InstanceId,
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest Deployment,
+        IReadOnlyDictionary<string, string?> Values,
+        IWorkloadConsentEnforcer Enforcer,
+        Reeve.Workloads.Abstractions.IWorkloadLifecycleService Lifecycle);
 
     private async Task EnforceModuleConsentAsync(PluginInstallAttempt attempt)
     {
