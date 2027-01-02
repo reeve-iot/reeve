@@ -14,53 +14,81 @@ internal enum AutomationChange
 
 internal abstract record TriggerDraft
 {
-    internal sealed record Keep : TriggerDraft;
-
-    internal sealed record Replace(IReadOnlyCollection<UpdateAutomationTriggerItem> Items) : TriggerDraft;
-
-    internal sealed record Add(UpdateAutomationTriggerItem Item) : TriggerDraft;
-
-    internal sealed record Edit(UpdateAutomationTriggerItem Item) : TriggerDraft;
-
-    internal sealed record Remove(Guid TriggerId) : TriggerDraft;
-
-    public bool SavesTheAutomation => this is Keep or Replace;
-
-    public IReadOnlyList<UpdateAutomationTriggerItem> Listed => this switch
+    internal sealed record Keep : TriggerDraft
     {
-        Replace replace => [.. replace.Items],
-        Add add => [add.Item],
-        Edit edit => [edit.Item],
-        Keep or Remove => [],
-        _ => throw new InvalidOperationException($"The trigger change {GetType().Name} lists no triggers."),
-    };
+        public override bool SavesTheAutomation => true;
 
-    public IReadOnlyList<Guid> Dropped(Automation current) => this switch
-    {
-        Replace replace => current.Triggers.Select(trigger => trigger.Id)
-            .Except(replace.Items.Select(item => item.Id).OfType<Guid>()).ToArray(),
-        Remove remove => [remove.TriggerId],
-        Keep or Add or Edit => [],
-        _ => throw new InvalidOperationException($"The trigger change {GetType().Name} drops no triggers."),
-    };
+        public override IReadOnlyList<UpdateAutomationTriggerItem> Listed() => [];
 
-    public IEnumerable<(string TriggerTypeId, string? ConfigurationJson)>? SatisfiabilitySet(Automation current)
-    {
-        var listed = Listed.Select(item => (item.TriggerTypeId, (string?)item.ConfigurationJson));
-        var enabled = current.Triggers.Where(trigger => trigger.IsEnabled);
-        return this switch
-        {
-            Replace => listed,
-            Keep => enabled.Select(Shape),
-            Add => enabled.Select(Shape).Concat(listed),
-            Edit edit => enabled.Where(trigger => trigger.Id != edit.Item.Id).Select(Shape).Concat(listed),
-            Remove => null,
-            _ => throw new InvalidOperationException($"The trigger change {GetType().Name} has no satisfiability rule."),
-        };
+        public override IReadOnlyList<Guid> Dropped(Automation current) => [];
+
+        public override IEnumerable<(string TriggerTypeId, string? ConfigurationJson)>? SatisfiabilitySet(Automation current) =>
+            Enabled(current).Select(Shape);
     }
+
+    internal sealed record Replace(IReadOnlyCollection<UpdateAutomationTriggerItem> Items) : TriggerDraft
+    {
+        public override bool SavesTheAutomation => true;
+
+        public override IReadOnlyList<UpdateAutomationTriggerItem> Listed() => [.. Items];
+
+        public override IReadOnlyList<Guid> Dropped(Automation current) =>
+            current.Triggers.Select(trigger => trigger.Id).Except(Items.Select(item => item.Id).OfType<Guid>()).ToArray();
+
+        public override IEnumerable<(string TriggerTypeId, string? ConfigurationJson)>? SatisfiabilitySet(Automation current) =>
+            Items.Select(Shape);
+    }
+
+    internal sealed record Add(UpdateAutomationTriggerItem Item) : TriggerDraft
+    {
+        public override bool SavesTheAutomation => false;
+
+        public override IReadOnlyList<UpdateAutomationTriggerItem> Listed() => [Item];
+
+        public override IReadOnlyList<Guid> Dropped(Automation current) => [];
+
+        public override IEnumerable<(string TriggerTypeId, string? ConfigurationJson)>? SatisfiabilitySet(Automation current) =>
+            Enabled(current).Select(Shape).Append(Shape(Item));
+    }
+
+    internal sealed record Edit(UpdateAutomationTriggerItem Item) : TriggerDraft
+    {
+        public override bool SavesTheAutomation => false;
+
+        public override IReadOnlyList<UpdateAutomationTriggerItem> Listed() => [Item];
+
+        public override IReadOnlyList<Guid> Dropped(Automation current) => [];
+
+        public override IEnumerable<(string TriggerTypeId, string? ConfigurationJson)>? SatisfiabilitySet(Automation current) =>
+            Enabled(current).Where(trigger => trigger.Id != Item.Id).Select(Shape).Append(Shape(Item));
+    }
+
+    internal sealed record Remove(Guid TriggerId) : TriggerDraft
+    {
+        public override bool SavesTheAutomation => false;
+
+        public override IReadOnlyList<UpdateAutomationTriggerItem> Listed() => [];
+
+        public override IReadOnlyList<Guid> Dropped(Automation current) => [TriggerId];
+
+        public override IEnumerable<(string TriggerTypeId, string? ConfigurationJson)>? SatisfiabilitySet(Automation current) => null;
+    }
+
+    public abstract bool SavesTheAutomation { get; }
+
+    public abstract IReadOnlyList<UpdateAutomationTriggerItem> Listed();
+
+    public abstract IReadOnlyList<Guid> Dropped(Automation current);
+
+    public abstract IEnumerable<(string TriggerTypeId, string? ConfigurationJson)>? SatisfiabilitySet(Automation current);
+
+    private static IEnumerable<AutomationTrigger> Enabled(Automation current) => current.Triggers.Where(trigger => trigger.IsEnabled);
 
     private static (string TriggerTypeId, string? ConfigurationJson) Shape(AutomationTrigger trigger) =>
         (trigger.TriggerTypeId, trigger.ConfigurationJson);
+
+    private static (string TriggerTypeId, string? ConfigurationJson) Shape(UpdateAutomationTriggerItem item) =>
+        (item.TriggerTypeId, item.ConfigurationJson);
 }
 
 internal sealed record AutomationDraft(
@@ -97,7 +125,7 @@ internal sealed record AutomationDraft(
     {
         var existing = current.Triggers.ToDictionary(trigger => trigger.Id);
         var claimed = new HashSet<Guid>();
-        return Triggers.Listed.All(item => item.Id is { } id && claimed.Add(id)
+        return Triggers.Listed().All(item => item.Id is { } id && claimed.Add(id)
             && existing.TryGetValue(id, out var trigger) && keeps(trigger, item));
     }
 

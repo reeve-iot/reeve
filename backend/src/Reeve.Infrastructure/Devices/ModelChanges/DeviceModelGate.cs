@@ -147,7 +147,7 @@ public sealed class DeviceModelGate(
         var annotation = ExposureAnnotator.Annotate(stored, matched, logicalType, snapshot.Device, snapshot.Device, path.Kind, bridged, bridged);
         var typeAssigned = diff.Deltas.Any(delta => delta.Kind == DescriptorDeltaKind.DeviceTypeAssigned)
             && matched.DeviceType != DeviceType.Unknown;
-        var (eventId, deltas, renumbered) = await PrepareRenumberAsync(snapshot, path, diff, replaced.Count, cancellationToken).ConfigureAwait(false);
+        var (eventId, deltas, renumbered) = await PrepareRenumberAsync(path, diff, replaced.Count, cancellationToken).ConfigureAwait(false);
         var descriptorPersisted = await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
         await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, cancellationToken)
             .ConfigureAwait(false);
@@ -198,7 +198,7 @@ public sealed class DeviceModelGate(
             && await GateExposure.IsActiveSourceAsync(db, snapshot.Device, snapshot.Source, snapshot.SourceCount, cancellationToken).ConfigureAwait(false);
 
     private async Task<(Guid? EventId, string? Deltas, IReadOnlyDictionary<ChannelRenumberKey, int?> Renumbered)> PrepareRenumberAsync(
-        GateSnapshot snapshot, ModelChangePathResult path, DescriptorDiffResult diff, int replacedCount, CancellationToken cancellationToken)
+        ModelChangePathResult path, DescriptorDiffResult diff, int replacedCount, CancellationToken cancellationToken)
     {
         Guid? eventId = path.Kind == ModelChangePathKind.Structural ? Guid.NewGuid() : null;
         var deltas = eventId is null ? null : JsonSerializer.Serialize(diff.Deltas, CapabilityDescriptorSerialization.Options);

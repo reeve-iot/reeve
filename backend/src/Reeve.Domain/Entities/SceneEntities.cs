@@ -111,10 +111,10 @@ public sealed class Scene
             throw new ArgumentException("Action does not belong to this scene.", nameof(ordered));
         }
         deviceActions.Clear();
-        for (var position = 0; position < ordered.Count; position++)
+        foreach (var action in ordered)
         {
-            ordered[position].Position = position;
-            deviceActions.Add(ordered[position]);
+            action.Position = deviceActions.Count;
+            deviceActions.Add(action);
         }
     }
 

@@ -61,7 +61,7 @@ public static class AutomationHoldSettlement
         if (automationIds.Count == 0) return [];
         await using var write = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken,
             () => DeviceModelLock.TakeAsync(db, cancellationToken)).ConfigureAwait(false);
-        var settlement = await SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, null, nameOf, null)
+        var settlement = await SettleRowsAsync(db, events, automationIds, settling, now, null, nameOf, null, cancellationToken)
             .ConfigureAwait(false);
         await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         return settlement.Changes;
@@ -70,17 +70,17 @@ public static class AutomationHoldSettlement
     internal static async Task<IReadOnlyList<HoldChange>> SettleAsync(ReeveDbContext db, IBusinessEvents events,
         IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
         WorkflowClosureLookup? closures = null, Func<Guid, string?>? nameOf = null) =>
-        (await SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, closures, nameOf, null).ConfigureAwait(false))
+        (await SettleRowsAsync(db, events, automationIds, settling, now, closures, nameOf, null, cancellationToken).ConfigureAwait(false))
         .Changes;
 
     internal static Task<Settlement> SettleDetailedAsync(ReeveDbContext db, IBusinessEvents events,
         IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
         InputsPublish? publish = null) =>
-        SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, null, null, publish);
+        SettleRowsAsync(db, events, automationIds, settling, now, null, null, publish, cancellationToken);
 
     private static async Task<Settlement> SettleRowsAsync(ReeveDbContext db, IBusinessEvents events,
-        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
-        WorkflowClosureLookup? closures, Func<Guid, string?>? nameOf, InputsPublish? publish)
+        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, WorkflowClosureLookup? closures,
+        Func<Guid, string?>? nameOf, InputsPublish? publish, CancellationToken cancellationToken)
     {
         if (automationIds.Count == 0) return new Settlement([], []);
         await using var write = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken).ConfigureAwait(false);
@@ -227,10 +227,10 @@ public static class AutomationHoldSettlement
         };
     }
 
-    private static async Task NoteChangesAsync(ReeveDbContext db, IBusinessEvents events, IReadOnlyCollection<HoldChange> changes,
+    private static async Task NoteChangesAsync(ReeveDbContext db, IBusinessEvents events, HoldChange[] changes,
         Guid? publishedWorkflowId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (changes.Count == 0) return;
+        if (changes.Length == 0) return;
         await NoteRunChangesAsync(db, changes, now, cancellationToken).ConfigureAwait(false);
         foreach (var change in changes)
         {

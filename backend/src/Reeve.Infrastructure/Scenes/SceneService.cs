@@ -296,19 +296,15 @@ public sealed partial class SceneService(
         DateTimeOffset now)
     {
         var kept = scene.OrderedDeviceActions.GroupBy(Identity).ToDictionary(group => group.Key, group => new Queue<SceneDeviceAction>(group));
-        var arranged = new List<SceneDeviceAction>(proposed.Count);
-        foreach (var (deviceId, capabilityKey, valueJson) in proposed)
+        var arranged = proposed.Select(wanted =>
         {
-            if (kept.TryGetValue((deviceId, capabilityKey, valueJson), out var same) && same.TryDequeue(out var action))
-            {
-                arranged.Add(action);
-                continue;
-            }
+            if (kept.TryGetValue(wanted, out var same) && same.TryDequeue(out var action))
+                return action;
 
-            var added = new SceneDeviceAction(Guid.NewGuid(), scene.Id, deviceId, capabilityKey, valueJson, now);
+            var added = new SceneDeviceAction(Guid.NewGuid(), scene.Id, wanted.DeviceId, wanted.CapabilityKey, wanted.ValueJson, now);
             db.SceneDeviceActions.Add(added);
-            arranged.Add(added);
-        }
+            return added;
+        }).ToArray();
 
         scene.ArrangeDeviceActions(arranged);
     }
