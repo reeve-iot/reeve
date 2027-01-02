@@ -41,7 +41,7 @@ export interface PreviewOutcome {
   type?: string | null
   error?: {
     message: string
-    position: number
+    position?: number | null
     suggestion?: string | null
     ruleId?: string | null
   } | null

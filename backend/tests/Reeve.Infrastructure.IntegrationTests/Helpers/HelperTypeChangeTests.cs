@@ -75,7 +75,9 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
             new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
             HelperContexts.Builder(_services.GetRequiredService<IServiceScopeFactory>(), clock, HomeConfigs.Default),
-            _held ??= new FakeLiveHelperValues(_services.GetRequiredService<IServiceScopeFactory>()));
+            _held ??= new FakeLiveHelperValues(_services.GetRequiredService<IServiceScopeFactory>()),
+            HelperContexts.Devices(_services.GetRequiredService<IServiceScopeFactory>()),
+            HelperContexts.Helpers(_services.GetRequiredService<IServiceScopeFactory>()));
 
     public async ValueTask DisposeAsync()
     {

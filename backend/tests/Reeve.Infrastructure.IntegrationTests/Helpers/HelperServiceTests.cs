@@ -168,7 +168,7 @@ public sealed class HelperServiceTests
             new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
                 HelperContexts.Builder(scopeFactory, clock, HomeConfigs.Default),
-            new FakeLiveHelperValues(scopeFactory));
+            new FakeLiveHelperValues(scopeFactory), HelperContexts.Devices(scopeFactory), HelperContexts.Helpers(scopeFactory));
     }
 
     private static string BuildConnectionString(ReeveDbContext seedContext)

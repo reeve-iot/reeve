@@ -59,15 +59,15 @@ public sealed class HelperExpressionIdsTests
         var kitchen = Kitchen.ToString("N");
 
         Stored("concat(\"${device.Kitchen.x}\", ${device.Kitchen.sensor.temperature}) + ${deviceRaw.Kitchen[0]} + ${helper.Kitchen.timer} + ${helper.vacation}")
-            .Should().Be(new HelperExpressionStorage.Stored(
-                $"concat(\"${{device.Kitchen.x}}\", ${{device.{kitchen}.sensor.temperature}}) + ${{deviceRaw.{kitchen}[0]}} + ${{helper.{Timer:N}}} + ${{helper.vacation}}"));
+            .Should().BeOfType<HelperExpressionStorage.Stored>().Which.Body.Should().Be(
+                $"concat(\"${{device.Kitchen.x}}\", ${{device.{kitchen}.sensor.temperature}}) + ${{deviceRaw.{kitchen}[0]}} + ${{helper.{Timer:N}}} + ${{helper.vacation}}");
     }
 
     [Fact]
     public void A_name_with_a_space_is_one_segment()
     {
         Stored("${deviceRaw.Big lamp}", (Kitchen, "Big lamp"))
-            .Should().Be(new HelperExpressionStorage.Stored($"${{deviceRaw.{Kitchen:N}}}"));
+            .Should().BeOfType<HelperExpressionStorage.Stored>().Which.Body.Should().Be($"${{deviceRaw.{Kitchen:N}}}");
     }
 
     [Theory]
@@ -76,14 +76,15 @@ public sealed class HelperExpressionIdsTests
     [InlineData("${helper.Nowhere.timer}", "Nowhere", "timer", HelperNameFault.None)]
     public void A_name_that_leads_nowhere_is_refused(string body, string device, string? helper, HelperNameFault fault)
     {
-        Stored(body).Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference(device, helper), fault));
+        Stored(body).Should().Be(new HelperExpressionStorage.Refused(
+            new HelperNamedReference(device, helper), fault, body.IndexOf(device, StringComparison.Ordinal)));
     }
 
     [Fact]
     public void A_name_two_devices_share_is_refused()
     {
         Stored("${deviceRaw.Lamp}", (Kitchen, "Lamp"), (Twin, "Lamp"))
-            .Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference("Lamp", null), HelperNameFault.Several));
+            .Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference("Lamp", null), HelperNameFault.Several, "${deviceRaw.".Length));
     }
 
     [Fact]
@@ -92,8 +93,23 @@ public sealed class HelperExpressionIdsTests
         var hidden = Hidden.ToString("N");
 
         Stored($"${{helper.{hidden}.timer}}")
-            .Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference(hidden, "timer"), HelperNameFault.None));
+            .Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference(hidden, "timer"), HelperNameFault.None, "${helper.".Length));
         Stored($"${{deviceRaw.{hidden}}}").Should().Be(new HelperExpressionStorage.Stored($"${{deviceRaw.{hidden}}}"));
+    }
+
+    [Fact]
+    public void A_position_in_the_stored_text_leads_back_to_the_typed_text()
+    {
+        const string typed = "${device.Kitchen.light.isOn} && ${helper.Kitchen.timer} > 1";
+        var stored = (HelperExpressionStorage.Stored)Stored(typed);
+
+        int Typed(string part) => stored.TypedPosition(stored.Body.IndexOf(part, StringComparison.Ordinal));
+
+        stored.TypedPosition(0).Should().Be(0);
+        Typed(Kitchen.ToString("N")[5..]).Should().Be(typed.IndexOf("Kitchen", StringComparison.Ordinal));
+        Typed(".light").Should().Be(typed.IndexOf(".light", StringComparison.Ordinal));
+        Typed(Timer.ToString("N")).Should().Be(typed.IndexOf("Kitchen.timer", StringComparison.Ordinal));
+        Typed("> 1").Should().Be(typed.IndexOf("> 1", StringComparison.Ordinal));
     }
 }
 

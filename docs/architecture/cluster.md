@@ -1074,7 +1074,7 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
 Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, workflows, alerts,
 deployments, deliveries, upkeep, references, geofences and the baby monitor. Each group is
-one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
+one immutable state that a replica loads from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
 
@@ -1086,6 +1086,9 @@ not know what changed, when a changed entity is named by no part, at the start, 
 **Snapshots.** A load of more than one statement runs in one `repeatable read` transaction. A reload of one part, and a
 load of the geofences, home, utility meters, egress, indexes, sign-in, object storage, media plane and deliveries groups,
 is one statement and runs without one.
+
+A full load is one snapshot. After a reload of one part, its rows can be newer than the parts that were kept, until the
+next reload, so the code that builds a state tolerates a row whose partner is missing.
 
 **Integration settings.** The rows of `IntegrationSettings` share a table. A tracked save of one reloads the Matter,
 sign-in or media plane group only when the row has the key that group reads, so a stored value of a plugin reloads none.

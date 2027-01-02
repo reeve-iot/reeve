@@ -56,10 +56,11 @@ public sealed class HelpersController(
         if (request == null)
             return BadRequest(new HelperErrorResponse("bad_request", "Request body is required."));
 
-        var (body, refused) = await StoredFormAsync(
+        var (body, form, refused) = await StoredFormAsync(
             request.ExpressionBody,
             alreadyStored: null,
-            message => Ok(new PreviewHelperExpressionResponse(false, null, null, new PreviewHelperExpressionError(message, null, null))),
+            unnamed => Ok(new PreviewHelperExpressionResponse(
+                false, null, null, new PreviewHelperExpressionError(MessageOf(unnamed), unnamed.Position, null))),
             cancellationToken);
         if (refused is not null)
             return refused;
@@ -71,7 +72,10 @@ public sealed class HelpersController(
             result.Type,
             result.Error is null
                 ? null
-                : new PreviewHelperExpressionError(result.Error.Message, result.Error.Position, result.Error.Suggestion)));
+                : new PreviewHelperExpressionError(
+                    result.Error.Message,
+                    result.Error.Position is { } position ? form?.TypedPosition(position) ?? position : null,
+                    result.Error.Suggestion)));
     }
 
     /// <summary>List helpers, optionally filtered by attached logical device.</summary>
@@ -143,7 +147,7 @@ public sealed class HelpersController(
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
-        var (body, refused) = await StoredFormAsync(request.ExpressionBody, alreadyStored: null, InvalidExpression, cancellationToken);
+        var (body, _, refused) = await StoredFormAsync(request.ExpressionBody, alreadyStored: null, InvalidExpression, cancellationToken);
         if (refused is not null)
             return refused;
 
@@ -378,28 +382,32 @@ public sealed class HelpersController(
         if (stored is not null && sent!.Trim() == stored)
             return (null, null);
 
-        return await StoredFormAsync(sent, stored, InvalidExpression, cancellationToken);
+        var (body, _, refusal) = await StoredFormAsync(sent, stored, InvalidExpression, cancellationToken);
+        return (body, refusal);
     }
 
-    private async Task<(string? Body, ActionResult? Refusal)> StoredFormAsync(
-        string? expressionBody, string? alreadyStored, Func<string, ActionResult> unnamed, CancellationToken cancellationToken)
+    private async Task<(string? Body, HelperExpressionStorage.Stored? Form, ActionResult? Refusal)> StoredFormAsync(
+        string? expressionBody,
+        string? alreadyStored,
+        Func<HelperExpressionStorage.Refused, ActionResult> unnamed,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(expressionBody))
-            return (expressionBody, null);
+            return (expressionBody, null, null);
 
         var storage = await helperService.StoreExpressionAsync(expressionBody, ViewableAsync, cancellationToken);
         return storage switch
         {
-            HelperExpressionStorage.Stored stored when stored.Body.Trim() == alreadyStored => (null, null),
+            HelperExpressionStorage.Stored stored when stored.Body.Trim() == alreadyStored => (null, null, null),
             HelperExpressionStorage.Stored stored =>
-                (stored.Body, await RefuseHiddenDeviceReadsAsync(stored.Body, cancellationToken)),
-            HelperExpressionStorage.Refused refused => (null, unnamed(MessageOf(refused))),
+                (stored.Body, stored, await RefuseHiddenDeviceReadsAsync(stored.Body, cancellationToken)),
+            HelperExpressionStorage.Refused refused => (null, null, unnamed(refused)),
             _ => throw new InvalidOperationException($"Unknown expression storage {storage.GetType().Name}."),
         };
     }
 
-    private BadRequestObjectResult InvalidExpression(string message) =>
-        BadRequest(new HelperErrorResponse(HelperInvalidValueKey, message));
+    private BadRequestObjectResult InvalidExpression(HelperExpressionStorage.Refused refused) =>
+        BadRequest(new HelperErrorResponse(HelperInvalidValueKey, MessageOf(refused)));
 
     private static string MessageOf(HelperExpressionStorage.Refused refused) => (refused.Reference, refused.Fault) switch
     {

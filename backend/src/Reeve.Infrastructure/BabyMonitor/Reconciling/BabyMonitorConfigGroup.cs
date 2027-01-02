@@ -18,7 +18,7 @@ internal sealed record BabyMonitorRows(List<StoredProfile> Profiles, List<Stored
 
 public static class BabyMonitorConfigGroup
 {
-    private static ConfigParts<ReeveDbContext, BabyMonitorRows> Parts { get; } = new(
+    internal static ConfigParts<ReeveDbContext, BabyMonitorRows> Parts { get; } = new(
         new BabyMonitorRows([], []),
         new(
             [typeof(BabyMonitorProfile), typeof(LogicalDevice)],
