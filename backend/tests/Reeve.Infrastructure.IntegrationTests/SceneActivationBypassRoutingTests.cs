@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -24,7 +25,7 @@ public sealed class SceneActivationBypassRoutingTests
     {
         var deviceService = SceneDispatchScopes.DeliveringDeviceService();
         var privileged = SceneDispatchScopes.DeliveringPrivilegedDispatcher();
-        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
+        var service = new SceneService(dbContext, StoredViews.Devices(dbContext), StoredViews.HeldObjects(dbContext), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
             findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, privileged, Substitute.For<ICommandAssignmentPreflight>()));
         return (service, deviceService, privileged);
     }
@@ -142,7 +143,7 @@ public sealed class SceneActivationBypassRoutingTests
         preflight
             .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>([]));
-        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
+        var service = new SceneService(dbContext, StoredViews.Devices(dbContext), StoredViews.HeldObjects(dbContext), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
             findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<IPrivilegedDeviceCommandDispatcher>(), preflight));
@@ -197,7 +198,7 @@ public sealed class SceneActivationBypassRoutingTests
         preflight
             .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>([]));
-        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
+        var service = new SceneService(dbContext, StoredViews.Devices(dbContext), StoredViews.HeldObjects(dbContext), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
             findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<IPrivilegedDeviceCommandDispatcher>(), preflight));
@@ -239,7 +240,7 @@ public sealed class SceneActivationBypassRoutingTests
             .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>(
                 ci.ArgAt<LogicalDevice>(1).Id == deviceA ? [new RefusedCommandAssignment(0, "refused", null)] : []));
-        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
+        var service = new SceneService(dbContext, StoredViews.Devices(dbContext), StoredViews.HeldObjects(dbContext), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, deviceService, Substitute.For<IAuditWriter>(),
             findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<IPrivilegedDeviceCommandDispatcher>(), preflight));

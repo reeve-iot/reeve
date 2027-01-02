@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -27,7 +28,7 @@ public sealed class AutomationAuditTests
             db,
             NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings ?? new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
-            auditWriter, NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+            auditWriter, NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>(), held: StoredViews.HeldObjects(db, WorkflowContextForTests.SharingStoreWith(db)));
     }
 
     private async Task<(Guid UserId, Guid WorkflowId)> SeedOwnerAsync(ReeveDbContext db)

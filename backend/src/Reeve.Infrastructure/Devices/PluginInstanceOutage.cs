@@ -105,7 +105,7 @@ public sealed partial class PluginInstanceOutage(
             var named = ChangeSet.Of(
             [
                 .. sourceIds.Select(id => new DataChange(ChangeKind.DeviceSource, id)),
-                .. deviceIds.Select(id => new DataChange(ChangeKind.Device, id)),
+                .. deviceIds.Select(id => new DataChange(ChangeKind.DeviceHealth, id)),
             ]);
             var updated = await dbContext.WritingAsync(named, () => candidates
                 .Where(s => sourceIds.Contains(s.Id))

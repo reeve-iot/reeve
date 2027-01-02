@@ -69,6 +69,49 @@ public sealed class DeviceServiceTests
     }
 
     [Fact]
+    public async Task GetDeviceHistoryAsync_leaves_telemetry_out_only_when_asked_to()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(GetDeviceHistoryAsync_leaves_telemetry_out_only_when_asked_to));
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
+        var notifier = new FakeDeviceRealtimeNotifier();
+        var manager = CreatePluginInfra();
+        var service = TestDeviceServices.Create(dbContext, clock, plugins: manager, notifier: notifier);
+        var user = CreateHouseholdMember(dbContext, clock.UtcNow);
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(
+            dbContext,
+            Guid.NewGuid(),
+            "0x00124b0022aa55bb",
+            "Hall Sensor",
+            "Sensor",
+            null,
+            DeviceAvailability.Online,
+            clock.UtcNow);
+        dbContext.TelemetrySamples.AddRange(
+            new TelemetrySample(Guid.NewGuid(), device.Id, clock.UtcNow.AddMinutes(-5), "temperature", 20.2, null, null, "°C", "reported"),
+            new TelemetrySample(Guid.NewGuid(), device.Id, clock.UtcNow.AddMinutes(-4), "humidity", 45, null, null, "%", "reported"),
+            new TelemetrySample(Guid.NewGuid(), device.Id, clock.UtcNow.AddMinutes(-3), "temperature", 20.7, null, null, "°C", "reported"));
+        dbContext.DeviceStateEvents.Add(new DeviceStateEvent(Guid.NewGuid(), device.Id, clock.UtcNow.AddMinutes(-2), "state", "OFF", "ON", "zigbee2mqtt.state"));
+        await dbContext.SaveChangesAsync();
+
+        var whole = await service.GetDeviceHistoryAsync(user.Id, device.Id, new DeviceHistoryQuery { FromUtc = clock.UtcNow.AddHours(-1), ToUtc = clock.UtcNow });
+        var history = await service.GetDeviceHistoryAsync(
+            user.Id,
+            device.Id,
+            new DeviceHistoryQuery
+            {
+                IncludeTelemetry = false,
+                FromUtc = clock.UtcNow.AddHours(-1),
+                ToUtc = clock.UtcNow,
+                Limit = 10
+            });
+
+        whole.Telemetry.Should().HaveCount(3);
+        history.Telemetry.Should().BeEmpty();
+        history.StateEvents.Should().BeEquivalentTo(whole.StateEvents);
+        history.StateEvents.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task The_sdk_facade_answers_reads_as_records_and_hides_a_device_from_a_caller_who_may_not_view_it()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_answers_reads_as_records_and_hides_a_device_from_a_caller_who_may_not_view_it));

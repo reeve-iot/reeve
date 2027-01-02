@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Devices.MissingReferences;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -44,6 +45,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IAutomationFolderService, AutomationFolderService>();
         services.AddScoped<Reeve.Application.Scenes.ISceneService, SceneService>();
         services.AddScoped<Reeve.PluginAbstractions.Automations.ISceneService>(sp => sp.GetRequiredService<Reeve.Application.Scenes.ISceneService>() as SceneService ?? throw new InvalidOperationException("SceneService not registered."));
+        services.AddSingleton<HeldObjects>();
         services.AddScoped<IAutomationService, AutomationService>();
         services.AddScoped<Reeve.Application.Automations.IPropertyTargetDeviceTypes, Automations.PropertyTargetDeviceTypes>();
         services.AddTriggerCatalogue();

@@ -51,4 +51,14 @@ describe('apiClient.devices.getHistory (range window wire contract)', () => {
     expect(url.searchParams.has('toUtc')).toBe(false)
     expect(url.searchParams.has('limit')).toBe(false)
   })
+
+  it('asks the backend to leave the telemetry out only when the caller says so', async () => {
+    await apiClient.devices.getHistory('dev-1', undefined, { includeTelemetry: false })
+
+    expect(new URL(capturedUrl!).searchParams.get('includeTelemetry')).toBe('false')
+
+    await apiClient.devices.getHistory('dev-1', undefined, { includeTelemetry: true })
+
+    expect(new URL(capturedUrl!).searchParams.has('includeTelemetry')).toBe(false)
+  })
 })

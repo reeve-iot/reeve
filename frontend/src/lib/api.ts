@@ -479,6 +479,7 @@ export type DeviceHistoryRange = {
   fromUtc?: string
   toUtc?: string
   limit?: number
+  includeTelemetry?: boolean
 }
 
 export const apiClient = {
@@ -1086,6 +1087,7 @@ export const apiClient = {
       if (range?.fromUtc) searchParams.set('fromUtc', range.fromUtc)
       if (range?.toUtc) searchParams.set('toUtc', range.toUtc)
       if (typeof range?.limit === 'number') searchParams.set('limit', String(range.limit))
+      if (range?.includeTelemetry === false) searchParams.set('includeTelemetry', 'false')
 
       return apiRequest(
         {

@@ -8,6 +8,8 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
+using Reeve.Api.Contracts.Changes;
+using Reeve.Infrastructure.Changes;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
@@ -67,6 +69,36 @@ public sealed class PluginInstanceOutageTests
             "the device last changed after this replica's clock reading, so its push must not look older than that change");
         pushed.Should().ContainSingle(e => e.DeviceId == _shared).Which.UpdatedAtUtc.Should().Be(_clock.UtcNow,
             "a device last changed before the outage is stamped with the outage itself");
+    }
+
+    [Fact]
+    public async Task Losing_and_regaining_a_source_names_the_device_only_where_the_active_source_switches()
+    {
+        await using var db = await SeedAsync();
+        var announced = new AnnouncedChanges();
+        await using var provider = CreateProvider(db, follower: announced);
+        var aloneSource = await SourceOfAsync(db, _alone, _instance);
+
+        await WithOutageAsync(provider, outage => outage.RecordAsync(_instance, CancellationToken.None));
+
+        announced.Take().Should().Contain(
+        [
+            new Change(ChangeKind.DeviceSource, aloneSource),
+            new Change(ChangeKind.DeviceHealth, _alone),
+            new Change(ChangeKind.DeviceHealth, _shared),
+            new Change(ChangeKind.Device, _shared),
+        ]).And.NotContain(new Change(ChangeKind.Device, _alone));
+
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+        await WithOutageAsync(provider, outage => outage.LiftAsync(_instance, CancellationToken.None));
+
+        announced.Take().Should().Contain([new Change(ChangeKind.DeviceHealth, _shared), new Change(ChangeKind.Device, _shared)])
+            .And.NotContain(new Change(ChangeKind.Device, _alone));
+
+        await ReportAsync(provider, _alone, aloneSource, ContractSourceHealth.Offline);
+
+        announced.Take().Should().Contain(new Change(ChangeKind.DeviceHealth, _alone))
+            .And.NotContain(change => change.Kind == ChangeKind.Device);
     }
 
     [Fact]
@@ -413,13 +445,15 @@ public sealed class PluginInstanceOutageTests
 
     private ServiceProvider CreateProvider(
         ReeveDbContext dbContext, DbCommandInterceptor? interceptor = null, IDeviceRealtimeNotifier? availability = null,
-        bool announcingSwitches = false)
+        bool announcingSwitches = false, IReplicaChangeFollower? follower = null)
     {
         var connectionString = dbContext.Database.GetConnectionString();
         var services = new ServiceCollection();
         GateTestKit.AddGate(services);
         services.AddLogging();
         services.AddIngestViewCaching();
+        if (follower is not null)
+            services.AddSingleton(follower);
         services.AddScoped(sp =>
         {
             var options = TestContextOptions.Watched(connectionString, sp);
@@ -450,6 +484,32 @@ public sealed class PluginInstanceOutageTests
 
     private static async Task<Guid> SourceOfAsync(ReeveDbContext db, Guid deviceId, Guid instanceId) =>
         (await LoadAsync(db, deviceId)).Sources.Single(s => s.PluginInstanceId == instanceId).Id;
+
+    private sealed class AnnouncedChanges : IReplicaChangeFollower
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Change> seen = new();
+
+        public IReadOnlySet<ChangeKind> Kinds { get; } = Enum.GetValues<ChangeKind>().ToHashSet();
+
+        public Change[] Take()
+        {
+            var taken = seen.ToArray();
+            seen.Clear();
+            return taken;
+        }
+
+        public Task ApplyAsync(IReadOnlyList<Change> changes, CancellationToken ct)
+        {
+            foreach (var change in changes)
+            {
+                seen.Enqueue(change);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task ReconcileAsync(CancellationToken ct) => Task.CompletedTask;
+    }
 
     private sealed class BeforeFirstUpdate(Func<Task> action) : DbCommandInterceptor
     {

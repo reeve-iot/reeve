@@ -1,3 +1,5 @@
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Application.Authorization;
@@ -31,7 +33,8 @@ public sealed class HouseholdService(
     ISystemClock systemClock,
     IOptions<BabyMonitorOptions> babyMonitorOptions,
     IFeatureConfig<HomeConfig> homeConfig,
-    ICurrentUserAccessor currentUserAccessor) : IHouseholdService
+    ICurrentUserAccessor currentUserAccessor,
+    IConfigView<DeviceState> deviceState) : IHouseholdService
 {
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly IAuthorizationService authorizationService = authorizationService;
@@ -42,11 +45,10 @@ public sealed class HouseholdService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.RoomsView, cancellationToken);
 
-        var deviceCountsByRoom = await dbContext.LogicalDevices
+        var deviceCountsByRoom = deviceState.Current.Devices.Values
             .Where(d => d.RoomId != null)
             .GroupBy(d => d.RoomId!.Value)
-            .Select(g => new { RoomId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.RoomId, x => x.Count, cancellationToken);
+            .ToDictionary(g => g.Key, g => g.Count());
 
         var meterCountsByRoom = await dbContext.UtilityMeters
             .Where(m => m.LocationId != null)

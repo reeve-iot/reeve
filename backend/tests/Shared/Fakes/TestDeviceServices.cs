@@ -79,7 +79,8 @@ internal static partial class TestDeviceServices
             sessionLoss,
             liveStates,
             pluginConfig,
-            details);
+            details,
+            deviceState);
     }
 
     internal static DeviceState ReadDeviceState(IServiceScopeFactory scopes)

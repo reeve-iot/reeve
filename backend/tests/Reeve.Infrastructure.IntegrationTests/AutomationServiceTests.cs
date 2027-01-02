@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using AwesomeAssertions;
 using System.Text.Json.Nodes;
@@ -29,7 +30,7 @@ public sealed class AutomationServiceTests
     private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db) CreateService(string dbName, RecordedEvents? events = null, IMachineRunStore? machineRuns = null)
     {
         var db = TestDbContextFactory.Create(dbName);
-        var service = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), findings: new ObjectFindings(db, events ??= new RecordedEvents()), events: events, auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
+        var service = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), findings: new ObjectFindings(db, events ??= new RecordedEvents()), events: events, auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns(), held: StoredViews.HeldObjects(db, WorkflowContextForTests.SharingStoreWith(db)));
         return (service, db);
     }
 
@@ -65,7 +66,7 @@ public sealed class AutomationServiceTests
         (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
         var service = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
-            auditWriter: Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: MachineRuns());
+            auditWriter: Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: MachineRuns(), held: StoredViews.HeldObjects(db, WorkflowContextForTests.SharingStoreWith(db)));
         await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflow.Id, null));
         var state = await db.DeviceCurrentStates.SingleAsync();
         state.UpdateCapabilityDescriptor(JsonSerializer.SerializeToDocument(

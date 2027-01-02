@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -50,7 +51,7 @@ public sealed class HomeAlertEventsTests
             Substitute.For<Reeve.Infrastructure.Changes.IChangeChannel>()).Options);
 
     private static SceneService Scenes(ReeveDbContext db, IBusinessEvents events) =>
-        new(db, events, new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+        new(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), events, new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
             findings: new ObjectFindings(db, events), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
 
@@ -163,7 +164,7 @@ public sealed class HomeAlertEventsTests
         await using var _ = db;
         var events = new RecordedEvents();
         var service = new HouseholdService(db, events, Substitute.For<IAuthorizationService>(), new TestClock(Now),
-            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller());
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), StoredViews.Devices(db));
 
         await service.UpdateHomeLocationAsync(userId, new UpdateHomeLocationRequest(52, 21, 100));
         await service.UpdateHomeLocationAsync(userId, new UpdateHomeLocationRequest(50, 19, 100));

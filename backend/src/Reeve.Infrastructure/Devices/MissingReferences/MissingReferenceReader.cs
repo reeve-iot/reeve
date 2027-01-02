@@ -40,24 +40,37 @@ internal static class MissingReferenceReader
         IEnumerable<SceneDeviceAction> actions, CancellationToken cancellationToken)
     {
         var list = actions.ToList();
-        var missing = await MissingDevicesAsync(db, list.Select(action => action.LogicalDeviceId), cancellationToken);
-        return list.Where(action => missing.Contains(action.LogicalDeviceId))
-            .Select(action => new MissingReference(action.SceneId, $"action:{action.Id}", MissingReferenceKind.Device, action.LogicalDeviceId))
-            .ToLookup(reference => reference.ObjectId);
+        return NamingMissingDevices(list,
+            await MissingDevicesAsync(db, list.Select(action => action.LogicalDeviceId), cancellationToken));
     }
 
-    public static async Task<ILookup<Guid, MissingReference>> ForAutomationsAsync(ReeveDbContext db, WorkflowDbContext workflowDb,
+    public static async Task<ILookup<Guid, MissingReference>> ForScenesAsync(HeldObjects held,
+        IEnumerable<SceneDeviceAction> actions)
+    {
+        var list = actions.ToList();
+        return NamingMissingDevices(list, await held.AbsentDevices(list.Select(action => action.LogicalDeviceId)));
+    }
+
+    private static ILookup<Guid, MissingReference> NamingMissingDevices(
+        IReadOnlyList<SceneDeviceAction> list, IReadOnlySet<Guid> missing) =>
+        list.Where(action => missing.Contains(action.LogicalDeviceId))
+            .Select(action => new MissingReference(action.SceneId, $"action:{action.Id}", MissingReferenceKind.Device, action.LogicalDeviceId))
+            .ToLookup(reference => reference.ObjectId);
+
+    public static Task<ILookup<Guid, MissingReference>> ForAutomationsAsync(ReeveDbContext db, WorkflowDbContext workflowDb,
+        IReadOnlyCollection<Automation> automations, CancellationToken cancellationToken) =>
+        ForAutomationsAsync(new StoredObjects(db, workflowDb), automations, cancellationToken);
+
+    public static async Task<ILookup<Guid, MissingReference>> ForAutomationsAsync(INamedObjects objects,
         IReadOnlyCollection<Automation> automations, CancellationToken cancellationToken)
     {
         if (automations.Count == 0) return Array.Empty<MissingReference>().ToLookup(reference => reference.ObjectId);
-        var candidates = await CandidatesAsync(workflowDb, automations, cancellationToken);
-        var missingWorkflows = await MissingAsync(workflowDb.Workflows.Select(workflow => workflow.Id), TargetsOf(candidates, MissingReferenceKind.Workflow), cancellationToken);
-        return await FilterMissingAsync(db, candidates, missingWorkflows, cancellationToken);
+        return await FilterMissingAsync(objects, await CandidatesAsync(objects, automations, cancellationToken), cancellationToken);
     }
 
     public static async Task<IReadOnlySet<Guid>> AutomationsNamingAsync(WorkflowDbContext workflowDb,
         IReadOnlyCollection<Automation> automations, MissingReferenceKind kind, Guid targetId, CancellationToken cancellationToken) =>
-        (await CandidatesAsync(workflowDb, automations, cancellationToken))
+        (await CandidatesAsync(new StoredObjects(null, workflowDb), automations, cancellationToken))
         .Where(reference => reference.Kind == kind && reference.TargetId == targetId)
         .Select(reference => reference.ObjectId)
         .ToHashSet();
@@ -69,7 +82,7 @@ internal static class MissingReferenceReader
             .Where(workflow => workflow.CreatedByUserId == ownerId && workflow.CurrentVersionId != null)
             .Select(workflow => workflow.Id)
             .ToListAsync(cancellationToken);
-        var reached = await ReachAsync(workflowDb, owned, cancellationToken);
+        var reached = await ReachAsync(new StoredObjects(null, workflowDb), owned, cancellationToken);
         return reached.Values
             .Where(chain => !(kind == MissingReferenceKind.Workflow && chain[0].Id == targetId)
                 && chain.Any(workflow => workflow.Scan.Blocks.Any(block => block.Kind == kind && block.TargetId == targetId)))
@@ -77,10 +90,10 @@ internal static class MissingReferenceReader
             .ToList();
     }
 
-    private static async Task<List<MissingReference>> CandidatesAsync(WorkflowDbContext workflowDb,
+    private static async Task<List<MissingReference>> CandidatesAsync(INamedObjects objects,
         IReadOnlyCollection<Automation> automations, CancellationToken cancellationToken)
     {
-        var reached = await ReachAsync(workflowDb, automations.Select(automation => automation.WorkflowId).Distinct().ToArray(), cancellationToken);
+        var reached = await ReachAsync(objects, automations.Select(automation => automation.WorkflowId).Distinct().ToArray(), cancellationToken);
 
         var candidates = new List<MissingReference>();
         foreach (var automation in automations)
@@ -103,16 +116,16 @@ internal static class MissingReferenceReader
         return candidates;
     }
 
-    private static async Task<Dictionary<Guid, IReadOnlyList<PublishedWorkflow>>> ReachAsync(WorkflowDbContext workflowDb,
+    private static async Task<Dictionary<Guid, IReadOnlyList<PublishedWorkflow>>> ReachAsync(INamedObjects objects,
         IReadOnlyCollection<Guid> rootIds, CancellationToken cancellationToken)
     {
-        var roots = await PublishedAsync(workflowDb, rootIds, cancellationToken);
+        var roots = await PublishedAsync(objects, rootIds, cancellationToken);
         if (!roots.Values.Any(root => root.Scan.Blocks.Any(block => block.Kind == MissingReferenceKind.Workflow)))
             return roots.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<PublishedWorkflow>)[pair.Value]);
 
-        var closures = await WorkflowClosureLookup.LoadAsync(workflowDb, cancellationToken);
+        var closures = await objects.ClosuresAsync(cancellationToken);
         var closureOf = roots.Keys.ToDictionary(id => id, closures.Of);
-        var called = await PublishedAsync(workflowDb, closureOf.Values.SelectMany(ids => ids).Where(id => !roots.ContainsKey(id)).Distinct().ToArray(),
+        var called = await PublishedAsync(objects, closureOf.Values.SelectMany(ids => ids).Where(id => !roots.ContainsKey(id)).Distinct().ToArray(),
             cancellationToken);
         return roots.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<PublishedWorkflow>)closureOf[pair.Key]
             .Select(id => roots.GetValueOrDefault(id) ?? called.GetValueOrDefault(id))
@@ -121,22 +134,19 @@ internal static class MissingReferenceReader
             .ToList());
     }
 
-    private static async Task<Dictionary<Guid, PublishedWorkflow>> PublishedAsync(WorkflowDbContext workflowDb,
+    private static async Task<Dictionary<Guid, PublishedWorkflow>> PublishedAsync(INamedObjects objects,
         IReadOnlyCollection<Guid> workflowIds, CancellationToken cancellationToken)
     {
         if (workflowIds.Count == 0) return [];
-        var rows = await workflowDb.Workflows.AsNoTracking()
-            .Where(workflow => workflowIds.Contains(workflow.Id) && workflow.CurrentVersionId != null)
-            .Select(workflow => new { workflow.Id, workflow.Name, workflow.CreatedByUserId, VersionId = workflow.CurrentVersionId!.Value })
-            .ToListAsync(cancellationToken);
-        var scans = await VersionScansAsync(workflowDb, rows.ToDictionary(row => row.Id, row => row.VersionId), cancellationToken);
+        var rows = await objects.PublishedAsync(workflowIds, cancellationToken);
+        var scans = await VersionScansAsync(objects.WorkflowDb, rows.ToDictionary(row => row.Id, row => row.VersionId), cancellationToken);
         return rows.Where(row => scans.ContainsKey(row.VersionId))
-            .ToDictionary(row => row.Id, row => new PublishedWorkflow(row.Id, row.Name, row.CreatedByUserId, scans[row.VersionId]));
+            .ToDictionary(row => row.Id, row => new PublishedWorkflow(row.Id, row.Name, row.OwnerId, scans[row.VersionId]));
     }
 
     public static async Task<IReadOnlyList<MissingReference>> ForTriggerAsync(ReeveDbContext db, AutomationTrigger trigger,
         CancellationToken cancellationToken) =>
-        (await FilterMissingAsync(db, TriggerCandidates(trigger.AutomationId, trigger).ToList(), new HashSet<Guid>(), cancellationToken))[trigger.AutomationId].ToList();
+        (await FilterMissingAsync(new StoredObjects(db, null), TriggerCandidates(trigger.AutomationId, trigger).ToList(), cancellationToken))[trigger.AutomationId].ToList();
 
     private static IEnumerable<MissingReference> TriggerCandidates(Guid automationId, AutomationTrigger trigger)
     {
@@ -193,33 +203,18 @@ internal static class MissingReferenceReader
             candidates.AddRange(devices.Select(reference => new MissingReference(id, $"widget:{reference.Path}", MissingReferenceKind.Device, reference.DeviceId)));
             candidates.AddRange(helpers.Select(reference => new MissingReference(id, $"widget:{reference.Path}", MissingReferenceKind.Helper, reference.HelperId)));
         }
-        return await FilterMissingAsync(db, candidates, new HashSet<Guid>(), cancellationToken);
+        return await FilterMissingAsync(new StoredObjects(db, null), candidates, cancellationToken);
     }
 
     public static Task<IReadOnlySet<Guid>> MissingDevicesAsync(ReeveDbContext db, IEnumerable<Guid> deviceIds, CancellationToken cancellationToken) =>
-        MissingAsync(db.LogicalDevices.Select(device => device.Id), deviceIds, cancellationToken);
+        new StoredObjects(db, null).MissingAsync(MissingReferenceKind.Device, deviceIds, cancellationToken);
 
-    private static async Task<IReadOnlySet<Guid>> MissingAsync(IQueryable<Guid> existing, IEnumerable<Guid> named, CancellationToken cancellationToken)
+    private static async Task<ILookup<Guid, MissingReference>> FilterMissingAsync(INamedObjects objects, List<MissingReference> candidates,
+        CancellationToken cancellationToken)
     {
-        var ids = named.Distinct().ToArray();
-        if (ids.Length == 0) return new HashSet<Guid>();
-        return ids.Except(await existing.Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
-    }
-
-    private static IEnumerable<Guid> TargetsOf(IEnumerable<MissingReference> candidates, MissingReferenceKind kind) =>
-        candidates.Where(item => item.Kind == kind).Select(item => item.TargetId);
-
-    private static async Task<ILookup<Guid, MissingReference>> FilterMissingAsync(ReeveDbContext db, List<MissingReference> candidates,
-        IReadOnlySet<Guid> missingWorkflows, CancellationToken cancellationToken)
-    {
-        var missing = new Dictionary<MissingReferenceKind, IReadOnlySet<Guid>>
-        {
-            [MissingReferenceKind.Device] = await MissingDevicesAsync(db, TargetsOf(candidates, MissingReferenceKind.Device), cancellationToken),
-            [MissingReferenceKind.Helper] = await MissingAsync(db.Helpers.Select(helper => helper.Id), TargetsOf(candidates, MissingReferenceKind.Helper), cancellationToken),
-            [MissingReferenceKind.Scene] = await MissingAsync(db.Scenes.Select(scene => scene.Id), TargetsOf(candidates, MissingReferenceKind.Scene), cancellationToken),
-            [MissingReferenceKind.Geofence] = await MissingAsync(db.Geofences.Select(geofence => geofence.Id), TargetsOf(candidates, MissingReferenceKind.Geofence), cancellationToken),
-            [MissingReferenceKind.Workflow] = missingWorkflows,
-        };
+        var missing = new Dictionary<MissingReferenceKind, IReadOnlySet<Guid>>();
+        foreach (var named in candidates.GroupBy(item => item.Kind, item => item.TargetId).OrderBy(group => group.Key))
+            missing[named.Key] = await objects.MissingAsync(named.Key, named, cancellationToken);
         return candidates
             .Where(item => missing[item.Kind].Contains(item.TargetId))
             .Distinct()

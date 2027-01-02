@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
+    <Compile Include="..\Shared\Fakes\StoredViews.cs" Link="Shared\Fakes\StoredViews.cs" />
     <Compile Include="..\Shared\SignInAudits.cs" Link="Shared\SignInAudits.cs" />
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />

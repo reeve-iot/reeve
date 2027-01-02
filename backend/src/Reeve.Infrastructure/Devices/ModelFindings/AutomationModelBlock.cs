@@ -26,7 +26,22 @@ public static class AutomationModelBlock
         IReadOnlyCollection<Guid> automationIds, WorkflowClosureLookup? loaded, CancellationToken cancellationToken)
     {
         if (automationIds.Count == 0) return new Dictionary<Guid, int>();
-        var (closureOf, workflowIds) = await ClosuresOfAsync(db, automationIds, loaded, cancellationToken).ConfigureAwait(false);
+        var (closureOf, _) = await ClosuresOfAsync(db, automationIds, loaded, cancellationToken).ConfigureAwait(false);
+        return await CountOpenErrorsAsync(db, closureOf, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<IReadOnlyDictionary<Guid, int>> CountErrorsAsync(ReeveDbContext db,
+        IReadOnlyDictionary<Guid, Guid> workflowOf, WorkflowClosureLookup closures, CancellationToken cancellationToken) =>
+        workflowOf.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await CountOpenErrorsAsync(db, workflowOf.ToDictionary(item => item.Key, item => closures.Of(item.Value)),
+                cancellationToken).ConfigureAwait(false);
+
+    private static async Task<IReadOnlyDictionary<Guid, int>> CountOpenErrorsAsync(ReeveDbContext db,
+        Dictionary<Guid, IReadOnlyList<Guid>> closureOf, CancellationToken cancellationToken)
+    {
+        var automationIds = closureOf.Keys.ToArray();
+        var workflowIds = closureOf.Values.SelectMany(closure => closure).Distinct().ToArray();
         var open = await db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null
                 && finding.Severity == FindingSeverity.Error
                 && ((finding.ObjectType == AutomationObjectType && automationIds.Contains(finding.ObjectId))

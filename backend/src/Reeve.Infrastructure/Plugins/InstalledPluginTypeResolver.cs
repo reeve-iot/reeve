@@ -8,17 +8,14 @@ public interface IInstalledPluginTypeResolver
     Task<IPluginFactory> ResolveAsync(string pluginTypeId, CancellationToken cancellationToken);
 }
 
-internal sealed class InstalledPluginTypeResolver(PluginRegistry registry, IPluginTypeView types) : IInstalledPluginTypeResolver
+internal sealed class InstalledPluginTypeResolver(PluginRegistry registry) : IInstalledPluginTypeResolver
 {
-    public async Task<IPluginFactory> ResolveAsync(string pluginTypeId, CancellationToken cancellationToken)
+    public Task<IPluginFactory> ResolveAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
         var typeId = pluginTypeId.Trim();
-        if (registry.Find(typeId) is { } loaded)
-            return loaded;
-
-        await types.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        return registry.Find(typeId)
-            ?? throw (registry.RefusalOf(typeId) is null
+        return registry.Find(typeId) is { } loaded
+            ? Task.FromResult(loaded)
+            : Task.FromException<IPluginFactory>(registry.RefusalOf(typeId) is null
                 ? new PluginTypeNotFoundException(pluginTypeId)
                 : new PluginTypeNotRunnableHereException(pluginTypeId));
     }

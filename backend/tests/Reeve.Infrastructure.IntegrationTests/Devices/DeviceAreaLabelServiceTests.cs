@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -45,7 +46,7 @@ public sealed class DeviceAreaLabelServiceTests
         ReportAreas(db, otherVacuum, "Area 11001");
         await db.SaveChangesAsync();
 
-        var service = new DeviceAreaLabelService(db, authz, TestAccessContexts.Create(db, authz, accessor), clock);
+        var service = new DeviceAreaLabelService(db, authz, TestAccessContexts.Create(db, authz, accessor), clock, StoredViews.Devices(db));
         return new Arrangement(db, service, admin.Id, member.Id, vacuumId, otherVacuumId);
     }
 

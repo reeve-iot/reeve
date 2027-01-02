@@ -68,4 +68,6 @@ public sealed class DeviceHistoryQuery
     public DateTimeOffset? ToUtc { get; init; }
 
     public int Limit { get; init; } = 200;
+
+    public bool IncludeTelemetry { get; init; } = true;
 }

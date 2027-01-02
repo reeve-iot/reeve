@@ -676,12 +676,17 @@ internal sealed class WidgetRepositoryService(
         var withdrawals = await IndexWithdrawals.LoadAsync(db, installations.Select(i => i.Repository.OwnerIndexId), cancellationToken);
         var result = new List<WidgetUpdateAvailableDto>();
 
+        var repositoryIds = installations.Select(i => i.RepositoryId).Distinct().ToList();
+        var widgetIds = installations.Select(i => i.WidgetId).Distinct().ToList();
+        var listed = (await db.WidgetCacheEntries
+                .AsNoTracking()
+                .Where(e => repositoryIds.Contains(e.RepositoryId) && widgetIds.Contains(e.WidgetId))
+                .ToListAsync(cancellationToken))
+            .ToDictionary(e => (e.RepositoryId, e.WidgetId));
+
         foreach (var installation in installations)
         {
-            var latestEntry = await db.WidgetCacheEntries
-                .AsNoTracking()
-                .Where(e => e.RepositoryId == installation.RepositoryId && e.WidgetId == installation.WidgetId)
-                .FirstOrDefaultAsync(cancellationToken);
+            var latestEntry = listed.GetValueOrDefault((installation.RepositoryId, installation.WidgetId));
 
             if (latestEntry == null || latestEntry.IsTampered)
                 continue;

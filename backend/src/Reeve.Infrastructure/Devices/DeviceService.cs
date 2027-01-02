@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Application.Generations;
 using System.Runtime.ExceptionServices;
@@ -49,6 +50,7 @@ public sealed class DeviceService(
     ILiveDeviceStates liveStates,
     IConfigView<PluginConfig> pluginConfig,
     DeviceDetails deviceDetails,
+    IConfigView<DeviceState> deviceState,
     ReeveReadDbContext? readDbContext = null,
     Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.AutomationFreshnessOptions>? freshnessOptions = null) : IDeviceService, Reeve.PluginAbstractions.Devices.IDeviceService, IPrivilegedDeviceCommandDispatcher, ICommandAssignmentPreflight, ISourceTargetedCommandDispatcher
 {
@@ -72,53 +74,30 @@ public sealed class DeviceService(
     private readonly Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness =
         freshnessOptions?.Value ?? new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions();
 
-    public async Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid userId, Guid deviceId, DeviceHistoryQuery query, CancellationToken cancellationToken = default)
+    public async Task EnsureDeviceViewableAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken = default)
     {
         var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
-        var deviceExists = await dbContext.LogicalDevices.AsNoTracking().AnyAsync(entity => entity.Id == deviceId, cancellationToken);
-        if (!deviceExists)
-        {
-            throw new DeviceNotFoundException(deviceId);
-        }
-
-        var now = systemClock.UtcNow;
-        var access = ResolveAccess(accessContext, deviceId, now);
-        if (!access.CanView)
+        if (!deviceState.Current.Devices.ContainsKey(deviceId)
+            || !ResolveAccess(accessContext, deviceId, systemClock.UtcNow).CanView)
         {
             throw new DeviceNotFoundException(deviceId);
         }
 
         await EnsureVisibleWithinPatScopeAsync(deviceId, cancellationToken);
+    }
+
+    public async Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid userId, Guid deviceId, DeviceHistoryQuery query, CancellationToken cancellationToken = default)
+    {
+        await EnsureDeviceViewableAsync(userId, deviceId, cancellationToken);
+        var now = systemClock.UtcNow;
 
         var toUtc = query.ToUtc ?? now;
         var fromUtc = query.FromUtc ?? toUtc.AddHours(-24);
         var limit = Math.Clamp(query.Limit, 1, 1000);
 
-        var telemetryQuery = readDbContext.TelemetrySamples
-            .AsNoTracking()
-            .Where(entity => entity.LogicalDeviceId == deviceId);
-
-        if (!string.IsNullOrWhiteSpace(query.MetricName))
-        {
-            telemetryQuery = WhereMetricName(telemetryQuery, query.MetricName.Trim());
-        }
-
-        var telemetry = await telemetryQuery
-            .AsNoTracking()
-            .Where(entity => entity.RecordedAtUtc >= fromUtc && entity.RecordedAtUtc <= toUtc)
-            .OrderByDescending(entity => entity.RecordedAtUtc)
-            .Take(limit)
-            .OrderBy(entity => entity.RecordedAtUtc)
-            .Select(entity => new DeviceTelemetrySampleResponse(
-                entity.Id,
-                entity.RecordedAtUtc,
-                entity.MetricName,
-                entity.NumericValue,
-                entity.TextValue,
-                entity.BoolValue,
-                entity.Unit,
-                entity.Quality))
-            .ToListAsync(cancellationToken);
+        var telemetry = query.IncludeTelemetry
+            ? await ReadTelemetryAsync(deviceId, query.MetricName, fromUtc, toUtc, limit, cancellationToken)
+            : [];
 
         var stateEvents = await readDbContext.DeviceStateEvents
             .AsNoTracking()
@@ -136,6 +115,36 @@ public sealed class DeviceService(
             .ToListAsync(cancellationToken);
 
         return new DeviceHistoryResponse(deviceId, fromUtc, toUtc, telemetry, stateEvents);
+    }
+
+    private async Task<List<DeviceTelemetrySampleResponse>> ReadTelemetryAsync(Guid deviceId, string? metricName,
+        DateTimeOffset fromUtc, DateTimeOffset toUtc, int limit, CancellationToken cancellationToken)
+    {
+        var telemetryQuery = readDbContext.TelemetrySamples
+            .AsNoTracking()
+            .Where(entity => entity.LogicalDeviceId == deviceId);
+
+        if (!string.IsNullOrWhiteSpace(metricName))
+        {
+            telemetryQuery = WhereMetricName(telemetryQuery, metricName.Trim());
+        }
+
+        return await telemetryQuery
+            .AsNoTracking()
+            .Where(entity => entity.RecordedAtUtc >= fromUtc && entity.RecordedAtUtc <= toUtc)
+            .OrderByDescending(entity => entity.RecordedAtUtc)
+            .Take(limit)
+            .OrderBy(entity => entity.RecordedAtUtc)
+            .Select(entity => new DeviceTelemetrySampleResponse(
+                entity.Id,
+                entity.RecordedAtUtc,
+                entity.MetricName,
+                entity.NumericValue,
+                entity.TextValue,
+                entity.BoolValue,
+                entity.Unit,
+                entity.Quality))
+            .ToListAsync(cancellationToken);
     }
 
     internal static IQueryable<TelemetrySample> WhereMetricName(IQueryable<TelemetrySample> samples, string metricName)

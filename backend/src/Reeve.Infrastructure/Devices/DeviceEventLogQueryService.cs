@@ -29,8 +29,12 @@ public sealed class DeviceEventLogQueryService(
         var effectiveLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
 
         var accessibleFilter = await authorizationService.GetAccessibleDevicesFilterAsync(userId, cancellationToken);
-        var accessibleDeviceIds = (await dbContext.Set<LogicalDevice>().AsNoTracking()
-            .Where(accessibleFilter)
+        var devices = dbContext.Set<LogicalDevice>().AsNoTracking().Where(accessibleFilter);
+        if (deviceId is { } asked)
+        {
+            devices = devices.Where(d => d.Id == asked);
+        }
+        var accessibleDeviceIds = (await devices
             .Select(d => d.Id)
             .ToListAsync(cancellationToken)).ToHashSet();
         if (currentUserAccessor.Principal is { } principal)
@@ -41,10 +45,6 @@ public sealed class DeviceEventLogQueryService(
 
         var query = readContext.Set<DeviceEventLog>().AsNoTracking()
             .Where(e => accessibleDeviceIds.Contains(e.LogicalDeviceId));
-        if (deviceId is { } id)
-        {
-            query = query.Where(e => e.LogicalDeviceId == id);
-        }
         query = rotations switch
         {
             null => query,

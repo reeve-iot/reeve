@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -37,7 +38,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     private HouseholdService Service() => new(
         _dbContext,
         NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), _authorization, _clock, Options.Create(new BabyMonitorOptions()),
-        HomeConfigs.Over(_dbContext), Substitute.For<ICurrentUserAccessor>());
+        HomeConfigs.Over(_dbContext), Substitute.For<ICurrentUserAccessor>(), StoredViews.Devices(_dbContext));
 
     private async Task<LogicalDevice> SeedDeviceAsync()
     {

@@ -53,13 +53,17 @@ internal sealed class BlueprintInstallationRecords(
             .ToListAsync(cancellationToken);
         var withdrawals = await IndexWithdrawals.LoadAsync(db, ownerIndexIds, cancellationToken);
 
-        foreach (var installation in installations)
-        {
-            var latestEntry = await db.BlueprintCacheEntries
+        var blueprintIds = installations.Select(i => i.BlueprintId).Distinct().ToList();
+        var listed = (await db.BlueprintCacheEntries
                 .AsNoTracking()
                 .Include(e => e.Repository)
-                .Where(e => e.RepositoryId == installation.RepositoryId && e.BlueprintId == installation.BlueprintId)
-                .FirstOrDefaultAsync(cancellationToken);
+                .Where(e => repositoryIds.Contains(e.RepositoryId) && blueprintIds.Contains(e.BlueprintId))
+                .ToListAsync(cancellationToken))
+            .ToDictionary(e => (e.RepositoryId, e.BlueprintId));
+
+        foreach (var installation in installations)
+        {
+            var latestEntry = listed.GetValueOrDefault((installation.RepositoryId, installation.BlueprintId));
 
             if (latestEntry == null)
                 continue;

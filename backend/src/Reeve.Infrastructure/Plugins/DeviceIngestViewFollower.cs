@@ -6,7 +6,10 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed class DeviceIngestViewFollower(Func<DeviceIngestViewCache> cache) : IReplicaChangeFollower
 {
     public IReadOnlySet<ChangeKind> Kinds { get; } =
-        new HashSet<ChangeKind> { ChangeKind.Device, ChangeKind.DeviceSource, ChangeKind.DeviceFinding };
+        new HashSet<ChangeKind>
+        {
+            ChangeKind.Device, ChangeKind.DeviceHealth, ChangeKind.DeviceSource, ChangeKind.DeviceFinding,
+        };
 
     public Task ApplyAsync(IReadOnlyList<Change> changes, CancellationToken ct)
     {
