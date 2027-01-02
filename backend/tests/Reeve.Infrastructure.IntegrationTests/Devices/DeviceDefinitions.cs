@@ -1,18 +1,15 @@
 using System.Security.Claims;
-using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
-using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Tests.Shared;
@@ -21,27 +18,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
 internal static class DeviceDefinitions
 {
-    public static IDeviceDefinitionAnnouncer Announcer(ReeveDbContext db, IDeviceRealtimeNotifier notifier)
-    {
-        var connectionString = db.Database.GetConnectionString();
-        var services = new ServiceCollection();
-        services.AddSingleton(notifier);
-        services.AddScoped(_ => new ReeveDbContext(
-            TestContextOptions.Plain(connectionString).Options));
-        return new DeviceDefinitionAnnouncer(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<DeviceDefinitionAnnouncer>.Instance);
-    }
-
-    public static List<DeviceDefinitionChangedEvent> Capture(IDeviceRealtimeNotifier notifier)
-    {
-        var captured = new List<DeviceDefinitionChangedEvent>();
-        notifier.NotifyDeviceDefinitionChangedAsync(Arg.Do<DeviceDefinitionChangedEvent>(captured.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        return captured;
-    }
-
-    public static async Task ShouldEqualRestAsync(this DeviceDefinitionChangedEvent definition, ReeveDbContext db, ISystemClock clock)
+    public static async Task<DeviceDefinition> ReadAsync(ReeveDbContext db, ISystemClock clock, Guid deviceId)
     {
         db.ChangeTracker.Clear();
         var user = new User(Guid.NewGuid(), $"reader-{Guid.NewGuid():N}", "Reader", $"{Guid.NewGuid():N}@example.com", UserStatus.Active, false);
@@ -65,20 +42,28 @@ internal static class DeviceDefinitions
             new FakeLiveDeviceStates(),
             PluginViews.Over(db));
 
-        var device = await devices.GetTypedDeviceAsync(user.Id, definition.DeviceId);
-        definition.DeviceType.Should().Be(device.DeviceType);
-        Json(definition.AvailabilityDescriptor).Should().Be(Json(device.AvailabilityDescriptor));
-        var sourceIds = await db.DeviceSources.Where(source => EF.Property<Guid>(source, "LogicalDeviceId") == definition.DeviceId)
+        var device = await devices.GetTypedDeviceAsync(user.Id, deviceId);
+        var sourceIds = await db.DeviceSources.Where(source => EF.Property<Guid>(source, "LogicalDeviceId") == deviceId)
+            .OrderBy(source => source.Priority)
             .Select(source => source.Id).ToListAsync();
-        definition.Sources.Select(source => source.DeviceSourceId).Should().BeEquivalentTo(sourceIds);
-        foreach (var source in definition.Sources)
+        var sources = new List<DeviceSourceRead>();
+        foreach (var sourceId in sourceIds)
         {
-            var detail = await physical.GetPhysicalDeviceAsync(user.Id, source.DeviceSourceId);
-            source.DeviceType.Should().Be(detail.DeviceType);
-            Json(source.AvailabilityDescriptor).Should().Be(Json(detail.AvailabilityDescriptor));
+            var detail = await physical.GetPhysicalDeviceAsync(user.Id, sourceId);
+            sources.Add(new DeviceSourceRead(sourceId, detail.DeviceType, detail.AvailabilityDescriptor));
         }
-    }
 
-    private static string Json(CapabilityAvailabilityDescriptor? descriptor) =>
-        JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
+        return new DeviceDefinition(deviceId, device.DeviceType, device.AvailabilityDescriptor, sources);
+    }
 }
+
+internal sealed record DeviceDefinition(
+    Guid DeviceId,
+    string DeviceType,
+    CapabilityAvailabilityDescriptor? AvailabilityDescriptor,
+    IReadOnlyList<DeviceSourceRead> Sources);
+
+internal sealed record DeviceSourceRead(
+    Guid DeviceSourceId,
+    string DeviceType,
+    CapabilityAvailabilityDescriptor? AvailabilityDescriptor);

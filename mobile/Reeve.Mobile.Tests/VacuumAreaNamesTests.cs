@@ -125,7 +125,7 @@ public sealed class VacuumAreaNamesTests
         await sut.LoadAsync(id);
 
         var pushed = Vacuum(id, ["11001"], current: "11001");
-        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(id, "Vacuum", pushed.AvailabilityDescriptor, []));
+        updates.Redefine(api, sut.Device! with { AvailabilityDescriptor = pushed.AvailabilityDescriptor });
         updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
             id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Live", "Vacuum", pushed.CanonicalState));
 

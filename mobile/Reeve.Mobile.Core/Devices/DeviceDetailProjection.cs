@@ -33,6 +33,11 @@ public static class DeviceDetailProjection
             Silent = silent,
             BasicTilePreferences = detail.BasicTilePreferences,
             ExcludeFromAverageTemperature = detail.ExcludeFromAverageTemperature,
+            LocationSubject = detail.LocationSubject,
+            RetiredAtUtc = detail.RetiredAtUtc,
+            ReplacedByDeviceId = detail.ReplacedByDeviceId,
+            ReplacedByFriendlyName = detail.ReplacedByFriendlyName,
+            ReplacementRemoved = detail.ReplacementRemoved,
         };
     }
 }

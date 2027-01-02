@@ -182,7 +182,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             scope.GetRequiredService<IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(), new NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(),
-            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
+            new RecordingSourceSwitches(), PluginViews.Over(db));
     }
 
     public PluginManagementService Plugins(IServiceProvider scope)

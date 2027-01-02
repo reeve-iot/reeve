@@ -548,7 +548,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             : discovery.RedescribeJobId is { } jobId
             ? await gate.ApplyRedescribeAsync(registration.DeviceSourceId, descriptor, jobId, cancellationToken).ConfigureAwait(false)
             : await gate.ApplyAsync(registration.DeviceSourceId, discovery.Origin, descriptor, cancellationToken).ConfigureAwait(false);
-        QueueDefinition(discovery.Services, applied.Rehome?.TargetDeviceId ?? registration.LogicalDeviceId, applied);
         if (applied.Collapse is { } collapsed)
         {
             discovery.Services.GetRequiredService<TelemetryLastValues>().Forget(collapsed.RemovedSources.Select(removed => removed.SourceId));
@@ -701,7 +700,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 return;
             }
             var effectiveResolution = logicalResolution;
-            QueueDefinition(scope.ServiceProvider, applied.Rehome?.TargetDeviceId ?? logicalResolution.LogicalDeviceId, applied);
             if (applied.Rehome is { } rehome)
             {
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
@@ -716,13 +714,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             deviceLock.Release();
             QueueSwitches(switchedDeviceIds);
         }
-    }
-
-    private void QueueDefinition(IServiceProvider services, Guid logicalDeviceId, DeviceModelGateResult applied)
-    {
-        if (!applied.DefinitionChanged) return;
-        var definitions = services.GetRequiredService<IDeviceDefinitionAnnouncer>();
-        DeferLogicalDevicePush(cancellationToken => definitions.AnnounceAsync([logicalDeviceId], cancellationToken));
     }
 
     private async Task PublishCapabilityDescriptorAsync(

@@ -23,7 +23,6 @@ public interface IDeviceModelGate
 public sealed record DeviceModelGateResult(ModelChangePathKind Kind, Guid? EventId,
     CapabilityAvailabilityDescriptor Descriptor, IReadOnlySet<string> ChangedKeys)
 {
-    public bool DefinitionChanged { get; init; }
     public DeviceModelRehomeResult? Rehome { get; init; }
     public DeviceModelCollapseResult? Collapse { get; init; }
     public DeviceModelCollapseDeferred? CollapseDeferred { get; init; }

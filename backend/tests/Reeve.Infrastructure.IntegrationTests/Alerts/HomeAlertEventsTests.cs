@@ -163,7 +163,7 @@ public sealed class HomeAlertEventsTests
         await using var _ = db;
         var events = new RecordedEvents();
         var service = new HouseholdService(db, events, Substitute.For<IAuthorizationService>(), new TestClock(Now),
-            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller());
 
         await service.UpdateHomeLocationAsync(userId, new UpdateHomeLocationRequest(52, 21, 100));
         await service.UpdateHomeLocationAsync(userId, new UpdateHomeLocationRequest(50, 19, 100));

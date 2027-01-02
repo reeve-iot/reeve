@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Abstractions;
@@ -91,6 +92,8 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private bool shown;
     private bool awaitingList;
     private bool refreshOwed;
+    private readonly AnswerOrder roomAnswers = new();
+    private readonly AnswerOrder sceneAnswers = new();
     private long shownAnswer;
 
     public HomeDashboardViewModel(
@@ -133,6 +136,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
         deviceList.Changed += OnDeviceListChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
+        updatesClient.DataChanged += OnDataChanged;
         updatesClient.InterruptedChanged += UpdateConnectionLine;
         this.babyMonitor.Changed += OnBabyMonitorSessionsChanged;
         if (favouritesChanged is not null)
@@ -146,6 +150,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         babyMonitor.Changed -= OnBabyMonitorSessionsChanged;
         deviceList.Changed -= OnDeviceListChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
+        updatesClient.DataChanged -= OnDataChanged;
         updatesClient.InterruptedChanged -= UpdateConnectionLine;
         if (favouritesChanged is not null)
         {
@@ -182,6 +187,64 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
 
         _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
+    }
+
+    private void OnDataChanged(ServerChanges changes)
+    {
+        if (!initialized)
+        {
+            return;
+        }
+
+        var accessChanged = sessionService?.CurrentUser is { } user && changes.Concerns(ChangeKind.Access, user.Id);
+        var rooms = accessChanged || changes.Has(ChangeKind.Room);
+        var scenes = accessChanged || changes.Has(ChangeKind.Scene);
+        if (!rooms && !scenes)
+        {
+            return;
+        }
+
+        if (IsRefreshing)
+        {
+            refreshOwed = true;
+            return;
+        }
+
+        if (rooms)
+        {
+            _ = ObserveAsync(ChangedRead.OnceMoreAsync(ReadRoomsNowAsync, timeProvider));
+        }
+
+        if (scenes && MobilePermissions.MayOfferScenes(sessionService?.CurrentUser))
+        {
+            _ = ObserveAsync(ChangedRead.OnceMoreAsync(ReadScenesNowAsync, timeProvider));
+        }
+    }
+
+    private async Task ReadScenesNowAsync()
+    {
+        var ticket = sceneAnswers.Ask();
+        var scenes = await apiClient.GetScenesAsync(CancellationToken.None);
+        if (sceneAnswers.Take(ticket))
+        {
+            SyncScenes(SceneChipProjection.Project(scenes, runningSceneId: null));
+        }
+    }
+
+    private async Task ReadRoomsNowAsync()
+    {
+        var ticket = roomAnswers.Ask();
+        var rooms = await apiClient.GetRoomsAsync(CancellationToken.None);
+        if (!roomAnswers.Take(ticket))
+        {
+            return;
+        }
+
+        allRooms = rooms as IReadOnlyList<RoomResponse> ?? rooms.ToList();
+        if (shown)
+        {
+            RenderAll();
+        }
     }
 
     private void LoadOwedRefresh()
@@ -304,6 +367,8 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             await LoadWebAppUrlAsync(cancellationToken);
 
             var devicesTask = Guarded(() => readDevices(cancellationToken));
+            var roomsTicket = roomAnswers.Ask();
+            var scenesTicket = sceneAnswers.Ask();
             var roomsTask = Guarded(() => apiClient.GetRoomsAsync(cancellationToken));
             var favouritesTask = Guarded(() => favouritesService.GetAsync(cancellationToken));
             var mainMetersTask = Guarded(() => apiClient.GetMainMeterDevicesAsync(cancellationToken));
@@ -331,7 +396,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
                 await ObserveAsync(mainMetersTask);
                 favouriteIds = await SafeFavouritesAsync(favouritesTask);
                 mode = viewModeService.Current;
-                await RenderScenesAsync(scenesTask);
+                await RenderScenesAsync(scenesTask, scenesTicket);
                 await FallBackToCacheAsync(cancellationToken);
                 return;
             }
@@ -340,13 +405,13 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             mainMeters = await SafeMainMetersAsync(mainMetersTask);
             mode = await viewModeService.RefreshIfOlderThanAsync(ViewModeMaxAge, cancellationToken);
 
-            allRooms = rooms as IReadOnlyList<RoomResponse> ?? rooms.ToList();
+            allRooms = roomAnswers.Take(roomsTicket) ? rooms as IReadOnlyList<RoomResponse> ?? rooms.ToList() : allRooms;
             favouriteIds = favourites;
             awaitingList = false;
             ShowAnswer();
             givingDraw = NamedGivingDraw();
 
-            await RenderScenesAsync(scenesTask);
+            await RenderScenesAsync(scenesTask, scenesTicket);
 
             if (deviceList.Current is DeviceListSnapshot.Answered current)
             {
@@ -631,12 +696,15 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
     }
 
-    private async Task RenderScenesAsync(Task<IReadOnlyCollection<SceneSummaryResponse>> scenesTask)
+    private async Task RenderScenesAsync(Task<IReadOnlyCollection<SceneSummaryResponse>> scenesTask, long ticket)
     {
         try
         {
             var scenes = await scenesTask;
-            SyncScenes(SceneChipProjection.Project(scenes, runningSceneId: null));
+            if (sceneAnswers.Take(ticket))
+            {
+                SyncScenes(SceneChipProjection.Project(scenes, runningSceneId: null));
+            }
         }
         catch
         {

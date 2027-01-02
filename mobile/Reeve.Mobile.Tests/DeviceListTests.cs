@@ -15,7 +15,6 @@ public sealed class DeviceListTests
     public enum Change
     {
         State,
-        Definition,
         Availability,
     }
 
@@ -158,7 +157,7 @@ public sealed class DeviceListTests
         var entry = await read;
 
         entry.Summary.Availability.Should().Be("Offline", "stamps are not compared");
-        entry.Summary.Silent.Should().BeTrue();
+        entry.Summary.Silent.Should().BeFalse("the read says whether the device is silent");
         entry.Summary.LastEvent.Should().Be(pressed);
         entry.Summary.LastRotation.Should().Be(turned);
     }
@@ -287,18 +286,15 @@ public sealed class DeviceListTests
     }
 
     [Fact]
-    public async Task With_an_unbroken_stream_the_answer_serves_for_fifteen_minutes()
+    public async Task With_an_unbroken_stream_the_answer_serves_however_old_it_is()
     {
         var rig = new Rig();
         await rig.LoadAsync(Device(First));
 
-        rig.Clock.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromTicks(1));
+        rig.Clock.Advance(TimeSpan.FromHours(12));
         await rig.List.GetAsync();
-        rig.Requests.Should().ContainSingle();
 
-        rig.Clock.Advance(TimeSpan.FromTicks(1));
-        _ = rig.List.GetAsync();
-        rig.Requests.Should().HaveCount(2);
+        rig.Requests.Should().ContainSingle();
     }
 
     [Fact]
@@ -464,7 +460,6 @@ public sealed class DeviceListTests
     private static bool Changed(TypedDeviceSummaryResponse device, Change change) => change switch
     {
         Change.State => device.CanonicalState is not null,
-        Change.Definition => device.DeviceType == "Switch",
         _ => device.Availability == "Offline",
     };
 
@@ -559,9 +554,6 @@ public sealed class DeviceListTests
             {
                 case Change.State:
                     Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(id, null, at, at, "Fresh", "Light", LightState(true)));
-                    break;
-                case Change.Definition:
-                    Updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(id, "Switch", null, []));
                     break;
                 default:
                     Updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(id, "Offline", at));

@@ -75,8 +75,6 @@ internal sealed class DevicesArea : ContractArea
             .Response<DeviceHistoryResponse>()
             .Response<DeviceStateChangedEvent>()
             .Response<DeviceSourceStateChangedEvent>()
-            .Response<DeviceDefinitionChangedEvent>()
-            .Response<DeviceSourceDefinition>()
             .Response<DeviceAvailabilityChangedEvent>()
             .Response<DeviceCommandStatusChangedEvent>()
             .Response<UnmappedPropertyValueType>()
@@ -89,9 +87,7 @@ internal sealed class DevicesArea : ContractArea
             .Member<DeviceStateChangedEvent>(nameof(DeviceStateChangedEvent.CanonicalState)).Optional(MayBeAbsent)
             .Member<DeviceStateChangedEvent>(nameof(DeviceStateChangedEvent.SourceState)).Optional(MayBeAbsent)
             .Member<DeviceStateChangedEvent>(nameof(DeviceStateChangedEvent.SourceCanonicalState)).Optional(MayBeAbsent)
-            .Member<DeviceSourceStateChangedEvent>(nameof(DeviceSourceStateChangedEvent.CanonicalState)).Optional(MayBeAbsent)
-            .Member<DeviceDefinitionChangedEvent>(nameof(DeviceDefinitionChangedEvent.AvailabilityDescriptor)).Optional(MayBeAbsent)
-            .Member<DeviceSourceDefinition>(nameof(DeviceSourceDefinition.AvailabilityDescriptor)).Optional(MayBeAbsent);
+            .Member<DeviceSourceStateChangedEvent>(nameof(DeviceSourceStateChangedEvent.CanonicalState)).Optional(MayBeAbsent);
     }
 
     private static void DefineTypedDevices(AreaBuilder area)

@@ -166,7 +166,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
             Substitute.For<ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
             new FakeLiveDeviceStates(),
-            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>())));
+            new RecordingSourceSwitches(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>())));
     }
 
     public async Task RecordOutageAsync(Guid instanceId)

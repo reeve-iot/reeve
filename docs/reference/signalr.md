@@ -4,7 +4,7 @@ The backend exposes four SignalR hubs:
 
 | Hub | Path | Carries |
 | --- | --- | --- |
-| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, device definitions, device events, helper values, automation notifications, [what changed](#what-changed) |
+| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, device events, helper values, automation notifications, [what changed](#what-changed) |
 | `WorkflowExecutionHub` | `/hubs/workflows` | Per-workflow node start and finish events for the editor's live replay |
 | `WorkflowDebugHub` | `/hubs/workflow-debug` | Step-through debugger state and snapshots |
 | `WorkloadLogStreamHub` | `/hubs/workload-logs` | Live log lines of a workload instance (`integrations.manage`); `StreamLogs` follows the log, `StreamReplicaLogs` that of one named replica; the hub polls the provider every 2 seconds and sends only lines that extend what was already sent |
@@ -139,9 +139,11 @@ status event is the exception: its `requestedBy` depends on
 name and once without. A device no override names reaches the default audience, so a device created a moment ago is delivered. One nobody may see
 sends nothing, and so does a replica that has not loaded the `access` state: the push is skipped, not queued.
 
-## Device state and device definition
+## Device state
 
-A device's values and its definition are separate messages.
+The messages carry values only. A device's definition (`deviceType`, its `availabilityDescriptor` with channel names
+and critical flags, and that of each source) is read over REST. [`changed`](#what-changed) with the kind `Device` says
+when to read it again.
 
 - `deviceStateChanged` carries the values of the device, which are those of its active source: the canonical and raw
   state, the capture and last-report times, freshness, silence and the device type. `deviceSourceId` names the active
@@ -149,11 +151,6 @@ A device's values and its definition are separate messages.
   client keeps the one it has.
 - `deviceSourceStateChanged` carries the values of one source that is not the active one, named by `deviceSourceId`:
   its canonical and raw state, its capture and last-report times and its freshness. It says nothing about the device.
-- `deviceDefinitionChanged` carries the definition: `deviceType`, the device's `availabilityDescriptor` (the active
-  source's, or, with no active source, that of the source with the best priority among those that declared one; channel names and
-  critical flags applied) and `sources`, one entry per source with its
-  `deviceSourceId`, `deviceType` and own `availabilityDescriptor`. It equals what the REST reads answer, it is complete
-  (a null descriptor means that no source ever declared one) and it has no capture time.
 
 `deviceStateChanged` gives the values, the freshness and the silence that a read of the device gives at that moment.
 For a device that can go silent, it is also sent without a report when the device goes silent, when that is taken back,
@@ -162,11 +159,12 @@ and when its type, silence window or sources change. A client applies `silent` f
 [device model](../architecture/device-model.md#availability-health-and-freshness) lists where a message and a read
 differ.
 
-The definition is sent after the change is stored: when capabilities are declared with a difference, the active source
-switches, sources are merged, or a channel name or a critical capability is edited. A declaration that changes nothing
-sends none. The definition goes out before the values mapped with it, except when a report itself switches the active
-source: that report's values go first. A switch made without a report also sends the new source's values. A message
-that cannot be sent is logged and not repeated; the client gets the definition with its next read of the device.
+A switch of the active source sends the new source's values. A client that does not know the new definition yet gets
+it with the read that `changed` asks for.
+
+An Android app released before it follows `changed` gets no message about a definition. It shows a changed device
+type, capability, channel name or critical flag at its next read of the device, or of the device list, which it makes
+on a reconnect and at most 15 minutes after the last one.
 
 ## Client rules
 
@@ -178,7 +176,8 @@ that cannot be sent is logged and not repeated; the client gets the definition w
 - **After [`changed`](#what-changed), read what shows that kind.** The web application collects messages for 100 ms,
   reads the matching queries on screen and marks the others stale. A query that is being read is not cancelled: the
   read ends, and the query is read once more. A change of `Access` that concerns the signed-in user reads
-  everything, `me` included.
+  everything, `me` included. The Android app collects for 100 ms too and reads a changed device by its id
+  ([mobile app](mobile.md#realtime-connection)).
 - **A push is written to the cache again once a fetch of the same entry that was in flight when it landed
   settles.** A command's follow-up read can reach the database just before the device's state frame is ingested
   and still be answered after the push, which would put the older state over the newer one. The push is the newer

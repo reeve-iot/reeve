@@ -82,6 +82,5 @@ public sealed class HomeLocationVisibilityTests
         dbContext,
         NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
         HomeConfigs.Over(dbContext),
-        Substitute.For<ICurrentUserAccessor>(),
-        new RecordingDefinitionAnnouncer());
+        Substitute.For<ICurrentUserAccessor>());
 }

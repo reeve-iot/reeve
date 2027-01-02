@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Abstractions;
@@ -42,7 +44,12 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private static readonly TimeSpan CommandSettleDelay = TimeSpan.FromSeconds(2);
     private ITimer? settleRereadTimer;
 
+    public const string RemovedNotice = "This device was removed, or you can no longer see it.";
+
     private long lastTicket;
+    private long rereadTicket;
+    private bool rereadOwed;
+    private Guid? rowsDeviceId;
     private long stateTicket;
     private long availabilityTicket;
     private long descriptorTicket;
@@ -103,7 +110,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             isShown: () => currentDeviceId is not null);
 
         updatesClient.DeviceStateChanged += OnDeviceStateChanged;
-        updatesClient.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
+        updatesClient.DataChanged += OnDataChanged;
         updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
         updatesClient.DeviceCommandStatusChanged += OnDeviceCommandStatusChanged;
         updatesClient.Resynchronised += OnResynchronised;
@@ -114,7 +121,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     public void Dispose()
     {
         updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
-        updatesClient.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
+        updatesClient.DataChanged -= OnDataChanged;
         updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
         updatesClient.DeviceCommandStatusChanged -= OnDeviceCommandStatusChanged;
         updatesClient.Resynchronised -= OnResynchronised;
@@ -222,6 +229,8 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
 
         IsBusy = true;
+        rereadOwed = false;
+        var epoch = viewEpoch;
         StatusMessage = string.Empty;
         Task<IReadOnlyDictionary<string, string>?>? areaLabelsTask = null;
 
@@ -238,6 +247,11 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             ApplyData(detail, history, ticket);
             IsUsingOfflineData = false;
             await offlineCacheStore.SaveDeviceAsync(new DeviceSnapshot(deviceId, detail, history, DateTimeOffset.UtcNow), cancellationToken);
+        }
+        catch (ApiException exception) when (exception.IsDeviceNotFound)
+        {
+            await CloseRemovedAsync(deviceId, epoch);
+            return;
         }
         catch (Exception exception)
         {
@@ -273,6 +287,11 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         await SeedFavouriteAsync(deviceId);
         await RefreshViewModeAsync(cancellationToken);
         await RefreshChartSeriesAsync(cancellationToken);
+        if (rereadOwed && IsShowing(deviceId, epoch))
+        {
+            rereadOwed = false;
+            await ReadChangedAsync(deviceId);
+        }
     }
 
     private async Task RefreshViewModeAsync(CancellationToken cancellationToken)
@@ -431,18 +450,89 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         RebuildLevelStops();
     }
 
-    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent e)
+    private void OnDataChanged(ServerChanges changes)
     {
-        if (e.DeviceId != currentDeviceId || Device is null)
+        if (currentDeviceId is not Guid deviceId
+            || !(changes.Concerns(ChangeKind.Device, deviceId) || changes.Has(ChangeKind.Room) || changes.Has(ChangeKind.Access)))
         {
             return;
         }
 
-        descriptorTicket = ++lastTicket;
-        var updated = Device with { DeviceType = e.DeviceType, AvailabilityDescriptor = e.AvailabilityDescriptor };
-        ApplyLiveDevice(updated);
-        ApplyCapabilities(updated, onlyWhenChanged: true);
-        OnPropertyChanged(nameof(CanControl));
+        if (IsBusy)
+        {
+            rereadOwed = true;
+            return;
+        }
+
+        _ = ReadChangedAsync(deviceId);
+    }
+
+    private async Task ReadChangedAsync(Guid deviceId)
+    {
+        var epoch = viewEpoch;
+        try
+        {
+            await ChangedRead.OnceMoreAsync(() => ReadShownAsync(deviceId, epoch), timeProvider);
+        }
+        catch (Exception exception)
+        {
+            logger.LogInformation(exception, "Reading changed device {DeviceId} failed; the last known state stands", deviceId);
+        }
+    }
+
+    private async Task ReadShownAsync(Guid deviceId, int epoch)
+    {
+        if (!IsShowing(deviceId, epoch))
+        {
+            return;
+        }
+
+        var ticket = ++lastTicket;
+        TypedDeviceDetailResponse detail;
+        try
+        {
+            detail = await apiClient.GetDeviceAsync(deviceId);
+        }
+        catch (ApiException exception) when (exception.IsDeviceNotFound)
+        {
+            await CloseRemovedAsync(deviceId, epoch);
+            return;
+        }
+
+        if (!IsShowing(deviceId, epoch))
+        {
+            return;
+        }
+
+        if (IsUsingOfflineData || Device is null)
+        {
+            await LoadAsync(deviceId);
+            return;
+        }
+
+        ApplyRereadSafely(deviceId, epoch, ticket, detail);
+        await ApplyAreaLabelsAsync(deviceId, TryReadAreaLabelsAsync(detail, CancellationToken.None));
+    }
+
+    private async Task CloseRemovedAsync(Guid deviceId, int epoch)
+    {
+        if (!IsShowing(deviceId, epoch))
+        {
+            return;
+        }
+
+        Climate.Clear();
+        Deactivate();
+        lastLoadedDeviceId = null;
+        notices?.Post(RemovedNotice);
+        try
+        {
+            await navigator.GoBackAsync();
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Closing the sheet of removed device {DeviceId} failed", deviceId);
+        }
     }
 
     private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e)
@@ -669,11 +759,12 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     private void ApplyReread(Guid deviceId, int epoch, long ticket, TypedDeviceDetailResponse detail)
     {
-        if (!IsShowing(deviceId, epoch) || Device is not { } current)
+        if (!IsShowing(deviceId, epoch) || Device is not { } current || ticket < rereadTicket)
         {
             return;
         }
 
+        rereadTicket = ticket;
         var merged = MergeReread(current, detail, ticket);
         ApplyLiveDevice(merged);
         ApplyCapabilities(merged, onlyWhenChanged: true);
@@ -806,11 +897,16 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
 
         Device = detail;
+        rereadTicket = Math.Max(rereadTicket, ticket);
         stateTicket = availabilityTicket = commandLogTicket = ticket;
         commandStatusTickets.Clear();
         ApplyState(detail.State);
         ApplyCapabilities(detail);
-        ApplyTypedControls(detail);
+        if (!(rowsDeviceId == currentDeviceId && TryApplyTypedControlsInPlace(detail)))
+        {
+            ApplyTypedControls(detail);
+        }
+
         ApplyPendingDeepLinkGang(detail);
         ApplyTimeline(history);
         var numericMetrics = history.Telemetry
@@ -853,18 +949,16 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     private void ApplyTypedControls(TypedDeviceDetailResponse detail)
     {
-        var enteredDuration = (RowOf(WaterHeaterBoost.DurationKey) as NumberControlRow)?.Draft;
+        var held = rowsDeviceId == currentDeviceId ? ControlRows.ToArray() : [];
+        rowsDeviceId = currentDeviceId;
         ControlRows.Clear();
         ReadingRows.Clear();
 
         var result = DeviceControlRowBuilder.Build(detail, detail.EffectiveAccess.CanControl, PressCanonicalValueAsync, AreaNamingFor(detail));
         foreach (var row in result.Controls)
         {
+            held.FirstOrDefault(previous => previous.Key == row.Key)?.CarryInputTo(row);
             row.Edited = NoteEdit;
-            if (row is NumberControlRow { Key: WaterHeaterBoost.DurationKey } duration && enteredDuration is { Length: > 0 })
-            {
-                duration.Draft = enteredDuration;
-            }
 
             ControlRows.Add(row);
         }

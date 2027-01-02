@@ -30,7 +30,6 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IDeviceRealtimeNotifier notifier = Substitute.For<IDeviceRealtimeNotifier>();
-    private readonly List<DeviceDefinitionChangedEvent> sent = [];
     private readonly ServiceProvider provider;
     private readonly Guid userId = Guid.NewGuid();
 
@@ -41,9 +40,6 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton(notifier);
         provider = services.BuildServiceProvider();
-        notifier.When(target => target.NotifyDeviceDefinitionChangedAsync(
-                Arg.Any<DeviceDefinitionChangedEvent>(), Arg.Any<CancellationToken>()))
-            .Do(call => sent.Add(call.Arg<DeviceDefinitionChangedEvent>()));
     }
 
     public void Dispose() => provider.Dispose();
@@ -87,7 +83,7 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_cached_view_agrees_with_the_list_and_the_definition_when_a_later_report_time_is_stored_afterwards()
+    public async Task A_cached_view_agrees_with_the_list_and_the_read_when_a_later_report_time_is_stored_afterwards()
     {
         var richer = Source("c");
         var other = Source("d");
@@ -108,7 +104,7 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
     }
 
     [Fact]
-    public async Task Reordering_the_sources_of_an_offline_device_announces_the_definition_it_now_has()
+    public async Task Reordering_the_sources_of_an_offline_device_describes_it_by_the_new_best_source()
     {
         var main = Source("main");
         var backup = Source("backup");
@@ -117,13 +113,11 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
         device.RecordSourceHealth(main.Id, SourceHealth.Offline, Now);
         device.RecordSourceHealth(backup.Id, SourceHealth.Offline, Now);
         await SeedAsync(device, Declaring(main, Now, IsOn), Declaring(backup, Now, Brightness));
-        var definitions = new RecordingDefinitionAnnouncer();
 
         await using var scope = provider.CreateAsyncScope();
-        await Manager(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), definitions)
+        await Manager(scope.ServiceProvider.GetRequiredService<ReeveDbContext>())
             .ReorderPrioritiesAsync(device.Id, [backup.Id, main.Id]);
 
-        definitions.Announced.Should().Equal(device.Id);
         (await ReadAsync(device.Id)).Keys.Should().Equal(Brightness);
     }
 
@@ -171,24 +165,20 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
         device.RecordSourceHealth(source.Id, SourceHealth.Offline, Now);
         await SeedAsync(device, new DeviceCurrentState(source.Id, null, Now, Now));
 
-        await Announcer().AnnounceAsync([device.Id]);
         var detail = await ReadWithAsync(service => service.GetTypedDeviceAsync(userId, device.Id));
         var list = await ReadWithAsync(service => service.GetTypedDevicesAsync(userId));
 
-        sent.Should().ContainSingle().Which.AvailabilityDescriptor.Should().BeNull();
         detail.AvailabilityDescriptor.Should().BeNull();
         list.Should().ContainSingle().Which.AvailabilityDescriptor.Should().BeNull();
     }
 
     private async Task<Shown> ReadAsync(Guid deviceId)
     {
-        await Announcer().AnnounceAsync([deviceId]);
         var detail = await ReadWithAsync(service => service.GetTypedDeviceAsync(userId, deviceId));
         var summary = (await ReadWithAsync(service => service.GetTypedDevicesAsync(userId))).Single();
-        var announced = KeysOf(sent[^1].AvailabilityDescriptor);
-        KeysOf(detail.AvailabilityDescriptor).Should().Equal(announced);
-        KeysOf(summary.AvailabilityDescriptor).Should().Equal(announced);
-        return new Shown(announced, detail, summary);
+        var keys = KeysOf(detail.AvailabilityDescriptor);
+        KeysOf(summary.AvailabilityDescriptor).Should().Equal(keys);
+        return new Shown(keys, detail, summary);
     }
 
     private static string[] KeysOf(CapabilityAvailabilityDescriptor? descriptor) =>
@@ -205,7 +195,7 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), clock, accessor: accessor));
     }
 
-    private LogicalDeviceService Manager(ReeveDbContext db, RecordingDefinitionAnnouncer definitions)
+    private LogicalDeviceService Manager(ReeveDbContext db)
     {
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.UserId.Returns(userId);
@@ -220,7 +210,7 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
             db, Substitute.For<IDeviceModelGate>(), clock,
             NullLogger<LogicalDeviceService>.Instance, accessor, authz, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(),
             Substitute.For<IWorkflowDraftRewriter>(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
-            definitions, PluginViews.Over(db));
+            PluginViews.Over(db));
     }
 
     private async Task ChangeHealthAsync(Guid deviceId, Guid sourceId, SourceHealth health)
@@ -248,9 +238,6 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), deviceId, CancellationToken.None);
         return view!;
     }
-
-    private DeviceDefinitionAnnouncer Announcer() =>
-        new(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceDefinitionAnnouncer>.Instance);
 
     private static DeviceSource Source(string externalId) => new(Guid.NewGuid(), externalId, "Light", "1.0", Now);
 

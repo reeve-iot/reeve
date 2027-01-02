@@ -171,6 +171,6 @@ public sealed class LiveResetTests(LiveDeviceWorld world) : IClassFixture<LiveDe
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>())));
+            world.States, new RecordingSourceSwitches(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>())));
     }
 }

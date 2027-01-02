@@ -23,13 +23,12 @@ public sealed class CollapseJobHandlerTests
     private readonly IPluginIssueRegistryFactory registries = Substitute.For<IPluginIssueRegistryFactory>();
     private readonly IPluginIssueRegistry issues = Substitute.For<IPluginIssueRegistry>();
 
-    private readonly RecordingDefinitionAnnouncer definitions = new();
     private readonly RecordingSourceSwitches switches = new();
 
     private CollapseJobHandler Handler()
     {
         registries.Create(Request.PluginInstanceId).Returns(issues);
-        return new CollapseJobHandler(gate, registries, switches, definitions, NullLogger<CollapseJobHandler>.Instance);
+        return new CollapseJobHandler(gate, registries, switches, NullLogger<CollapseJobHandler>.Instance);
     }
 
     private static DeviceModelJob Job(string? options = null) => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Source, Target,
@@ -53,18 +52,6 @@ public sealed class CollapseJobHandlerTests
     }
 
     [Fact]
-    public async Task The_definition_of_the_device_that_took_over_the_labels_and_critical_keys_is_announced()
-    {
-        var newDevice = Guid.NewGuid();
-        gate.ApplyDeferredCollapseAsync(Source, Arg.Any<CollapseRequest>(), Arg.Any<CancellationToken>()).Returns(
-            new DeviceModelCollapseResult(newDevice, Guid.NewGuid(), [Guid.NewGuid()], [], [], []));
-
-        await Handler().HandleAsync(Job(), CancellationToken.None);
-
-        definitions.Announced.Should().Equal(newDevice);
-    }
-
-    [Fact]
     public async Task Each_replaced_source_loses_the_rejection_alert_it_left_open()
     {
         gate.ApplyDeferredCollapseAsync(Source, Arg.Any<CollapseRequest>(), Arg.Any<CancellationToken>()).Returns(
@@ -85,7 +72,6 @@ public sealed class CollapseJobHandlerTests
         var result = await Handler().HandleAsync(Job(), CancellationToken.None);
 
         result.Should().BeNull();
-        definitions.Announced.Should().BeEmpty();
         switches.Announced.Should().BeEmpty();
     }
 
