@@ -107,6 +107,7 @@ public static partial class ServiceCollectionExtensions
         services.AddFollower<AlertsDomainGrain, AutomationHoldsChanged, DisabledAutomationAlerts>();
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
+        services.AddPluginInstanceFollowers();
         Reeve.Infrastructure.Automations.AutomationFollowerRegistration.AddAutomationFollowers(services);
         Reeve.Infrastructure.Devices.ModelChanges.DeviceModelFollowerRegistration.AddDeviceModelFollowers(services);
         Reeve.Infrastructure.Alerts.Following.HomeAlertRegistration.AddHomeAlertFollowers(services);
@@ -180,7 +181,6 @@ public static partial class ServiceCollectionExtensions
         services.AddLogging();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelJobStore, Reeve.Infrastructure.Devices.ModelChanges.EfDeviceModelJobStore>();
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<IDeviceDefinitionAnnouncer, DeviceDefinitionAnnouncer>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelGate, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelGate>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceRehomeAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceRehomeAnnouncer>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceExposureAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceExposureAnnouncer>();

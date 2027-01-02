@@ -123,7 +123,6 @@ export function PluginReloadModal({
           if (pollingSecondsRef.current >= MAX_POLL_SECONDS) {
             stopPolling()
             setPollingState('unconfirmed')
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
             onReloadUnconfirmed(
               `Reload was performed on replica ${reloadReplicaIdRef.current ?? 'unknown'}, but its health could not be confirmed from that replica within ${MAX_POLL_SECONDS} seconds.`,
             )
@@ -136,20 +135,16 @@ export function PluginReloadModal({
         if (status === 'healthy' || status === 'running') {
           stopPolling()
           setPollingState('success')
-          void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-          void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstance(instance.id) })
           onReloadSuccess(`Reload completed in ${pollingSecondsRef.current}s.`)
           onClose()
         } else if (status === 'faulted' || status === 'error' || status === 'failed') {
           stopPolling()
           setPollingState('failure')
-          void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
           onReloadFailure(verdict.message ?? 'Reload failed — check logs for details.')
           onClose()
         } else if (pollingSecondsRef.current >= MAX_POLL_SECONDS) {
           stopPolling()
           setPollingState('failure')
-          void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
           onReloadFailure('Reload timed out after 30 seconds.')
           onClose()
         }

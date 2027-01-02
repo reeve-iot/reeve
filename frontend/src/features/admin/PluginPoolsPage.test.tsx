@@ -6,6 +6,7 @@ import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { buildUser } from '../../test/fixtures'
 import type { PluginPoolResponse } from '../../contracts/generated/plugins'
+import { changesFrom } from '../../test/changes'
 
 const PATH = '/app/admin/plugin-pools'
 
@@ -458,6 +459,7 @@ describe('PluginPoolsPage', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /^move$/i }))
 
     await waitFor(() => expect(moved).toHaveBeenCalledWith('attic', 'zigbee2mqtt'))
+    await changesFrom()('PluginPool')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /move/i })).not.toBeInTheDocument())
     await waitFor(() => expect(listRequests).toBe(2))
   })
@@ -557,6 +559,7 @@ describe('PluginPoolsPage default pool', () => {
     await userEvent.click(await screen.findByRole('button', { name: /make garage pool the default/i }))
 
     await waitFor(() => expect(made).toHaveBeenCalledWith('garage'))
+    await changesFrom()('PluginPool')
     await waitFor(() => {
       const order = cardOrder()
       expect(order).toEqual(['pool-garage', 'pool-default'])
@@ -577,6 +580,7 @@ describe('PluginPoolsPage default pool', () => {
     await renderApp({ path: PATH })
     await userEvent.click(await screen.findByRole('button', { name: /clear default default pool/i }))
 
+    await changesFrom()('PluginPool')
     await waitFor(() => expect(cleared).toHaveBeenCalledWith('default'))
     expect(await screen.findByTestId('pools-no-default-notice'))
       .toHaveTextContent('No pool is the default: each native plugin install names its pool.')
@@ -649,6 +653,7 @@ describe('PluginPoolsPage default pool', () => {
     await chooseTarget(dialog, 'Garage pool')
     await userEvent.click(within(dialog).getByRole('button', { name: /^assign$/i }))
 
+    await changesFrom()('PluginPool')
     await waitFor(() => expect(assigned).toHaveBeenCalledWith('garage', 'matter'))
     await waitFor(() => expect(screen.queryByTestId('unplaced-types')).not.toBeInTheDocument())
   })
@@ -672,6 +677,7 @@ describe('PluginPoolsPage default pool', () => {
     expect(within(screen.getByTestId('pool-garage')).getByText('Zigbee2MQTT')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /make garage pool the default/i }))
 
+    await changesFrom()('PluginPool')
     await waitFor(() => expect(screen.queryByTestId('unplaced-types')).not.toBeInTheDocument())
     expect(within(screen.getByTestId('pool-garage')).getByText('Zigbee2MQTT')).toBeInTheDocument()
   })

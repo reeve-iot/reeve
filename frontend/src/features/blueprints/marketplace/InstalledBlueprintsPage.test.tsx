@@ -10,6 +10,7 @@ import {
 } from '../../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../../test/render'
 import type { InstalledBlueprint } from '../../../contracts/generated/blueprints'
+import { changesFrom } from '../../../test/changes'
 
 beforeAll(async () => {
   vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue(installedBlueprintsFixture)
@@ -112,6 +113,7 @@ describe('InstalledBlueprintsPage', () => {
     await waitFor(() =>
       expect(uninstall).toHaveBeenCalledWith('b1000000-0000-4000-8000-000000000009', 'gone-bp', true),
     )
+    await changesFrom()('Blueprint')
     await waitFor(() => expect(getInstalled).toHaveBeenCalledTimes(2))
     expect(await screen.findByText(/no blueprints installed/i)).toBeInTheDocument()
   })

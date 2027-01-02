@@ -34,7 +34,6 @@ public sealed class HouseholdService(
     IOptions<BabyMonitorOptions> babyMonitorOptions,
     IFeatureConfig<HomeConfig> homeConfig,
     ICurrentUserAccessor currentUserAccessor,
-    IDeviceDefinitionAnnouncer definitions,
     IConfigView<DeviceState> deviceState) : IHouseholdService
 {
     private readonly ReeveDbContext dbContext = dbContext;
@@ -181,18 +180,16 @@ public sealed class HouseholdService(
             ApplyCapabilityFriendlyNames(device, deviceId, request.CapabilityFriendlyNames);
         }
 
-        var criticalKeysChanged = request.CriticalCapabilities is not null && ApplyCriticalCapabilities(device, request.CriticalCapabilities);
+        if (request.CriticalCapabilities is not null)
+        {
+            ApplyCriticalCapabilities(device, request.CriticalCapabilities);
+        }
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "devices.metadata.updated", "devices", $"Device '{device.Id}' metadata updated.", new { device.Id, device.FriendlyName }));
         await SaveDeviceMetadataAsync(cancellationToken);
         if (editsLabels) await SettleLabelsAsync(findings, deviceId, cancellationToken);
 
         if (labelTransaction is not null) await labelTransaction.CommitAsync(cancellationToken);
-
-        if (editsLabels || criticalKeysChanged)
-        {
-            await definitions.AnnounceAsync([deviceId], CancellationToken.None);
-        }
 
         return BuildDeviceMetadataResponse(device);
     }
@@ -257,7 +254,7 @@ public sealed class HouseholdService(
         }
     }
 
-    private static bool ApplyCriticalCapabilities(LogicalDevice device, IReadOnlyDictionary<string, bool> criticalCapabilities)
+    private static void ApplyCriticalCapabilities(LogicalDevice device, IReadOnlyDictionary<string, bool> criticalCapabilities)
     {
         var before = ParseCriticalKeys(device.CriticalCapabilityKeysJson);
         var set = new HashSet<string>(before, StringComparer.Ordinal);
@@ -276,7 +273,6 @@ public sealed class HouseholdService(
         }
 
         device.SetCriticalCapabilityKeys(set);
-        return !before.SetEquals(ParseCriticalKeys(device.CriticalCapabilityKeysJson));
     }
 
     private async Task SaveDeviceMetadataAsync(CancellationToken cancellationToken)

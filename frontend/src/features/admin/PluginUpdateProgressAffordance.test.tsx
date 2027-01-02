@@ -1,3 +1,4 @@
+import { changesFrom } from '../../test/changes'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -53,8 +54,8 @@ function wrap(ui: React.ReactElement) {
   return { qc, ...result }
 }
 
-async function poll(qc: QueryClient) {
-  await qc.invalidateQueries({ queryKey: workloadQueryKeys.updatesList(PLUGIN_INSTANCE_ID) })
+async function announce(qc: QueryClient) {
+  await changesFrom(qc)('Workload')
 }
 
 describe('PluginUpdateProgressAffordance', () => {
@@ -82,29 +83,7 @@ describe('PluginUpdateProgressAffordance', () => {
     })
   })
 
-  it('drives refetchInterval off activeIntentId (3000 while active, false when idle)', async () => {
-    vi.spyOn(apiClient.workloads.updates, 'list').mockResolvedValue(status(null, []))
-    const { qc } = wrap(
-      <PluginUpdateProgressAffordance pluginInstanceId={PLUGIN_INSTANCE_ID} onView={vi.fn()} />,
-    )
-    const key = workloadQueryKeys.updatesList(PLUGIN_INSTANCE_ID)
-    await waitFor(() => expect(qc.getQueryState(key)?.status).toBe('success'))
-
-    const observer = qc
-      .getQueryCache()
-      .find({ queryKey: key })!
-      .observers[0] as unknown as {
-      options: { refetchInterval: (q: { state: { data?: WorkloadUpdateStatusResponse } }) => number | false }
-    }
-    expect(observer.options.refetchInterval({ state: { data: status(null, []) } })).toBe(false)
-    expect(
-      observer.options.refetchInterval({
-        state: { data: status(I1, [mkIntent({ id: I1, toVersion: '2.1.0', phase: 'Applying' })]) },
-      }),
-    ).toBe(3000)
-  })
-
-  it('surfaces a session-scoped failure on active->RolledBack, persists across polls, and Dismiss hides it', async () => {
+  it('surfaces a session-scoped failure on active->RolledBack, persists across later changes, and Dismiss hides it', async () => {
     const spy = vi
       .spyOn(apiClient.workloads.updates, 'list')
       .mockResolvedValueOnce(status(I1, [mkIntent({ id: I1, toVersion: '2.1.0', phase: 'Applying' })]))
@@ -119,7 +98,7 @@ describe('PluginUpdateProgressAffordance', () => {
 
     await screen.findByTestId('plugin-update-inprogress')
 
-    await poll(qc)
+    await announce(qc)
     const failed = await screen.findByTestId('plugin-update-failed')
     expect(failed).toHaveTextContent('2.1.0')
     expect(failed).toHaveTextContent('RolledBack')
@@ -132,7 +111,7 @@ describe('PluginUpdateProgressAffordance', () => {
       intentId: I1,
     })
 
-    await poll(qc)
+    await announce(qc)
     expect(screen.getByTestId('plugin-update-failed')).toBeInTheDocument()
 
     await userEvent.click(screen.getByTestId('plugin-update-failed-dismiss'))
@@ -141,27 +120,21 @@ describe('PluginUpdateProgressAffordance', () => {
     expect(spy).toHaveBeenCalled()
   })
 
-  it('fires onTerminalSuccess and shows nothing on active->Completed', async () => {
+  it('shows nothing on active->Completed', async () => {
     vi.spyOn(apiClient.workloads.updates, 'list')
       .mockResolvedValueOnce(status(I1, [mkIntent({ id: I1, toVersion: '2.1.0', phase: 'Applying' })]))
       .mockResolvedValue(
         status(null, [mkIntent({ id: I1, toVersion: '2.1.0', phase: 'Completed', isTerminal: true })]),
       )
-    const onTerminalSuccess = vi.fn()
 
     const { qc } = wrap(
-      <PluginUpdateProgressAffordance
-        pluginInstanceId={PLUGIN_INSTANCE_ID}
-        onView={vi.fn()}
-        onTerminalSuccess={onTerminalSuccess}
-      />,
+      <PluginUpdateProgressAffordance pluginInstanceId={PLUGIN_INSTANCE_ID} onView={vi.fn()} />,
     )
 
     await screen.findByTestId('plugin-update-inprogress')
-    await poll(qc)
+    await announce(qc)
 
-    await waitFor(() => expect(onTerminalSuccess).toHaveBeenCalledTimes(1))
-    expect(screen.queryByTestId('plugin-update-inprogress')).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('plugin-update-inprogress')).toBeNull())
     expect(screen.queryByTestId('plugin-update-failed')).toBeNull()
   })
 
@@ -199,29 +172,23 @@ describe('PluginUpdateProgressAffordance', () => {
           mkIntent({ id: I2, toVersion: '2.2.0', phase: 'Completed', isTerminal: true }),
         ]),
       )
-    const onTerminalSuccess = vi.fn()
 
     const { qc } = wrap(
-      <PluginUpdateProgressAffordance
-        pluginInstanceId={PLUGIN_INSTANCE_ID}
-        onView={vi.fn()}
-        onTerminalSuccess={onTerminalSuccess}
-      />,
+      <PluginUpdateProgressAffordance pluginInstanceId={PLUGIN_INSTANCE_ID} onView={vi.fn()} />,
     )
 
     await screen.findByTestId('plugin-update-inprogress')
 
-    await poll(qc)
+    await announce(qc)
     await screen.findByTestId('plugin-update-failed')
 
-    await poll(qc)
+    await announce(qc)
     const active = await screen.findByTestId('plugin-update-inprogress')
     expect(active).toHaveTextContent('2.2.0')
     expect(screen.queryByTestId('plugin-update-failed')).toBeNull()
 
-    await poll(qc)
-    await waitFor(() => expect(onTerminalSuccess).toHaveBeenCalledTimes(1))
-    expect(screen.queryByTestId('plugin-update-inprogress')).toBeNull()
+    await announce(qc)
+    await waitFor(() => expect(screen.queryByTestId('plugin-update-inprogress')).toBeNull())
     expect(screen.queryByTestId('plugin-update-failed')).toBeNull()
   })
 
@@ -234,23 +201,16 @@ describe('PluginUpdateProgressAffordance', () => {
           mkIntent({ id: I2, toVersion: '2.2.0', phase: 'Applying' }),
         ]),
       )
-    const onTerminalSuccess = vi.fn()
 
     const { qc } = wrap(
-      <PluginUpdateProgressAffordance
-        pluginInstanceId={PLUGIN_INSTANCE_ID}
-        onView={vi.fn()}
-        onTerminalSuccess={onTerminalSuccess}
-      />,
+      <PluginUpdateProgressAffordance pluginInstanceId={PLUGIN_INSTANCE_ID} onView={vi.fn()} />,
     )
 
     const active1 = await screen.findByTestId('plugin-update-inprogress')
     expect(active1).toHaveTextContent('2.1.0')
 
-    await poll(qc)
-    await waitFor(() => expect(onTerminalSuccess).toHaveBeenCalledTimes(1))
-    const active2 = await screen.findByTestId('plugin-update-inprogress')
-    expect(active2).toHaveTextContent('2.2.0')
+    await announce(qc)
+    await waitFor(() => expect(screen.getByTestId('plugin-update-inprogress')).toHaveTextContent('2.2.0'))
     expect(screen.queryByTestId('plugin-update-failed')).toBeNull()
   })
 
@@ -260,23 +220,17 @@ describe('PluginUpdateProgressAffordance', () => {
       .mockResolvedValue(
         status(null, [mkIntent({ id: I1, toVersion: '2.1.0', phase: 'Failed', isTerminal: true })]),
       )
-    const onTerminalSuccess = vi.fn()
 
     const { qc } = wrap(
-      <PluginUpdateProgressAffordance
-        pluginInstanceId={PLUGIN_INSTANCE_ID}
-        onView={vi.fn()}
-        onTerminalSuccess={onTerminalSuccess}
-      />,
+      <PluginUpdateProgressAffordance pluginInstanceId={PLUGIN_INSTANCE_ID} onView={vi.fn()} />,
     )
 
     await screen.findByTestId('plugin-update-inprogress')
-    await poll(qc)
+    await announce(qc)
 
     await waitFor(() =>
       expect(screen.queryByTestId('plugin-update-inprogress')).toBeNull(),
     )
     expect(screen.queryByTestId('plugin-update-failed')).toBeNull()
-    expect(onTerminalSuccess).not.toHaveBeenCalled()
   })
 })

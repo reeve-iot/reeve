@@ -11,7 +11,6 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import type { BlueprintInputValue } from '../../contracts/blueprintContracts'
 import { BlueprintInputForm } from './BlueprintInputForm'
@@ -100,13 +99,6 @@ export function RepairBlueprintDialog({
         draftDiscardPromptShown && draftDiscardConfirmed ? true : undefined,
       ),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.blueprintInstallation(installationId),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.blueprintBindingErrors(installationId),
-      })
       onRepaired()
     },
     onError: (error: unknown) => {

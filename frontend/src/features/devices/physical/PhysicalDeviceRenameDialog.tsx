@@ -30,11 +30,6 @@ export function PhysicalDeviceRenameDialog({
       apiClient.physicalDevices.rename(device.deviceSourceId, friendlyName),
     onSuccess: (response) => {
       queryClient.setQueryData(queryKeys.physicalDevice(device.deviceSourceId), response)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices, exact: true })
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.logicalDevices.detail(device.logicalDeviceId),
-        exact: true,
-      })
       onClose()
     },
     onError: (error) => setErrorMessage(error.message),

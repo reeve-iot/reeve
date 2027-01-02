@@ -17,9 +17,7 @@ export function useApplicationQueries(enabled = true) {
   const listQuery = useQuery({
     queryKey: queryKeys.applications.list,
     queryFn: ({ signal }) => apiClient.applications.list(signal),
-    enabled,
-    refetchInterval: (query) =>
-      query.state.data?.some((application) => application.updateIntentId !== null) ? 3000 : false,
+    enabled
   })
   return { typesQuery, listQuery }
 }

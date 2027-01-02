@@ -63,7 +63,7 @@ public sealed class ActiveSourceSwitchesTests
         });
         var switches = new ActiveSourceSwitches(
             provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(), typedFeed,
-            new RecordingDefinitionAnnouncer(), graph.Graphs, requests, TestHelperMetrics.Create(), new TestClock(Now),
+            graph.Graphs, requests, TestHelperMetrics.Create(), new TestClock(Now),
             Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
             NullLogger<ActiveSourceSwitches>.Instance);
 
@@ -74,28 +74,30 @@ public sealed class ActiveSourceSwitchesTests
     }
 
     [Fact]
-    public async Task A_report_taken_while_the_definitions_are_sent_keeps_the_older_values_from_the_clients()
+    public async Task A_report_taken_before_the_values_are_sent_keeps_the_older_values_from_the_clients()
     {
         var database = Guid.NewGuid().ToString();
         var values = Substitute.For<IDeviceRealtimeNotifier>();
         var services = new ServiceCollection();
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton(values);
-        services.AddScoped(_ => TestSessionLoss.None());
-        await using var provider = services.BuildServiceProvider();
-        var reporting = await SwitchedToBackupAsync(provider);
-        var quiet = await SwitchedToBackupAsync(provider);
         var live = new FakeLiveDeviceStates();
-        live.Hold(reporting.DeviceId, new HeldSourceState(reporting.BackupSourceId, "{}", null, Now, Now, 5));
-        var definitions = Substitute.For<IDeviceDefinitionAnnouncer>();
-        definitions.AnnounceAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => live.ReportAsync(
+        var reporting = (DeviceId: Guid.Empty, BackupSourceId: Guid.Empty);
+        services.AddScoped(requesting =>
+        {
+            _ = live.ReportAsync(
                 reporting.DeviceId,
                 [new DeviceReport(reporting.BackupSourceId, "{}", null, Now, Now, [])],
-                CancellationToken.None));
+                CancellationToken.None);
+            return TestSessionLoss.None();
+        });
+        await using var provider = services.BuildServiceProvider();
+        reporting = await SwitchedToBackupAsync(provider);
+        var quiet = await SwitchedToBackupAsync(provider);
+        live.Hold(reporting.DeviceId, new HeldSourceState(reporting.BackupSourceId, "{}", null, Now, Now, 5));
         var switches = new ActiveSourceSwitches(
             provider.GetRequiredService<IServiceScopeFactory>(), live,
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), definitions,
+            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new HelperGraphTestState().Graphs, new RecordingHelperRequests(), TestHelperMetrics.Create(), new TestClock(Now),
             Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
             NullLogger<ActiveSourceSwitches>.Instance);
@@ -109,7 +111,7 @@ public sealed class ActiveSourceSwitchesTests
     }
 
     [Fact]
-    public async Task A_switch_announced_without_state_tells_the_clients_the_definition_but_no_values()
+    public async Task A_switch_announced_without_state_sends_the_clients_no_values()
     {
         var database = Guid.NewGuid().ToString();
         var values = Substitute.For<IDeviceRealtimeNotifier>();
@@ -119,17 +121,15 @@ public sealed class ActiveSourceSwitchesTests
         services.AddScoped(_ => TestSessionLoss.None());
         await using var provider = services.BuildServiceProvider();
         var (deviceId, _) = await SwitchedToBackupAsync(provider);
-        var definitions = new RecordingDefinitionAnnouncer();
         var switches = new ActiveSourceSwitches(
             provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(),
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), definitions,
+            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new HelperGraphTestState().Graphs, new RecordingHelperRequests(), TestHelperMetrics.Create(), new TestClock(Now),
             Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
             NullLogger<ActiveSourceSwitches>.Instance);
 
         await switches.AnnounceWithoutStateAsync(deviceId);
 
-        definitions.Announced.Should().Equal(deviceId);
         await values.DidNotReceive().NotifyDeviceStateChangedAsync(
             Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
     }
@@ -152,7 +152,7 @@ public sealed class ActiveSourceSwitchesTests
         var switches = new ActiveSourceSwitches(
             provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new RecordingDefinitionAnnouncer(), new HelperGraphTestState().Graphs, new RecordingHelperRequests(),
+            new HelperGraphTestState().Graphs, new RecordingHelperRequests(),
             TestHelperMetrics.Create(), new TestClock(Now.AddHours(25)),
             Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
             NullLogger<ActiveSourceSwitches>.Instance);

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteOutlineIcon from '@mui/icons-material/Delete'
 import EditOutlinedIcon from '@mui/icons-material/Edit'
@@ -26,6 +26,9 @@ import {
 } from '../../contracts/helperContracts'
 import { HelperFormDialog } from './HelperFormDialog'
 import { helperQueryOptions } from './helperRealtime'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 interface Props {
   deviceId: string
@@ -33,9 +36,8 @@ interface Props {
 }
 
 export function LinkedHelpersSection({ deviceId, deviceName }: Props) {
-  const queryClient = useQueryClient()
 
-  const helpersQuery = useQuery({
+  const helpersQuery = useSeedQuery({
     queryKey: queryKeys.helpers(deviceId),
     ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(deviceId, signal),
@@ -51,7 +53,6 @@ export function LinkedHelpersSection({ deviceId, deviceName }: Props) {
   const createMutation = useMutation({
     mutationFn: (payload: CreateHelperRequest) => apiClient.helpers.create(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setCreateOpen(false)
       setMutationError(null)
     },
@@ -61,8 +62,8 @@ export function LinkedHelpersSection({ deviceId, deviceName }: Props) {
   const updateMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: UpdateHelperRequest }) =>
       apiClient.helpers.update(id, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.helpers(deviceId), saved)
       setEditTarget(null)
       setMutationError(null)
     },
@@ -72,7 +73,6 @@ export function LinkedHelpersSection({ deviceId, deviceName }: Props) {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.helpers.delete(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setDeleteTarget(null)
       setMutationError(null)
     },
@@ -95,7 +95,7 @@ export function LinkedHelpersSection({ deviceId, deviceName }: Props) {
         </Button>
       </Box>
 
-      {helpersQuery.error ? <Alert severity="error" sx={{ mb: 2 }}>{helpersQuery.error.message}</Alert> : null}
+      {helpersQuery.error ? <Alert severity="error" sx={{ mb: 2 }} action={<RetryButton onRetry={helpersQuery.refetch} />}>{helpersQuery.error.message}</Alert> : null}
 
       {helpers.length === 0 && !helpersQuery.isLoading ? (
         <Typography variant="body2" color="textSecondary">

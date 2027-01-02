@@ -1,4 +1,5 @@
 using System.Net;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 
@@ -13,8 +14,13 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly IViewModeService? _viewMode;
 
-    public FavouritesService(IReeveApiClient apiClient, IViewModeService? viewMode = null)
+    public FavouritesService(IReeveApiClient apiClient, IViewModeService? viewMode = null, IDeviceUpdatesClient? updatesClient = null)
     {
+        if (updatesClient is not null)
+        {
+            updatesClient.DataChanged += OnDataChanged;
+        }
+
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _viewMode = viewMode;
     }
@@ -74,6 +80,14 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
 
         RaiseChanged();
         return result;
+    }
+
+    private void OnDataChanged(ServerChanges changes)
+    {
+        if (changes.Has(ChangeKind.Preferences))
+        {
+            RaiseChanged();
+        }
     }
 
     private void RaiseChanged()

@@ -13,7 +13,6 @@ import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
-import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import { DiscoveredCandidateCard } from './DiscoveredCandidateCard'
 
@@ -76,7 +75,6 @@ export function DiscoveredDevicesSection({ onConfigureWithPlugin, hideIntro = fa
     onMutate: () => setScanFeedback(null),
     onSuccess: ({ candidatesSeen }) => {
       setScanFeedback(`Scan finished: ${candidatesSeen} device${candidatesSeen === 1 ? '' : 's'} seen`)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.discoveryCandidates() })
     },
     onError: (error) => {
       setScanFeedback(`Scan failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
@@ -94,9 +92,6 @@ export function DiscoveredDevicesSection({ onConfigureWithPlugin, hideIntro = fa
         next.delete(id)
         return next
       })
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.discoveryCandidates() })
     },
   })
 

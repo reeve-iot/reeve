@@ -41,7 +41,6 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed partial class PluginManagementService(
     ReeveDbContext dbContext,
-    IDeviceModelGate modelGate,
     PluginRegistry pluginRegistry,
     Reeve.Application.Secrets.ISecretProviderRegistry secretProviderRegistry,
     IPluginInstanceManager pluginInstanceManager,
@@ -65,7 +64,6 @@ public sealed partial class PluginManagementService(
     Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
-    IActiveSourceSwitches switches,
     PluginOAuthClientTokenStore oauthTokenStore,
     OAuthReauthAlert reauthAlert,
     Reeve.Infrastructure.Workloads.Consent.IWorkloadWriteTransaction workloadWrites,
@@ -829,10 +827,6 @@ public sealed partial class PluginManagementService(
                 "plugin.oauth.reauth_cleared", PluginInstanceEntityType, instanceId, new { reason = "reauthorised" }), ct);
     }
 
-    private Task<List<Guid>> InstanceSourceIdsAsync(Guid instanceId, CancellationToken ct) =>
-        dbContext.DeviceSources.AsNoTracking().Where(source => source.PluginInstanceId == instanceId)
-            .Select(source => source.Id).ToListAsync(ct);
-
     public async Task<PluginInstanceDeleteResponse> DeleteInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct, CapabilityCaller caller = CapabilityCaller.Actor)
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Deleting a plugin instance is refused.");
@@ -937,27 +931,19 @@ public sealed partial class PluginManagementService(
 
         var afterTeardown = CancellationToken.None;
 
-        var progress = new InstanceDeleteProgress();
         try
         {
-            for (var attempt = 0; ; attempt++)
-            {
-                progress.Locked = false;
-                await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext,
-                    () => RemoveInstanceRowsAsync(instance, progress, afterTeardown), afterTeardown);
-                if (progress.Locked) break;
-                if (attempt >= 4) throw new InvalidOperationException($"Plugin instance {instanceId} kept gaining device sources while its deletion was locking.");
-            }
+            await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext,
+                () => RemoveInstanceRowsAsync(instance, afterTeardown), afterTeardown);
         }
-        catch (Exception exception) when (exception is PluginInstanceFeedsUtilityMetersException
-            || LogicalDeviceRemoval.IsMeterSourceRefusal(dbContext, exception))
+        catch (PluginInstanceFeedsUtilityMetersException refusal)
         {
             dbContext.ChangeTracker.Clear();
-            logger.LogWarning(exception,
+            logger.LogWarning(refusal,
                 "Plugin instance {InstanceId} gained a utility meter on its devices while its delete was stopping it; the delete is refused and the instance stays Deleting.",
                 instanceId);
             throw new PluginInstanceFeedsUtilityMetersException(
-                instanceId, instance.DisplayName, await MeterNamesOfRefusalAsync(instanceId, exception), keptDisabled: true);
+                instanceId, instance.DisplayName, refusal.MeterNames, keptDisabled: true);
         }
         catch (Exception exception)
         {
@@ -968,51 +954,19 @@ public sealed partial class PluginManagementService(
             throw;
         }
 
-        await switches.AnnounceAsync(progress.SwitchedDeviceIds);
-
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
     }
 
-    private sealed class InstanceDeleteProgress
-    {
-        internal bool Locked { get; set; }
-
-        internal List<LogicalDevice> EmptiedDevices { get; } = new();
-
-        internal List<Guid> SwitchedDeviceIds { get; } = new();
-    }
-
-    private async Task RemoveInstanceRowsAsync(
-        PluginInstance instance, InstanceDeleteProgress progress, CancellationToken afterTeardown)
+    private async Task RemoveInstanceRowsAsync(PluginInstance instance, CancellationToken afterTeardown)
     {
         var instanceId = instance.Id;
-        var lockedSourceIds = await InstanceSourceIdsAsync(instanceId, afterTeardown);
-        await modelGate.LockForModelChangeAsync(lockedSourceIds, [], afterTeardown);
-        var deviceIds = await dbContext.DeviceSources.AsNoTracking()
-            .Where(source => source.PluginInstanceId == instanceId)
-            .Select(source => EF.Property<Guid>(source, "LogicalDeviceId")).Distinct().ToListAsync(afterTeardown);
         await DeviceModelLock.TakeAsync(dbContext, afterTeardown);
-        foreach (var deviceId in deviceIds.Order())
-            await dbContext.Database.ExecuteSqlAsync(
-                $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);
-        if (!(await InstanceSourceIdsAsync(instanceId, afterTeardown)).All(lockedSourceIds.Contains)) return;
-        progress.Locked = true;
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM integration.plugin_instances WHERE \"Id\" = {instanceId} FOR UPDATE", afterTeardown);
         await RefuseWhenMetersReadFromDevicesOfAsync(instance, afterTeardown);
-
-        var logicalDevices = await dbContext.LogicalDevices
-            .Include(d => d.Sources)
-            .Where(d => d.Sources.Any(s => s.PluginInstanceId == instanceId))
-            .ToListAsync(afterTeardown);
-
-        foreach (var logicalDevice in logicalDevices.OrderBy(device => device.Id))
-        {
-            await RemoveInstanceSourcesFromDeviceAsync(logicalDevice, instanceId, progress, afterTeardown);
-        }
-
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, businessEvents, progress.EmptiedDevices, afterTeardown);
 
         var integrationStatus = await dbContext.IntegrationStatuses
             .FirstOrDefaultAsync(s => s.PluginInstanceId == instanceId, afterTeardown);
@@ -1021,10 +975,6 @@ public sealed partial class PluginManagementService(
             dbContext.IntegrationStatuses.Remove(integrationStatus);
         }
 
-        await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(
-            dbContext, instanceId, [.. progress.EmptiedDevices.Select(device => device.Id)], systemClock.UtcNow, afterTeardown);
-
-        await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
         await dbContext.PluginCacheEntries.Where(entry => entry.InstanceId == instanceId).ExecuteDeleteAsync(afterTeardown);
         dbContext.PluginInstances.Remove(instance);
 
@@ -1042,51 +992,9 @@ public sealed partial class PluginManagementService(
             await consentStore.RemoveAsync(instance.PluginTypeId, afterTeardown);
         }
 
+        businessEvents.Raise(dbContext, new PluginInstanceRemoved(instanceId));
         await dbContext.SaveChangesAsync(afterTeardown);
-        await modelGate.SettleChannelLabelsAsync(afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
-    }
-
-    private async Task RemoveInstanceSourcesFromDeviceAsync(
-        LogicalDevice logicalDevice, Guid instanceId, InstanceDeleteProgress progress, CancellationToken afterTeardown)
-    {
-        var sourcesToRemove = logicalDevice.Sources.Where(s => s.PluginInstanceId == instanceId).ToList();
-        var now = systemClock.UtcNow > logicalDevice.UpdatedAtUtc ? systemClock.UtcNow : logicalDevice.UpdatedAtUtc;
-
-        if (logicalDevice.Sources.Count == sourcesToRemove.Count)
-        {
-            progress.EmptiedDevices.Add(logicalDevice);
-        }
-        else
-        {
-            var removedIds = sourcesToRemove.Select(source => source.Id).ToList();
-            await CollapseStuckAlerts.NoteSourcesAsync(dbContext, businessEvents,
-                dbContext.DeviceSources.Where(source => removedIds.Contains(source.Id)), afterTeardown);
-            var previousActiveSourceId = logicalDevice.ActiveSourceId;
-            foreach (var source in sourcesToRemove.OrderBy(source => source.Id))
-            {
-                await modelGate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, afterTeardown);
-                dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, now));
-            }
-
-            if (ActiveSourceSelection.Switched(previousActiveSourceId, logicalDevice.ActiveSourceId))
-                progress.SwitchedDeviceIds.Add(logicalDevice.Id);
-        }
-    }
-
-    private async Task<IReadOnlyList<string>> MeterNamesOfRefusalAsync(Guid instanceId, Exception exception)
-    {
-        if (exception is PluginInstanceFeedsUtilityMetersException refusal)
-            return refusal.MeterNames;
-        try
-        {
-            return await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext, DevicesOnlyFedBy(instanceId), CancellationToken.None);
-        }
-        catch (Exception lookup)
-        {
-            logger.LogWarning(lookup, "The utility meters that refused the delete of plugin instance {InstanceId} could not be listed.", instanceId);
-            return [];
-        }
     }
 
     private Task BeginDeletingAsync(PluginInstance instance, CancellationToken ct) =>
@@ -1121,7 +1029,8 @@ public sealed partial class PluginManagementService(
     private IQueryable<Guid> DevicesOnlyFedBy(Guid instanceId) =>
         dbContext.LogicalDevices
             .Where(device => device.Sources.Any(source => source.PluginInstanceId == instanceId)
-                && device.Sources.All(source => source.PluginInstanceId == instanceId))
+                && device.Sources.All(source => source.PluginInstanceId == instanceId
+                    || !dbContext.PluginInstances.Any(other => other.Id == source.PluginInstanceId)))
             .Select(device => device.Id);
 
     private async Task RefuseWhenMetersReadFromDevicesOfAsync(PluginInstance instance, CancellationToken ct)

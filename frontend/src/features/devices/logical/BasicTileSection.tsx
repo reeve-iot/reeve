@@ -167,7 +167,6 @@ export function BasicTileSection({ typed, canManage }: { typed: Device; canManag
     onSuccess: (_result, preferences) => {
       const stored = storable(preferences)
       patchDevice(queryClient, typed.id, (device) => ({ ...device, basicTilePreferences: stored }))
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setEdited(null)
       setError(null)
     },

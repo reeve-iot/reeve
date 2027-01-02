@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -95,5 +95,29 @@ describe('WidgetRepositoriesPage', () => {
     await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
 
     expect(await within(dialog).findByText(reason)).toBeInTheDocument()
+  })
+
+  it('shows that a sync which finds nothing new did run', async () => {
+    let stored = repository({ name: 'Quiet widgets', lastFetchedUtc: undefined })
+    server.use(
+      http.get('/api/widgets/repositories', () => HttpResponse.json([stored])),
+      http.post('/api/widgets/repositories/:id/sync', () => {
+        stored = { ...stored, lastFetchedUtc: '2026-05-02T00:00:00Z' }
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const user = setupUser()
+    useAuthStore.setState({ status: 'authenticated', user: buildUser(['integrations.manage'], ['Administrator']) })
+
+    try {
+      render(<WidgetRepositoriesPage />)
+      expect(await screen.findByText('Never fetched')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^sync now /i }))
+
+      await waitFor(() => expect(screen.queryByText('Never fetched')).not.toBeInTheDocument())
+    } finally {
+      useAuthStore.setState({ status: 'unknown', user: null })
+    }
   })
 })

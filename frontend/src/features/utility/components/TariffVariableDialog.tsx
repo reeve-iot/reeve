@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useForm, useWatch, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
@@ -32,6 +32,8 @@ import {
   variableKindDescription,
   variableKindLabel,
 } from '../tariffVariableKinds'
+import { markForSeeding } from '../../../lib/useSeedQuery'
+import { queryClient } from '../../../lib/queryClient'
 
 const KINDS_WITH_VALUE: ReadonlySet<string> = new Set(['Constant', 'ScheduledCoefficient'])
 
@@ -57,7 +59,6 @@ interface TariffVariableDialogProps {
 }
 
 export function TariffVariableDialog({ open, onClose, planId, utilityType, initialData }: TariffVariableDialogProps) {
-  const queryClient = useQueryClient()
   const [saveError, setSaveError] = useState<string | null>(null)
   const {
     control,
@@ -87,8 +88,8 @@ export function TariffVariableDialog({ open, onClose, planId, utilityType, initi
     mutationFn: (data: UpsertTariffVariableRequest) =>
       apiClient.utility.tariffs.upsertVariable(planId, initialData?.id ?? null, data),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.utility.tariff(planId))
       setSaveError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
       onClose()
       reset()
     },

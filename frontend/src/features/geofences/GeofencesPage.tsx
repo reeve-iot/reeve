@@ -17,7 +17,6 @@ import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import type { CreateGeofenceRequest, GeofenceResponse, UserLocationResponse } from '../../contracts/generated/home'
 import { GeofenceForm } from './GeofenceForm'
@@ -28,6 +27,9 @@ import { useHiddenPresenceDevices } from './useHiddenPresenceDevices'
 import { useAuthStore, useCanSeeHouseholdLocations } from '../auth/authStore'
 import { Dependents } from '../../components/Dependents'
 import { PageHeader } from '../../components/PageHeader'
+import { queryClient } from '../../lib/queryClient'
+import { useSeedQuery } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 type PageMode =
   | { kind: 'create' }
@@ -223,7 +225,7 @@ function startEditingPanel(mutationError: string | null, onCreate: () => void) {
 }
 
 export function GeofencesPage() {
-  const geofencesQuery = useQuery({
+  const geofencesQuery = useSeedQuery({
     queryKey: queryKeys.geofences,
     queryFn: ({ signal }) => apiClient.geofences.list(signal),
   })
@@ -279,7 +281,7 @@ export function GeofencesPage() {
   const createMutation = useMutation({
     mutationFn: apiClient.geofences.create,
     onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.geofences })
+      queryClient.setQueryData<GeofenceResponse[]>(queryKeys.geofences, (held) => held && [...held.filter((item) => item.id !== created.id), created])
       setMode({ kind: 'edit', geofenceId: created.id })
       setPickedLocation(null)
       setMapDraggedRadius(null)
@@ -288,16 +290,16 @@ export function GeofencesPage() {
 
   const updateMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: CreateGeofenceRequest }) => apiClient.geofences.update(id, payload),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.geofences })
+    onSuccess: (_, { id, payload }) => {
+      queryClient.setQueryData<GeofenceResponse[]>(queryKeys.geofences, (held) => held?.map((item) => (item.id === id ? { ...item, ...payload } : item)))
       setPickedLocation(null)
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: apiClient.geofences.delete,
-    onSuccess: async (_, id) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.geofences })
+    onSuccess: (_, id) => {
+      queryClient.setQueryData<GeofenceResponse[]>(queryKeys.geofences, (held) => held?.filter((item) => item.id !== id))
       setDeleteTarget(null)
       if (editedGeofenceId(mode) === id) {
         setMode(null)
@@ -330,7 +332,7 @@ export function GeofencesPage() {
         }
       />
 
-      {geofencesQuery.error ? <Alert severity="error">{geofencesQuery.error.message}</Alert> : null}
+      {geofencesQuery.error ? <Alert severity="error" action={<RetryButton onRetry={geofencesQuery.refetch} />}>{geofencesQuery.error.message}</Alert> : null}
 
       <Box
         sx={{

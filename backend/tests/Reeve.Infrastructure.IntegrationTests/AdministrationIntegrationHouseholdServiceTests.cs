@@ -47,7 +47,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         dbContext.Rooms.Add(room);
         await dbContext.SaveChangesAsync();
         var authorizationService = Substitute.For<IAuthorizationService>().SeeingEveryDevice();
-        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorizationService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
+        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorizationService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), StoredViews.Devices(dbContext));
 
         var response = await service.UpdateDeviceAssignmentAsync(admin.Id, device.Id, new UpdateDeviceAssignmentRequest(room.Id));
 
@@ -76,7 +76,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         authorizationService.EnsurePermissionAsync(member.Id, PermissionCodes.DevicesManage, Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new UnauthorizedAccessException()));
 
-        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorizationService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
+        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorizationService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), StoredViews.Devices(dbContext));
         var action = () => service.UpdateDeviceAssignmentAsync(member.Id, device.Id, new UpdateDeviceAssignmentRequest(Guid.NewGuid()));
 
         await action.Should().ThrowAsync<UnauthorizedAccessException>();
@@ -201,7 +201,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
             clock.UtcNow);
         await dbContext.SaveChangesAsync();
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
+        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), StoredViews.Devices(dbContext));
 
         var response = await service.GetRoomsAsync(admin.Id);
 
@@ -217,7 +217,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
+        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), StoredViews.Devices(dbContext));
 
         var response = await service.CreateRoomAsync(admin.Id, new CreateRoomRequest("Office", 5, "desk"));
 
@@ -247,7 +247,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
             clock.UtcNow);
         await dbContext.SaveChangesAsync();
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
+        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), StoredViews.Devices(dbContext));
 
         var response = await service.UpdateRoomAsync(admin.Id, room.Id, new UpdateRoomRequest("Living Room", 3, "sofa"));
 
@@ -286,7 +286,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         dbContext.Rooms.Add(new Room(Guid.NewGuid(), SeedIds.HomeId, "Office", 1, null, clock.UtcNow));
         await dbContext.SaveChangesAsync();
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
+        var service = new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), StoredViews.Devices(dbContext));
         var action = () => service.CreateRoomAsync(admin.Id, new CreateRoomRequest("Office", 2, null));
 
         await action.Should().ThrowAsync<DuplicateResourceException>();
@@ -297,7 +297,6 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance);
 
         return new AdministrationService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), dbContext.WorkflowStore(),
-            WorkflowContextForTests.TransactionFor(dbContext),
             new Pbkdf2PasswordHasher(),
             new PasswordPolicyValidator(),
             authService,

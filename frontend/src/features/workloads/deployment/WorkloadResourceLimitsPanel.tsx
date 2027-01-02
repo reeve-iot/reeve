@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -14,6 +14,8 @@ import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from './d
 import type { WorkloadResourceValues } from '../../../contracts/generated/workloads'
 import { RESOURCE_AXES, RESOURCE_AXIS_LABELS, validateResourceAxis } from './resourceQuantity'
 import type { ResourceAxis } from './resourceQuantity'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
+import { RetryButton } from '../../../components/RetryButton'
 
 type Draft = Record<ResourceAxis, string>
 
@@ -28,9 +30,8 @@ function draftFrom(overrides: WorkloadResourceValues): Draft {
 
 export function WorkloadResourceLimitsPanel({ id, canManage }: { id: string; canManage: boolean }) {
   const queryClient = useQueryClient()
-  const query = useQuery({
+  const query = useSeedQuery({
     queryKey: workloadQueryKeys.resources(id),
-    gcTime: 0,
     queryFn: ({ signal }) => apiClient.workloads.resources(id, signal),
   })
 
@@ -48,11 +49,10 @@ export function WorkloadResourceLimitsPanel({ id, canManage }: { id: string; can
 
   const mutation = useMutation({
     mutationFn: (body: Record<ResourceAxis, string | null>) => apiClient.workloads.setResources(id, body),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       setError(null)
       seededFrom.current = null
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.resources(id) })
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
+      queryClient.setQueryData(workloadQueryKeys.resources(id), saved)
     },
     onError: (err) => setError(
       asCommandConflict(err) ? UPDATE_IN_PROGRESS_MESSAGE : errorMessage(err, 'Could not save the resource limits.')),
@@ -68,7 +68,7 @@ export function WorkloadResourceLimitsPanel({ id, canManage }: { id: string; can
 
   if (query.isError || !query.data) {
     return (
-      <Alert severity="error" data-testid={`workload-resources-error-load-${id}`}>
+      <Alert severity="error" data-testid={`workload-resources-error-load-${id}`} action={<RetryButton onRetry={query.refetch} />}>
         {query.error?.message ?? 'Could not load the resource limits.'}
       </Alert>
     )

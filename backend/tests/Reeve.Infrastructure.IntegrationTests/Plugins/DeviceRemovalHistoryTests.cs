@@ -26,6 +26,8 @@ using Reeve.PluginAbstractions;
 using Reeve.Workloads.Testing;
 using Xunit;
 
+using Reeve.Infrastructure.IntegrationTests.BusinessEvents;
+
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
@@ -41,6 +43,7 @@ public sealed class DeviceRemovalHistoryTests
         var arranged = await ArrangePluginInstanceAsync(nameof(Removing_a_plugin_instance_commits_and_the_sweep_then_deletes_its_devices_history), guard);
 
         await arranged.Service.DeleteInstanceAsync(Guid.NewGuid(), arranged.InstanceId, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(arranged.DbContext, arranged.InstanceId);
 
         guard.TrackedHistoryAtRemoval.Should().Be(0, "the removal never loads history into the change tracker");
         (await arranged.DbContext.LogicalDevices.AsNoTracking().AnyAsync(d => d.Id == arranged.DeviceId)).Should().BeFalse();
@@ -69,6 +72,7 @@ public sealed class DeviceRemovalHistoryTests
         }
 
         await arranged.Service.DeleteInstanceAsync(Guid.NewGuid(), arranged.InstanceId, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(arranged.DbContext, arranged.InstanceId);
         await SweepToCompletionAsync(arranged.DbContext);
 
         foreach (var id in more.Append(arranged.DeviceId))
@@ -80,27 +84,21 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task A_failed_plugin_instance_removal_leaves_every_row_in_place()
+    public async Task A_failed_removal_of_a_deleted_instances_devices_leaves_every_device_row_in_place()
     {
         var guard = new RemovalGuard();
-        var arranged = await ArrangePluginInstanceAsync(nameof(A_failed_plugin_instance_removal_leaves_every_row_in_place), guard);
-        arranged.InstanceManager.StopInstanceAsync(arranged.InstanceId, Arg.Any<CancellationToken>()).Returns(async _ =>
-        {
-            await using var concurrentWriter = TestDbContextFactory.Create(nameof(A_failed_plugin_instance_removal_leaves_every_row_in_place), ensureFresh: false);
-            await MakeRemovalFailInDatabaseAsync(concurrentWriter, arranged.DeviceId);
-        });
+        var arranged = await ArrangePluginInstanceAsync(nameof(A_failed_removal_of_a_deleted_instances_devices_leaves_every_device_row_in_place), guard);
+        await arranged.Service.DeleteInstanceAsync(Guid.NewGuid(), arranged.InstanceId, CancellationToken.None);
+        await MakeRemovalFailInDatabaseAsync(arranged.DbContext, arranged.DeviceId);
 
-        var act = async () => await arranged.Service.DeleteInstanceAsync(Guid.NewGuid(), arranged.InstanceId, CancellationToken.None);
+        var act = async () => await TestEventDelivery.FollowInstanceRemovalAsync(arranged.DbContext, arranged.InstanceId);
 
-        (await act.Should().ThrowAsync<PluginInstanceDeleteUnfinishedException>()).WithInnerException<DbUpdateException>();
+        await act.Should().ThrowAsync<DbUpdateException>();
+        arranged.DbContext.ChangeTracker.Clear();
         (await arranged.DbContext.MergeSuggestions.AsNoTracking().CountAsync()).Should().BeGreaterThan(0, "the suggestion delete rolled back with the failed save");
         await SweepToCompletionAsync(arranged.DbContext);
         await AssertHistoryAsync(arranged.DbContext, arranged.DeviceId, expected: RowsPerKind, "the device is still there, so its history is not an orphan's");
         (await arranged.DbContext.LogicalDevices.AsNoTracking().AnyAsync(d => d.Id == arranged.DeviceId)).Should().BeTrue();
-        var instance = await arranged.DbContext.PluginInstances.AsNoTracking().SingleAsync(p => p.Id == arranged.InstanceId);
-        instance.IsEnabled.Should().BeFalse();
-        instance.DeletingSinceUtc.Should().NotBeNull("a failed delete leaves the instance deleting, to be retried");
-        instance.DeletionCause.Should().NotBeNullOrEmpty();
     }
 
     [Fact]
@@ -618,7 +616,6 @@ public sealed class DeviceRemovalHistoryTests
         var instanceManager = Substitute.For<IPluginInstanceManager>();
         var service = new PluginManagementService(
             dbContext,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
@@ -638,7 +635,7 @@ public sealed class DeviceRemovalHistoryTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            flows: TestPluginFlows.InProcess(instanceManager), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
         guard.Armed = true;
         return (service, dbContext, instanceManager, instanceId, deviceId, otherDeviceId);
     }

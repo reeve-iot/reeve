@@ -12,7 +12,6 @@ public sealed partial class CollapseJobHandler(
     IDeviceModelGate gate,
     IPluginIssueRegistryFactory registries,
     IActiveSourceSwitches switches,
-    IDeviceDefinitionAnnouncer definitions,
     ILogger<CollapseJobHandler> logger) : IDeviceModelCollapseHandler
 {
     public async Task<Guid?> HandleAsync(DeviceModelJob job, CancellationToken cancellationToken)
@@ -35,7 +34,6 @@ public sealed partial class CollapseJobHandler(
             logger.LogWarning("Deferred collapse into {DeviceId} could not carry a mapping: {Reason}", collapsed.NewDeviceId, message);
         foreach (var removed in collapsed.RemovedSources)
             await DeviceReportRejectionAlerts.ClearStoredAsync(registries.Create(request.PluginInstanceId), removed.ExternalId, logger, cancellationToken).ConfigureAwait(false);
-        await definitions.AnnounceAsync([collapsed.NewDeviceId], CancellationToken.None).ConfigureAwait(false);
         await switches.AnnounceAsync(collapsed.OldDeviceIds).ConfigureAwait(false);
         return collapsed.EventId;
     }

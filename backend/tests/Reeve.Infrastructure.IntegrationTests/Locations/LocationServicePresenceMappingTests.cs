@@ -46,6 +46,19 @@ public class LocationServicePresenceMappingTests
         new(55.1111111, 18.111111, null, 100, null, null, now, deviceKind, reporterLabel);
 
     [Fact]
+    public async Task A_report_of_a_deleted_user_leaves_no_presence_device_behind()
+    {
+        var devices = await dbContext.LogicalDevices.CountAsync();
+
+        var report = () => service.UpdateLocationAsync(Guid.NewGuid(), null, Request(DeviceKind.Phone, null), CancellationToken.None);
+
+        await report.Should().ThrowAsync<Reeve.Application.Administration.UserNotFoundException>();
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.LogicalDevices.CountAsync()).Should().Be(devices);
+        (await dbContext.UserPresenceDevices.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Records_one_subject_for_every_casing_of_a_label()
     {
         await service.UpdateLocationAsync(userId, null, Request(DeviceKind.Phone, "Pixel 8"), CancellationToken.None);

@@ -10,8 +10,6 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import Box from '@mui/material/Box'
 import { apiClient } from '../../../lib/api'
-import { queryClient } from '../../../lib/queryClient'
-import { queryKeys } from '../../../lib/queryKeys'
 import type { WidgetGalleryDetail } from '../../../contracts/generated/dashboards'
 import { repositoryTrustLabel } from '../../../components/repositoryTrust'
 import { useYankedConfirm } from '../../ui/useYankedConfirm'
@@ -28,8 +26,6 @@ export function WidgetInstallDialog({ widget, onClose, onInstalled }: WidgetInst
   const installMutation = useMutation({
     mutationFn: () => apiClient.widgets.installGalleryWidget(widget.repositoryId, widget.widgetId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetGallery() })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetInstalled })
       onInstalled()
     },
   })

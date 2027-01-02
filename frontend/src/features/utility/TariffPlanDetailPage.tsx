@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -21,20 +21,23 @@ import { RecordedUsagePreview } from './components/RecordedUsagePreview'
 import { PageHeader } from '../../components/PageHeader'
 import { TariffPlanDialog } from './components/TariffPlanDialog'
 import type { CreateTariffPlanRequest } from '../../contracts/utilityContracts'
+import { useSeedQuery } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 export default function TariffPlanDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [tab, setTab] = useState(0)
   const [editing, setEditing] = useState(false)
-  const queryClient = useQueryClient()
 
   const {
     data: plan,
     isLoading,
     isError,
     error,
-  } = useQuery({
+    refetch,
+  } = useSeedQuery({
     queryKey: queryKeys.utility.tariff(id ?? ''),
     queryFn: ({ signal }) => apiClient.utility.tariffs.get(id!, signal),
     enabled: !!id,
@@ -42,9 +45,8 @@ export default function TariffPlanDetailPage() {
 
   const updateMutation = useMutation({
     mutationFn: (data: CreateTariffPlanRequest) => apiClient.utility.tariffs.update(id!, data),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(id ?? '') })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.utility.tariff(saved.id), saved)
       setEditing(false)
     },
   })
@@ -53,7 +55,7 @@ export default function TariffPlanDetailPage() {
   if (isError) {
     return (
       <Container maxWidth="lg" sx={{ py: 4 }}>
-        <Alert severity="error">
+        <Alert severity="error" action={<RetryButton onRetry={refetch} />}>
           Failed to load tariff plan: {error instanceof Error ? error.message : 'Unknown error'}
         </Alert>
       </Container>

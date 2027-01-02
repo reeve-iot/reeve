@@ -14,6 +14,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.IntegrationTests.BusinessEvents;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Integrations;
@@ -89,6 +90,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
 
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, instanceId);
         var settings = await Reeve.Infrastructure.Alerts.Delivery.AlertDeliverySettings.ReadAsync(dbContext);
         settings.SinkInstanceIds.Should().Equal(other);
     }
@@ -246,7 +248,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         var faulting = true;
         var (service, _, instanceId, _) = await ArrangeAsync(
             nameof(Repeating_an_unfinished_delete_does_not_tell_the_plugin_again),
-            lifecycle: db => new TerminatingLifecycle(db), modelGate: FaultingModelGate(() => faulting));
+            lifecycle: db => new TerminatingLifecycle(db), interceptors: [new AtInstanceRemoval(() => Fault(faulting))]);
         var handler = RunningPlugin(instanceId, () => Task.CompletedTask);
         var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
         await act.Should().ThrowAsync<PluginInstanceDeleteUnfinishedException>();
@@ -273,6 +275,28 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             .Which.WorkloadInstanceIds.Should().Equal(workloadInstanceId);
         await AssertDeletingAndDisabledAsync(dbContext, instanceId);
         await AssertNoOrphanedWorkloadRowsAsync(dbContext);
+    }
+
+    [Fact]
+    public async Task Repeating_a_delete_whose_teardown_was_not_confirmed_finishes_it_and_the_devices_follow()
+    {
+        TerminatingLifecycle? teardown = null;
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(Repeating_a_delete_whose_teardown_was_not_confirmed_finishes_it_and_the_devices_follow),
+            lifecycle: db => teardown = new TerminatingLifecycle(db) { Unreachable = true });
+        var deviceId = Guid.NewGuid();
+        dbContext.LogicalDevices.Add(new LogicalDevice(deviceId, "Camera", "Porch",
+            null, new DeviceSource(instanceId, "porch", "Camera", "1.0.0", systemClock.UtcNow), systemClock.UtcNow));
+        await dbContext.SaveAllAsync();
+        var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        await act.Should().ThrowAsync<PluginWorkloadTeardownNotConfirmedException>();
+        teardown!.Unreachable = false;
+
+        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, instanceId);
+
+        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId)).Should().BeFalse();
+        (await dbContext.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == deviceId)).Should().BeFalse();
     }
 
     [Fact]
@@ -329,7 +353,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         var faulting = true;
         var (service, dbContext, instanceId, workloadInstanceId) = await ArrangeAsync(
             nameof(A_delete_that_faults_after_its_teardown_leaves_the_row_Deleting_and_a_retry_finishes_it),
-            lifecycle: db => new TerminatingLifecycle(db), modelGate: FaultingModelGate(() => faulting));
+            lifecycle: db => new TerminatingLifecycle(db), interceptors: [new AtInstanceRemoval(() => Fault(faulting))]);
 
         var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
@@ -581,18 +605,10 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     public async Task A_request_aborted_after_the_teardown_is_confirmed_still_removes_the_instance()
     {
         using var request = new CancellationTokenSource();
-        var modelGate = Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>();
-        modelGate.LockForModelChangeAsync(
-                Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                request.Cancel();
-                return Task.CompletedTask;
-            });
         var (service, dbContext, instanceId, workloadInstanceId) = await ArrangeAsync(
             nameof(A_request_aborted_after_the_teardown_is_confirmed_still_removes_the_instance),
             lifecycle: db => new TerminatingLifecycle(db),
-            modelGate: modelGate);
+            interceptors: [new AtInstanceRemoval(request.Cancel)]);
 
         await service.DeleteInstanceAsync(actorUserId, instanceId, request.Token);
 
@@ -755,6 +771,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         meterRefusal.Should().BeOfType<Reeve.Application.Utility.UtilityMeterSourceBeingDeletedException>();
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == instanceId)).Should().BeFalse();
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, instanceId);
         (await dbContext.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == deviceId)).Should().BeFalse();
         (await dbContext.UtilityMeters.AsNoTracking().AnyAsync()).Should().BeFalse();
     }
@@ -787,7 +804,6 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         Func<ReeveDbContext, IWorkloadLifecycleService>? lifecycle,
         bool seedWorkloadRow = true,
         ReeveDbContext? settingsContext = null,
-        Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
         IEnumerable<IInterceptor>? interceptors = null,
         IPluginInstanceLifecycleWriter? lifecycleWriter = null,
         bool enabled = true,
@@ -810,7 +826,6 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
 
         var service = new PluginManagementService(
             dbContext,
-            modelGate ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
@@ -834,17 +849,15 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(pluginInstanceManager),
-            lifecycleWriter: lifecycleWriter, switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            lifecycleWriter: lifecycleWriter, oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
 
         return (service, dbContext, instanceId, workloadInstanceId);
     }
 
-    private static Reeve.Application.Devices.ModelChanges.IDeviceModelGate FaultingModelGate(Func<bool> faulting)
+    private static void Fault(bool faulting)
     {
-        var modelGate = Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>();
-        modelGate.LockForModelChangeAsync(default!, default!, default).ReturnsForAnyArgs<Task>(
-            _ => faulting() ? throw new InvalidOperationException("database hiccup") : Task.CompletedTask);
-        return modelGate;
+        if (faulting)
+            throw new InvalidOperationException("database hiccup");
     }
 
     private IInstanceRemovalHandler RunningPlugin(Guid instanceId, Func<Task> release)
@@ -916,6 +929,22 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             "a workload row that is not Terminating and whose plugin instance is gone is reconciled by nobody");
     }
 
+    private sealed class AtInstanceRemoval(Action action) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("integration.plugin_instances", StringComparison.Ordinal)
+                && command.CommandText.Contains("FOR UPDATE", StringComparison.Ordinal))
+            {
+                action();
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private sealed class PausedAtMeterCheck : DbCommandInterceptor
     {
         private Func<Task>? whilePaused;
@@ -962,11 +991,18 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
 
         public bool ClobberAlways { get; init; }
 
+        public bool Unreachable { get; set; }
+
         public Guid? Spared { get; init; }
 
         public async Task BeginUninstallAsync(
             Guid pluginInstanceId, WorkloadRetention retention, CancellationToken cancellationToken = default)
         {
+            if (Unreachable)
+            {
+                return;
+            }
+
             var repository = HostModuleStore.InstanceRepository(dbContext);
             foreach (var workload in await repository.ListByPluginInstanceAsync(pluginInstanceId, cancellationToken))
             {

@@ -65,7 +65,6 @@ function AddRepoDialog({ open, onClose }: AddRepoDialogProps) {
   const addMutation = useMutation({
     mutationFn: (req: AddPluginRepositoryRequest) => apiClient.pluginRepositories.add(req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
       handleClose()
     },
   })
@@ -204,17 +203,18 @@ export function PluginRepositoriesPage() {
     mutationFn: (id: string) => apiClient.pluginRepositories.sync(id),
     onSuccess: () => {
       setSyncError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
     },
     onError: (err: Error, id) => {
       setSyncError({ id, message: err.message })
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.pluginRepositories.remove(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
       setDeleteId(null)
     },
   })

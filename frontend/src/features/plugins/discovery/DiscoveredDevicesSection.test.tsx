@@ -10,6 +10,7 @@ import { buildUser } from '../../../test/fixtures'
 import { useAuthStore } from '../../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE } from '../../../components/CapabilitySwitchedOffNotice'
 import { DiscoveredDevicesSection } from './DiscoveredDevicesSection'
+import { changesFrom } from '../../../test/changes'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -127,6 +128,7 @@ describe('DiscoveredDevicesSection scan', () => {
     finishScan()
 
     expect(await screen.findByText('Scan finished: 1 device seen')).toBeInTheDocument()
+    await changesFrom()('DiscoveredCandidate')
     expect(await screen.findAllByText('matched-1')).not.toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Scan now' })).toBeEnabled()
   })

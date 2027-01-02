@@ -96,11 +96,24 @@ public sealed class MatterBridgeIntegrationServiceTests
             new MatterBridgeLinkRequestHandler(host),
             requests,
             capabilities ?? DeploymentCapabilities.All,
+            new InMemoryUserReferences(db),
             NullLogger<MatterBridgeIntegrationService>.Instance,
             StoredViews.Devices(db),
             new StoredBridgeOptions(db),
             NobodySignedIn());
         return new Harness(service, db, store, authz, host, sessions, requests);
+    }
+
+    private sealed class InMemoryUserReferences(ReeveDbContext db) : IUserReferences
+    {
+        public async Task<bool> WriteWhileUserExistsAsync(Guid userId, Func<CancellationToken, Task> write, CancellationToken cancellationToken)
+        {
+            if (!await db.Users.AnyAsync(user => user.Id == userId, cancellationToken))
+                return false;
+
+            await write(cancellationToken);
+            return true;
+        }
     }
 
     private static void DenyPermission(IAuthorizationService authz) =>

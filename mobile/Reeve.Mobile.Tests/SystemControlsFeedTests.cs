@@ -964,14 +964,14 @@ public sealed class SystemControlsFeedTests
         using var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
 
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(powerIsCritical: true)));
+        h.Redefine(Light(powerIsCritical: true));
         await subscription.DrainAsync();
         h.Updates.RaiseDeviceStateChanged(StateEvent(Light()));
         await subscription.DrainAsync();
 
         (await h.Feed.PerformAsync(LightId.ToString(), SystemControlActionRequest.ForBoolean(null, false)))
             .Should().Be(SystemControlResponse.ChallengeAck);
-        h.DeviceReads.Should().Be(0);
+        h.DeviceReads.Should().Be(1, "the change itself was read, the action reads nothing more");
     }
 
     [Fact]
@@ -983,15 +983,18 @@ public sealed class SystemControlsFeedTests
         h.Clock.Advance(TimeSpan.FromMinutes(16));
         var onTheWire = new TaskCompletionSource<TypedDeviceDetailResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
         h.Api.DeviceHandler = (_, _) =>
         {
             readStarted.TrySetResult();
-            return onTheWire.Task;
+            return Interlocked.Increment(ref reads) == 1
+                ? onTheWire.Task
+                : Task.FromResult(AsDetail(Light(powerIsCritical: true)));
         };
 
         var answer = h.Feed.IsCriticalAsync(LightId.ToString(), "light.isOn");
         await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(powerIsCritical: true)));
+        h.Redefine(Light(powerIsCritical: true));
         onTheWire.SetResult(AsDetail(Light(powerIsCritical: false)));
 
         (await answer).Should().BeTrue();
@@ -1007,14 +1010,14 @@ public sealed class SystemControlsFeedTests
 
         (await h.Feed.IsCriticalAsync(LightId.ToString(), "light.isOn")).Should().BeFalse();
 
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(powerIsCritical: true)));
+        h.Redefine(Light(powerIsCritical: true));
         await subscription.DrainAsync();
 
         h.Sink.LastBatch[0].AuthRequired.Should().BeTrue("criticality overrides the per-type false");
         (await h.Feed.IsCriticalAsync(LightId.ToString(), "light.isOn")).Should().BeTrue(
             "the pending guard protects the key and value but NOT the predicate, and the coalesce actively pins " +
             "a stale descriptor — so a differing pushed IsCritical must win");
-        h.DeviceReads.Should().Be(0, "the push re-stamped the read clock, so nothing is stale");
+        h.DeviceReads.Should().Be(1, "the change was read once, and that read re-stamped the clock, so nothing is stale");
     }
 
     [Fact]
@@ -1238,7 +1241,7 @@ public sealed class SystemControlsFeedTests
         h.Session.IsAuthenticated = false;
         h.Clock.Advance(TimeSpan.FromMinutes(1));
 
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(isOn: false, powerIsCritical: true)));
+        h.Redefine(Light(isOn: false, powerIsCritical: true));
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(isOn: false, powerIsCritical: true),
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
@@ -1287,7 +1290,7 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
 
         var remaining = OneGangOutlet(2);
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(remaining));
+        h.Redefine(remaining);
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().ContainSingle(d =>
@@ -1307,7 +1310,7 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
 
         var remaining = OneGangOutlet(2);
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(remaining));
+        h.Redefine(remaining);
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().ContainSingle(d => d.ControlId == kept && d.TemplateKind != SystemControlTemplateKind.None);
@@ -1323,11 +1326,11 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
 
         var withoutGang = OneGangOutlet(2);
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(withoutGang));
+        h.Redefine(withoutGang);
         await subscription.DrainAsync();
 
         var restored = TwoGangOutlet();
-        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(restored));
+        h.Redefine(restored);
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().ContainSingle(d => d.ControlId == gang && d.TemplateKind != SystemControlTemplateKind.None);
@@ -1775,6 +1778,7 @@ public sealed class SystemControlsFeedTests
     private sealed class Harness : IDisposable
     {
         private int deviceReads;
+        private readonly TypedDeviceSummaryResponse[] devices;
 
         public Harness(params TypedDeviceSummaryResponse[] devices)
             : this(null, null, devices)
@@ -1789,8 +1793,9 @@ public sealed class SystemControlsFeedTests
         private Harness(
             TimeSpan? rereadTimeout,
             TimeSpan? snapshotTimeout,
-            TypedDeviceSummaryResponse[] devices)
+            TypedDeviceSummaryResponse[] initial)
         {
+            devices = [.. initial];
             Api.DevicesHandler = _ =>
             {
                 DeviceListReads++;
@@ -1847,6 +1852,13 @@ public sealed class SystemControlsFeedTests
         public int DeviceReads => Volatile.Read(ref deviceReads);
 
         public void CountDeviceRead() => Interlocked.Increment(ref deviceReads);
+
+        public void Redefine(TypedDeviceSummaryResponse device)
+        {
+            var index = Array.FindIndex(devices, held => held.Id == device.Id);
+            devices[index] = device;
+            Updates.RaiseDeviceChanged(device.Id);
+        }
 
         public SystemControlSubscription Subscribe(params string[] controlIds) =>
             Feed.Subscribe(controlIds, Sink.OnNext, Sink.OnError);

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -27,7 +27,6 @@ import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
 
 export default function TariffPlansPage() {
-  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [deleteConfirmPlan, setDeleteConfirmPlan] = useState<{ id: string; name: string } | null>(null)
@@ -45,23 +44,16 @@ export default function TariffPlansPage() {
   const createMutation = useMutation({
     mutationFn: (data: CreateTariffPlanRequest) => apiClient.utility.tariffs.create(data),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
       setIsDialogOpen(false)
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.tariffs.delete(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
-    },
   })
 
   const duplicateMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.tariffs.duplicate(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
-    },
   })
 
   const [dialogInstance, setDialogInstance] = useState(0)

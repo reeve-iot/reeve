@@ -55,6 +55,12 @@ public sealed class UserOwnsResourcesException(Guid userId, string resourceSumma
     public string ResourceSummary { get; } = resourceSummary;
 }
 
+public sealed class BridgeIdentityInUseException(Guid userId, string name)
+    : Exception($"The Matter bridge acts for {name}. Choose another user on the Matter bridge page first.")
+{
+    public Guid UserId { get; } = userId;
+}
+
 public sealed class ExternalIdentityLinkNotFoundException(Guid linkId)
     : Exception($"External identity link '{linkId}' was not found.")
 {

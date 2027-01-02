@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -27,7 +27,6 @@ interface TariffVariablesListProps {
 }
 
 export function TariffVariablesList({ plan }: TariffVariablesListProps) {
-  const queryClient = useQueryClient()
   const [isVarDialogOpen, setIsVarDialogOpen] = useState(false)
   const [isRulesDialogOpen, setIsRulesDialogOpen] = useState(false)
   const [editingVar, setEditingVar] = useState<TariffVariableResponse | null>(null)
@@ -45,7 +44,6 @@ export function TariffVariablesList({ plan }: TariffVariablesListProps) {
     mutationFn: (variableId: string) => apiClient.utility.tariffs.deleteVariable(plan.id, variableId),
     onSuccess: () => {
       setActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
     },
     onError: (e) => setActionError(e instanceof Error ? e.message : String(e)),
   })

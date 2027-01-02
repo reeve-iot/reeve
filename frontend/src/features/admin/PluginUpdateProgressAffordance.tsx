@@ -10,7 +10,6 @@ import { workloadQueryKeys } from '../workloads/queryKeys'
 export interface PluginUpdateProgressAffordanceProps {
   pluginInstanceId: string
   onView: (ctx: { pluginInstanceId: string; toVersion: string; intentId: string }) => void
-  onTerminalSuccess?: () => void
 }
 
 const FAILURE_PHASES = new Set(['RolledBack', 'RollbackFailed'])
@@ -24,12 +23,10 @@ interface SessionFailure {
 export function PluginUpdateProgressAffordance({
   pluginInstanceId,
   onView,
-  onTerminalSuccess,
 }: PluginUpdateProgressAffordanceProps): JSX.Element | null {
   const query = useQuery({
     queryKey: workloadQueryKeys.updatesList(pluginInstanceId),
     queryFn: ({ signal }) => apiClient.workloads.updates.list(pluginInstanceId, signal),
-    refetchInterval: (q) => (q.state.data?.activeIntentId ? 3000 : false),
     retry: false,
   })
 
@@ -44,9 +41,7 @@ export function PluginUpdateProgressAffordance({
 
     if (prevActive != null && prevActive !== currentActive) {
       const term = data.intents.find((i) => i.id === prevActive)
-      if (term?.phase === 'Completed') {
-        onTerminalSuccess?.()
-      } else if (term && FAILURE_PHASES.has(term.phase)) {
+      if (term && FAILURE_PHASES.has(term.phase)) {
         setSessionFailure({ intentId: term.id, toVersion: term.toVersion, phase: term.phase })
       }
     }
@@ -56,7 +51,7 @@ export function PluginUpdateProgressAffordance({
     }
 
     prevActiveIdRef.current = currentActive
-  }, [data, onTerminalSuccess])
+  }, [data])
 
   if (data?.activeIntentId != null) {
     const active = data.intents.find((i) => i.id === data.activeIntentId)

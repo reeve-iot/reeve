@@ -28,7 +28,6 @@ import TableRow from '@mui/material/TableRow'
 import Tabs from '@mui/material/Tabs'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import {
   type AutoUpdateSubscription,
@@ -74,6 +73,7 @@ import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
 import { pluralize } from '../../lib/plural'
 import { isPluginUpdateAvailable } from './pluginUpdateAvailable'
+import { useSeedQuery } from '../../lib/useSeedQuery'
 
 const AUTO_UPDATE_OPTIONS: { value: PluginAutoUpdateMode; label: string; description: string }[] = [
   { value: 'None', label: 'Off', description: 'Manual updates only.' },
@@ -483,10 +483,7 @@ export function PluginMarketplaceDetailPage() {
           pluginTypeId={uninstallFor}
           displayName={detail.displayName}
           canViewRuns={canViewRuns}
-          onClose={() => {
-            setUninstallFor(null)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
-          }}
+          onClose={() => setUninstallFor(null)}
         />
       )}
 
@@ -501,10 +498,6 @@ export function PluginMarketplaceDetailPage() {
         latestVersion={detail.latestVersion}
         canManage={canChange}
         blockedTitle={operationTitle}
-        onInstalled={() => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
-          void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositoryReleases(repositoryId) })
-        }}
       />
 
       <PluginInstallDialog
@@ -523,9 +516,6 @@ export function PluginMarketplaceDetailPage() {
           setInstallSessionFor(null)
           setDismissedFor(repositoryId)
           removeSearchParamIfPresent(searchParams, setSearchParams, 'install')
-        }}
-        onInstalled={() => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
         }}
       />
     </Box>
@@ -823,7 +813,9 @@ function grantStateOf(data: PluginPermissionsResponse | undefined) {
 
 export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, updateBlockedTitle, operationRunning = false, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
   const initialMode = (autoUpdateMode ?? 'None') as PluginAutoUpdateMode
-  const [mode, setMode] = useState<PluginAutoUpdateMode>(initialMode)
+  const [chosenMode, setMode] = useState<PluginAutoUpdateMode | null>(null)
+  if (chosenMode === initialMode) setMode(null)
+  const mode = chosenMode ?? initialMode
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [approvalNotice, setApprovalNotice] = useState<string | null>(null)
   const [reviewContext, setReviewContext] = useState<
@@ -840,8 +832,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       apiClient.pluginMarketplace.setAutoUpdate(pluginTypeId, { mode: next }),
     onSuccess: () => {
       setSavedNotice('Saved.')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginAutoUpdate(pluginTypeId) })
       window.setTimeout(() => setSavedNotice(null), 2000)
     },
   })
@@ -850,9 +840,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     mutationFn: (version: string) => apiClient.pluginMarketplace.approveAutoUpdate(pluginTypeId, version),
     onSuccess: () => {
       setApprovalNotice('Approved.')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginAutoUpdate(pluginTypeId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
       window.setTimeout(() => setApprovalNotice(null), 2000)
     },
   })
@@ -861,8 +848,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     mutationFn: (version: string) => apiClient.pluginMarketplace.rejectAutoUpdate(pluginTypeId, version),
     onSuccess: () => {
       setApprovalNotice('Rejected.')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginAutoUpdate(pluginTypeId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
       window.setTimeout(() => setApprovalNotice(null), 2000)
     },
   })
@@ -924,26 +909,18 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
         setHostUpgradeReason,
         setArtifactRejectedReason,
       })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
       if (!data.hostUpgradeReason && !data.artifactRejectedReason) {
         setUpdateDoneVersion(latestVersion)
         setUpdateDoneToast(true)
         window.setTimeout(() => setUpdateDoneVersion(null), 8000)
       }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositoryReleases(repositoryId) })
     },
     onError: (error: unknown) => {
       setUpdateAnomalies(confirmationAnomaliesOf(error))
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
-    },
   })
 
-  const permissionsQuery = useQuery({
+  const permissionsQuery = useSeedQuery({
     queryKey: queryKeys.pluginPermissions(pluginTypeId),
     queryFn: ({ signal }) => apiClient.pluginPermissions.get(pluginTypeId, signal),
     enabled: canManage && updateAvailable,
@@ -1005,10 +982,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
               intentId: ctx.intentId,
             })
           }
-          onTerminalSuccess={() => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
-          }}
         />
       )}
 
@@ -1145,8 +1118,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
               setHostUpgradeReason,
               setArtifactRejectedReason,
             })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
           }}
         />
       )}
@@ -1206,9 +1177,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
           observeIntentId={reviewContext?.intentId}
           onClose={() => {
             setReviewContext(null)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginAutoUpdate(pluginTypeId) })
           }}
         />
       )}

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Administration;
 using Reeve.Application.Automations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -42,8 +43,13 @@ public sealed class AutomationFolderService(
         var folder = new AutomationFolder(
             Guid.NewGuid(), request.Name, request.Icon, request.Color, userId, now);
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (!await UserRows.LockForReferenceAsync(db, userId, cancellationToken).ConfigureAwait(false))
+            throw new UserNotFoundException(userId);
+
         db.AutomationFolders.Add(folder);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return MapToResponse(folder);
     }

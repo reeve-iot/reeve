@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -54,6 +54,10 @@ import { TypedDeviceControls, TypedDeviceSections } from './TypedDeviceSections'
 import { Timestamp } from '../../../lib/Timestamp'
 import { pluralize } from '../../../lib/plural'
 import { useDebouncedSearchInput } from '../../admin/useDebouncedSearchInput'
+import { useSeedQuery, markForSeeding } from '../../../lib/useSeedQuery'
+import { queryClient } from '../../../lib/queryClient'
+import { ReadAgainError } from '../../../components/ReadAgainError'
+import { RetryButton } from '../../../components/RetryButton'
 
 const healthColorMap: Record<SourceHealth, 'success' | 'warning' | 'error' | 'default'> = {
   Online: 'success',
@@ -128,7 +132,6 @@ const MERGE_CANDIDATE_PAGE_SIZE = 50
 function useLogicalDevicePage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const showDiagnostics = useDiagnosticsVisible()
 
@@ -147,7 +150,7 @@ function useLogicalDevicePage() {
     setMutationError(error.message || 'An unexpected error occurred')
   }, [])
 
-  const deviceQuery = useQuery({
+  const deviceQuery = useSeedQuery({
     queryKey: queryKeys.logicalDevices.detail(id!),
     queryFn: () => apiClient.logicalDevices.get(id!),
     enabled: !!id,
@@ -175,28 +178,23 @@ function useLogicalDevicePage() {
 
   const promoteMutation = useMutation({
     mutationFn: (sourceId: string) => apiClient.logicalDevices.promotePrimary(id!, sourceId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const detachMutation = useMutation({
     mutationFn: (sourceId: string) => apiClient.logicalDevices.detachSource(id!, sourceId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const failoverMutation = useMutation({
     mutationFn: (policy: FailoverPolicy) => apiClient.logicalDevices.setFailoverPolicy(id!, { policy }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const renameMutation = useMutation({
     mutationFn: (friendlyName: string) => apiClient.logicalDevices.rename(id!, { friendlyName }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
+      markForSeeding(queryClient, queryKeys.logicalDevices.detail(id!))
       setRenameOpen(false)
     },
     onError: handleMutationError,
@@ -205,8 +203,6 @@ function useLogicalDevicePage() {
   const assignRoomMutation = useMutation({
     mutationFn: (roomId: string | null) => apiClient.logicalDevices.assignRoom(id!, { roomId }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
       setRoomOpen(false)
     },
     onError: handleMutationError,
@@ -214,14 +210,12 @@ function useLogicalDevicePage() {
 
   const reorderMutation = useMutation({
     mutationFn: (orderedSourceIds: string[]) => apiClient.logicalDevices.reorderPriorities(id!, { orderedSourceIds }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
     onError: handleMutationError,
   })
 
   const mergeMutation = useMutation({
     mutationFn: (sourceLogicalDeviceId: string) => apiClient.logicalDevices.merge(id!, sourceLogicalDeviceId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setMergeOpen(false)
     },
     onError: handleMutationError,
@@ -231,8 +225,6 @@ function useLogicalDevicePage() {
     mutationFn: () => apiClient.logicalDevices.remove(id!),
     onSuccess: () => {
       setRemoveConfirmOpen(false)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       void navigate('/app/logical-devices')
     },
     onError: (error: Error) => {
@@ -248,7 +240,7 @@ function useLogicalDevicePage() {
 
   const typedSurfaceError = typedQuery.error ?? historyQuery.error
   const typedSurfaceIsPending = typedQuery.isPending || historyQuery.isPending
-  const typedSurface = !typedSurfaceError && typed && history ? { typed, history } : null
+  const typedSurface = typed && history && (!typedSurfaceError || typed.details) ? { typed, history } : null
 
   const permissions = user?.permissions ?? []
   const canManage = permissions.includes('devices.manage')
@@ -304,10 +296,10 @@ function useLogicalDevicePage() {
 type LogicalPage = ReturnType<typeof useLogicalDevicePage>
 type LogicalDevice = NonNullable<LogicalPage['device']>
 
-function renderLoadError(error: Error) {
+function renderLoadError(error: Error, refetch: () => unknown) {
   return (
     <Box sx={{ p: 3 }}>
-      <Alert severity="error">
+      <Alert severity="error" action={<RetryButton onRetry={refetch} />}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>Failed to load logical device</Typography>
         <Typography variant="body2" color="textSecondary">{error.message}</Typography>
       </Alert>
@@ -373,7 +365,7 @@ function renderGlance(page: LogicalPage, device: LogicalDevice, activeSource: De
 
 function renderOverviewSurface(page: LogicalPage, glance: React.ReactNode) {
   const { typedSurfaceError, typedSurfaceIsPending, typedSurface, typed, typedQuery, historyQuery } = page
-  if (typedSurfaceError) {
+  if (typedSurfaceError && !typedSurface) {
     return (
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, lg: 8 }}>
@@ -421,7 +413,18 @@ function renderOverviewSurface(page: LogicalPage, glance: React.ReactNode) {
       {typed ? <BasicDeviceActivityCard device={typed} /> : null}
     </Stack>
   )
-  return <TypedDeviceControls typed={typedSurface.typed} glance={side} />
+  return (
+    <>
+      <ReadAgainError
+        error={typedSurfaceError}
+        onRetry={() => {
+          void typedQuery.refetch()
+          void historyQuery.refetch()
+        }}
+      />
+      <TypedDeviceControls typed={typedSurface.typed} glance={side} />
+    </>
+  )
 }
 
 function renderOverview(page: LogicalPage, device: LogicalDevice, glance: React.ReactNode) {
@@ -812,8 +815,10 @@ function renderLogicalDevice(page: LogicalPage, device: LogicalDevice) {
   const sources = renderSources(page, device, sortedSources)
   const tabs = buildTabs(page, device, overview, sources)
 
+  const { deviceQuery } = page
   return (
     <Stack spacing={3} sx={{ p: 3 }}>
+      <ReadAgainError error={deviceQuery.error} onRetry={deviceQuery.refetch} />
       {renderHeader(page, device, activeSource, roomName)}
 
       {renderRetiredNotice(device)}
@@ -852,7 +857,7 @@ export function LogicalDeviceDetailPage() {
   const page = useLogicalDevicePage()
   const { deviceQuery, device } = page
 
-  if (deviceQuery.error) return renderLoadError(deviceQuery.error)
+  if (deviceQuery.error && !device) return renderLoadError(deviceQuery.error, deviceQuery.refetch)
 
   if (!device) return renderLoading()
 

@@ -183,6 +183,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
 
         services.AddSingleton(Substitute.For<IAuthorizationService>());
         services.AddSingleton(Substitute.For<IDeviceService>());
+        services.AddSingleton(Substitute.For<Reeve.Application.Authorization.ICurrentUserAccessor>());
         services.AddSingleton(Substitute.For<IDeviceExposureMetadataStore>());
         services.AddSingleton<IDeploymentCapabilities>(DeploymentCapabilities.All);
         services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(
@@ -190,6 +191,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
             TestDbContextFactory.DataProtectionProvider,
             provider.GetRequiredService<ILogger<IntegrationSettingsStore>>()));
         services.AddScoped<IIntegrationSettingsStore>(provider => provider.GetRequiredService<IntegrationSettingsStore>());
+        services.AddScoped<Reeve.Infrastructure.Persistence.IUserReferences, Reeve.Infrastructure.Persistence.UserReferences>();
         services.AddScoped<MatterBridgeIntegrationService>();
     }
 

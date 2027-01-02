@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteOutlineIcon from '@mui/icons-material/Delete'
 import EditOutlinedIcon from '@mui/icons-material/Edit'
@@ -39,11 +39,13 @@ import { useHelperSchema } from './useHelperSchema'
 import { PageTabs } from '../layout/PageTabs'
 import { AUTOMATION_TABS } from '../layout/pageTabsConfig'
 import { helperQueryOptions } from './helperRealtime'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 export function HelpersPage() {
-  const queryClient = useQueryClient()
 
-  const helpersQuery = useQuery({
+  const helpersQuery = useSeedQuery({
     queryKey: queryKeys.helpers(null),
     ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
@@ -64,7 +66,6 @@ export function HelpersPage() {
   const createMutation = useMutation({
     mutationFn: (payload: CreateHelperRequest) => apiClient.helpers.create(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setCreateOpen(false)
       setMutationError(null)
     },
@@ -74,8 +75,8 @@ export function HelpersPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: UpdateHelperRequest }) =>
       apiClient.helpers.update(id, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.helpers(null), saved)
       setEditTarget(null)
       setMutationError(null)
     },
@@ -85,7 +86,6 @@ export function HelpersPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.helpers.delete(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setDeleteTarget(null)
       setMutationError(null)
     },
@@ -109,7 +109,7 @@ export function HelpersPage() {
         }
       />
 
-      {helpersQuery.error ? <Alert severity="error">{helpersQuery.error.message}</Alert> : null}
+      {helpersQuery.error ? <Alert severity="error" action={<RetryButton onRetry={helpersQuery.refetch} />}>{helpersQuery.error.message}</Alert> : null}
 
       <Paper variant="outlined" sx={{ borderRadius: 3 }}>
         <Box sx={{ p: 2.5 }}>

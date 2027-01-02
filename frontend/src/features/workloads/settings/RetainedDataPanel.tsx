@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
@@ -46,7 +46,6 @@ function criticalityTone(criticality: string) {
 }
 
 export function RetainedDataPanel({ canApprove, canManage }: { canApprove: boolean; canManage: boolean }) {
-  const queryClient = useQueryClient()
   const listQuery = useQuery({
     queryKey: workloadQueryKeys.retainedVolumesAll,
     queryFn: ({ signal }) => apiClient.workloads.retainedVolumes.listAll(signal),
@@ -57,16 +56,11 @@ export function RetainedDataPanel({ canApprove, canManage }: { canApprove: boole
   const [dismissTarget, setDismissTarget] = useState<RetainedVolumeSummary | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  function invalidate() {
-    void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.retainedVolumesAll })
-  }
-
   const purgeMutation = useMutation({
     mutationFn: (id: string) => apiClient.workloads.retainedVolumes.purge(id),
     onSuccess: () => {
       setPurgeTarget(null)
       setActionError(null)
-      invalidate()
     },
     onError: (error: Error) => {
       setPurgeTarget(null)
@@ -79,7 +73,6 @@ export function RetainedDataPanel({ canApprove, canManage }: { canApprove: boole
     onSuccess: () => {
       setDismissTarget(null)
       setActionError(null)
-      invalidate()
     },
     onError: (error: Error) => {
       setDismissTarget(null)

@@ -192,7 +192,7 @@ export function asking(question: Question, viewer: Viewer): Asking<unknown> {
         includeFixedCosts,
       }
       return one({
-        queryKey: [...queryKeys.utility.aggregation, request],
+        queryKey: queryKeys.utility.aggregationOf(request),
         queryFn: ({ signal }) => apiClient.utility.aggregation.get(request, signal),
         refetchInterval: whileHistoryPending,
       })

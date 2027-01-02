@@ -11,6 +11,7 @@ import { queryClient } from '../../lib/queryClient'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useAuthStore } from '../auth/authStore'
 import type { CurrentUser } from '../../contracts/generated/identity'
+import { changesFrom } from '../../test/changes'
 
 function renderRolesPage(userPermissions = ['roles.manage'], features?: CurrentUser['features']) {
   useAuthStore.setState({
@@ -90,6 +91,7 @@ describe('RolesPage', () => {
       expect(screen.queryByText(/create new role/i)).not.toBeInTheDocument()
     })
 
+    await changesFrom()('Access')
     expect(await screen.findByText('New Role')).toBeInTheDocument()
   })
 

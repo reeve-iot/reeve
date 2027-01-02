@@ -13,6 +13,7 @@ import { queryClient } from '../../lib/queryClient'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useAuthStore } from '../auth/authStore'
 import type { CurrentUser } from '../../contracts/generated/identity'
+import { changesFrom } from '../../test/changes'
 
 function renderUsersPage(userPermissions = ['users.manage'], features?: CurrentUser['features']) {
   useAuthStore.setState({
@@ -89,6 +90,7 @@ describe('UsersPage', () => {
 
     await user.click(screen.getByRole('button', { name: /create user/i }))
 
+    await changesFrom()('User')
     await waitFor(() => {
       expect(screen.queryByText(/add new user/i)).not.toBeInTheDocument()
     })
@@ -133,9 +135,37 @@ describe('UsersPage', () => {
     const confirmButton = within(dialog).getByRole('button', { name: /^delete$/i })
     await user.click(confirmButton)
 
+    await changesFrom()('User')
     await waitFor(() => {
       expect(screen.queryAllByText(/sam observer/i)).toHaveLength(0)
     })
+  })
+
+  it('keeps the user and says why when the Matter bridge acts for them', async () => {
+    server.use(
+      http.delete('/api/admin/users/:id', () =>
+        HttpResponse.json(
+          {
+            title: 'Conflict',
+            detail: 'The Matter bridge acts for Sam Observer. Choose another user on the Matter bridge page first.',
+            status: 409,
+            code: 'matter_bridge_identity',
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+    const user = setupUser()
+    renderUsersPage()
+
+    const samRow = (await screen.findByText(/sam observer/i)).closest('tr')!
+    await user.click(within(samRow).getByRole('button', { name: /delete user/i }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The Matter bridge acts for Sam Observer. Choose another user on the Matter bridge page first.',
+    )
   })
 
   it('shows loading state while users are being fetched', () => {

@@ -51,6 +51,8 @@ import { DeviceCommandTargetProvider } from '../DeviceCommandTargetProvider'
 import { UnmappedPropertyList } from '../controls/UnmappedPropertiesPanel'
 import type { CapabilityAvailability } from '../../../contracts/capabilityAvailability'
 import { deviceQueryOptions } from '../joinedDeviceRead'
+import { ReadAgainError } from '../../../components/ReadAgainError'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
 
 const NO_CAPABILITIES: readonly CapabilityAvailability[] = []
 
@@ -106,7 +108,7 @@ function usePhysicalDevicePage() {
   const canManageDevices = permissions.includes('devices.manage')
   const showDiagnostics = useDiagnosticsVisible()
 
-  const detailQuery = useQuery({
+  const detailQuery = useSeedQuery({
     queryKey: queryKeys.physicalDevice(sourceId ?? ''),
     queryFn: ({ signal }) => apiClient.physicalDevices.get(sourceId ?? '', signal),
     enabled: Boolean(sourceId),
@@ -170,11 +172,8 @@ function usePhysicalDevicePage() {
       setRemoveConfirmOpen(false)
 
       queryClient.removeQueries({ queryKey: queryKeys.physicalDevice(sourceId ?? ''), exact: true })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
 
       if (result.removedLogicalDeviceId) {
-        void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
         void navigate('/app/devices')
         return
       }
@@ -183,7 +182,6 @@ function usePhysicalDevicePage() {
         void navigate('/app/devices')
         return
       }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.logicalDevices.detail(logicalDeviceId) })
       void navigate(`/app/logical-devices/${logicalDeviceId}`)
     },
     onError: (error) => {
@@ -717,6 +715,8 @@ function renderPage(c: PhysicalPageFull) {
     <Stack spacing={3} sx={{ p: 3 }}>
       {renderHeader(c)}
 
+      <ReadAgainError error={c.detailQuery.error} onRetry={c.detailQuery.refetch} />
+
       {canManageDevices && <RediscoveryResult rediscovery={rediscovery} />}
 
       {removeFeedback ? (
@@ -738,9 +738,9 @@ export function PhysicalDeviceDetailPage() {
 
   if (!sourceId) return renderMissingSourceId()
 
-  if (detailQuery.error) return renderDetailError(detailQuery.error, detailQuery.refetch)
+  if (detailQuery.error && !detailQuery.data) return renderDetailError(detailQuery.error, detailQuery.refetch)
 
-  if (detailQuery.isPending) return renderDetailLoading()
+  if (!detailQuery.data) return renderDetailLoading()
 
   const detail = detailQuery.data
   return renderPage({ ...context, ...buildPhysicalPageView(context, detail) })

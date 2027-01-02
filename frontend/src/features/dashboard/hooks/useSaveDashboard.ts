@@ -45,13 +45,11 @@ export function useSaveDashboard(dashboardId: string, type: DashboardType) {
         queryClient.setQueryData<UserDashboardResponse[]>(queryKeys.dashboards.personal, (prev) =>
           prev ? prev.map((d) => (d.id === dashboardId ? mergeSaved(d, persisted) : d)) : prev,
         )
-        void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal, refetchType: 'none' })
       } else {
         const persisted = saved as SharedDashboardResponse
         queryClient.setQueryData<SharedDashboardResponse[]>(queryKeys.dashboards.shared, (prev) =>
           prev ? prev.map((d) => (d.id === dashboardId ? mergeSaved(d, persisted) : d)) : prev,
         )
-        void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.shared, refetchType: 'none' })
       }
     },
   })

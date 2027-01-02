@@ -212,7 +212,7 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 ### The device list
 
-- After a command or scene, mark the list stale without refetching. Refetch only when membership changes (an access edit, new devices).
+- After a command or scene, mark the list stale without refetching. A change of membership (an access edit, new devices) is read when `changed` announces it.
 - A push that arrives while the device or the list is being read survives that read.
 - The list is read in its lean view (`view=lean`): no `capabilities` rows, an empty `unmappedProperties`, no null members. A mirrored member the list can omit is `.nullish()` or `.nullable().default(null)`.
 - A reader that needs capability rows or raw properties queries that device's detail and shows a disabled control that keeps the saved value while it loads ([devices](../reference/devices.md#the-list-and-the-detail)).
@@ -242,7 +242,19 @@ To add a widget type:
 
 ### Cache timings
 
-The query client uses a 30 s stale time and a 60 s collection time. A form that seeds its state from a query takes the data once, when it opens, because the query is read again while the form is open. Where the cache could hand it an old answer at that moment, its query has `gcTime: 0`.
+The query client uses a 30 s stale time and a 60 s collection time.
+
+### Forms that start from a query
+
+A form or dialog that copies an answer into its own state reads it with `useSeedQuery` (`lib/useSeedQuery.ts`). An entry that nothing marked as changed seeds the form at once; a marked one is read again first, and a failed read shows the error with "Try again". After that, later reads neither replace what is typed nor close the form.
+
+A save closes the gap until `changed` arrives: where the response has the shape of the read, write it into the cache; otherwise mark that one entry with `markForSeeding`.
+
+A page that already shows an answer keeps it when a later read fails, and shows the error beside it with "Try again" (`components/ReadAgainError.tsx`).
+
+Dashboards carry no version, so the last save wins. "Edit dashboard" is off while the layout is being read again, and a rename sends the layout as read after the last change.
+
+A write whose only effect is announced by nobody reads its own list again.
 
 ### Preferences and favourites
 
@@ -291,6 +303,8 @@ The application has one connection for data, to the device hub, built by `featur
 - A change of `Access` that concerns the signed-in user (their id, or no ids) reads `me` again and invalidates everything. A change of `User` with their id reads `me` again.
 - After a reconnect, a restart following a drop, and `changesMissed`, one rule covers all data: at a random moment within five seconds `me` is read again, everything becomes stale and what is on screen is read once.
 - A detail page shows the error of a failed re-read instead of the data it holds, so a deleted object reads as not found.
+- No page reads our own data at intervals, and no write lists the queries it affects. An interval is for what changes by itself and is announced by nobody: containers, positions, running work, a clock, live counts, something outside Reeve.
+- While the connection is down nothing is announced, so one rule in `lib/queryClient.ts` invalidates every query after each successful mutation.
 
 ### Device values
 
@@ -458,7 +472,7 @@ Several settings endpoints replace the whole document: workload provider entries
 
 With several replicas, a GET right after a PUT can hit a replica that has not seen the write.
 
-- Seed caches from the PUT response (or the preferences or dashboard answer) and mark them stale without refetching (`refetchType: 'none'`).
+- A write does not read again: the `changed` message does. When the person needs the result in the same moment (a list that loses or gains a row, a page that is opened next, a form that is seeded again), write the answer of the server into the cache (`setQueryData`, `patchDevice` for devices).
 - Write a SignalR device push into the cache again after any in-flight fetch of the same entry settles, so a stale read cannot overwrite it.
 
 ### Critical commands need confirmation
@@ -522,11 +536,11 @@ Other rules:
 - A plugin whose manifest has a `deployment` section with workloads goes through the consent wizard and sends the workload-consent acknowledgement. A deep link is navigation, never consent.
 - A 409 `requires_confirmation` opens the anomaly dialog (changed signing key, dropped signature, changed DLL name). The retry carries the same grant plus the acknowledged codes.
 - An install, update or removal is one operation per plugin type (`GET api/plugins/operations`). `usePluginOperations`
-  reads it once per page and every 3 s while one runs. The plugin's page and the plugin list show its phase or its
+  reads it, and a change of the plugin type reads it again. The plugin's page and the plugin list show its phase or its
   failure, and install, update and uninstall of that plugin are disabled while it runs.
 - Which Python a version needs, which pools do not fit and why comes from the backend as texts (`python` of a release,
   `python` and `pythonRefusal` of a pool's type). Show them; do not compare versions in the panel. `usePoolPlacement`
-  takes the unfit pools out of the choice. After a change of a pool or its settings, invalidate the release lists too.
+  takes the unfit pools out of the choice.
 - "Installed but outside this backend's version range" and "the backend refused the artifact" are persistent. Never show
   them with restart prompts.
 - The fleet verdict is the same from every replica. Name a replica only when its own report decided it.
@@ -744,8 +758,8 @@ A workload's network attachments are an ordered, comma-separated list. Endpoints
 
 The update flow has a consent mode and an observe-only progress-watch mode.
 
-- Phase progress comes from the last poll, because there is no update-phase SignalR event. A rolling-back phase marks no happy-path phase done.
-- Reject advances the baseline without installing. Close only hides the dialog, and the banner returns on the next poll.
+- Phase progress is read again when `changed` announces a change of the workload. A rolling-back phase marks no happy-path phase done.
+- Reject advances the baseline without installing. Close only hides the dialog, and the banner returns on the next read.
 - A diff that adds a new required parameter cannot be approved in place. Abandoning restores the previous version and marks the update failed. A settled intent has nothing to abandon, and a mid-swap intent cannot be abandoned (the server returns 409).
 - A certified N+1 is never rolled back. The dialog explains that one phase with no escape.
 - Added workloads that require approval are privileged additions, and escalations are itemised in red. The protocol-floor row (envelope to the backend) and the pair-contract row (payload dialect to the sidecar) stay separate.

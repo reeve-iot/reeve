@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
@@ -17,7 +17,6 @@ import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/Delete'
 import EditIcon from '@mui/icons-material/Edit'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import type {
   TariffVariableResponse,
   ScheduledCoefficientRuleResponse,
@@ -25,6 +24,9 @@ import type {
 } from '../../../contracts/generated/dashboards'
 import { ScheduledRuleDialog } from './ScheduledRuleDialog'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { markForSeeding } from '../../../lib/useSeedQuery'
+import { queryKeys } from '../../../lib/queryKeys'
+import { queryClient } from '../../../lib/queryClient'
 
 interface ScheduledRulesDialogProps {
   open: boolean
@@ -34,7 +36,6 @@ interface ScheduledRulesDialogProps {
 }
 
 export function ScheduledRulesDialog({ open, onClose, planId, variable }: ScheduledRulesDialogProps) {
-  const queryClient = useQueryClient()
   const [isRuleDialogOpen, setIsRuleDialogOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<ScheduledCoefficientRuleResponse | null>(null)
   const [deleteConfirmRuleId, setDeleteConfirmRuleId] = useState<string | null>(null)
@@ -44,7 +45,6 @@ export function ScheduledRulesDialog({ open, onClose, planId, variable }: Schedu
     mutationFn: (ruleId: string) => apiClient.utility.tariffs.deleteRule(planId, variable.id, ruleId),
     onSuccess: () => {
       setActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
     },
     onError: (e) => setActionError(`Could not delete the rule: ${e instanceof Error ? e.message : String(e)}`),
   })
@@ -72,8 +72,8 @@ export function ScheduledRulesDialog({ open, onClose, planId, variable }: Schedu
     mutationFn: (data: UpsertScheduledCoefficientRuleRequest) =>
       apiClient.utility.tariffs.upsertRule(planId, variable.id, editingRule?.id ?? null, data),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.utility.tariff(planId))
       setActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
       setIsRuleDialogOpen(false)
     },
     onError: (e) => setActionError(`Could not save the rule: ${e instanceof Error ? e.message : String(e)}`),

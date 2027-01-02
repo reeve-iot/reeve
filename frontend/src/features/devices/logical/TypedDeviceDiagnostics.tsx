@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
@@ -17,7 +17,6 @@ import { CapabilityKind, type CapabilityAvailability } from '../../../contracts/
 import { apiClient } from '../../../lib/api'
 import { formatJson, toTitleCase } from '../../../lib/format'
 import { Timestamp } from '../../../lib/Timestamp'
-import { queryKeys } from '../../../lib/queryKeys'
 import { DeviceCommandTargetProvider } from '../DeviceCommandTargetProvider'
 import { DeviceCategory, normalizeDeviceCategory } from '../deviceCategory'
 import { getDeclaredCanonicalChannels, resolveChannelLabels } from '../controls/capabilityRendering'
@@ -59,7 +58,6 @@ export function TypedDeviceDiagnostics({
 }) {
   const device = typed
 
-  const queryClient = useQueryClient()
 
   const [metadataDraft, setMetadataDraft] = useState<{
     capabilityFriendlyNames: Record<string, string>
@@ -89,9 +87,6 @@ export function TypedDeviceDiagnostics({
     }) => apiClient.devices.updateMetadata(logicalId, payload),
     onSuccess: () => {
       setFreshnessDraft(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(logicalId) })
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setMetadataDraft(null)
     },
   })

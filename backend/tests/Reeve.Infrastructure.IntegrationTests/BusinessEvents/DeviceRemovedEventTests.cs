@@ -11,11 +11,11 @@ using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Administration;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Devices;
-using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
@@ -248,9 +248,8 @@ public sealed class DeviceRemovedEventTests : IAsyncLifetime
     {
         await using var scope = world.Main.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var removal = new UserPresenceDeviceRemoval(db, Substitute.For<IDeviceModelGate>(), scope.ServiceProvider.GetRequiredService<IBusinessEvents>());
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await removal.RemoveInTransactionAsync(userId, CancellationToken.None);
+        scope.ServiceProvider.GetRequiredService<IBusinessEvents>().Raise(db, new UserRemoved(userId, []));
         await db.SaveChangesAsync();
         if (commit)
         {

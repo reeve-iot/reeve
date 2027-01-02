@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Accordion from '@mui/material/Accordion'
 import AccordionDetails from '@mui/material/AccordionDetails'
 import AccordionSummary from '@mui/material/AccordionSummary'
@@ -71,6 +71,7 @@ import {
   type RegistryCredentialDraft,
   type SettingsDraft,
 } from './settingsDraft'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
 
 type SectionKey = 'selection' | 'kubernetes' | 'docker' | 'manual'
 
@@ -254,7 +255,7 @@ export default function WorkloadOrchestratorSettingsPage() {
   const canApprove = hasPermission('workloads.approve', permissions)
   const queryClient = useQueryClient()
 
-  const settingsQuery = useQuery({
+  const settingsQuery = useSeedQuery({
     queryKey: workloadQueryKeys.orchestratorSettings,
     queryFn: ({ signal }) => apiClient.workloads.orchestratorSettings.get(signal),
     enabled: canView,
@@ -286,7 +287,6 @@ export default function WorkloadOrchestratorSettingsPage() {
 
   function acceptSaved(saved: WorkloadSettingsResponse, section: SectionKey) {
     queryClient.setQueryData(workloadQueryKeys.orchestratorSettings, saved)
-    void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.orchestratorSettings })
     const reparsed = workloadOrchestratorSettingsWritableSchema.safeParse(configuredSettings(saved))
     if (!reparsed.success) {
       return
@@ -334,19 +334,19 @@ export default function WorkloadOrchestratorSettingsPage() {
     onMutate: () => setFailure((current) => (current?.source === 'pause' ? null : current)),
     onSuccess: (saved) => {
       queryClient.setQueryData(workloadQueryKeys.orchestratorSettings, saved)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.orchestratorSettings })
     },
     onError: (error) => setFailure(failureFrom('pause', error)),
   })
 
   const savingProvider = providerMutation.isPending ? providerMutation.variables : null
-  const loadError = (settingsQuery.error instanceof Error ? settingsQuery.error : null) ?? settingsParseError
+  const loadError = (settingsQuery.isError && settingsQuery.error instanceof Error ? settingsQuery.error : null) ?? settingsParseError
 
   return (
     <IntegrationsPageShell
       title="Workload orchestrator"
       subtitle="How Reeve deploys containerized workloads, and retained volumes."
       error={loadError}
+      onRetry={settingsQuery.refetch}
       canManage={canView}
       requirement="The current role includes neither the integrations.view nor the integrations.manage permission."
     >

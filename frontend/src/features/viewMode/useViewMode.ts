@@ -49,9 +49,6 @@ export function useViewMode({ navGroups, dashboardItem }: UseViewModeOptions): U
       if (isSessionGenerationStale(context.sessionGeneration)) return
       adoptCustomProperty(queryClient, 'viewMode', answer)
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userPreferences.me })
-    },
   })
 
   const writeMode = writeMutation.mutateAsync

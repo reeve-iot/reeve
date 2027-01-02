@@ -31,7 +31,7 @@ public sealed class AdministrationUserUpdateTests : IAsyncDisposable
         _hasher.HashPassword(Arg.Any<string>()).Returns("hashed");
         return new AdministrationService(
             _dbContext,
-            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), null!, null!, _hasher, Substitute.For<IPasswordPolicyValidator>(),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), null!, _hasher, Substitute.For<IPasswordPolicyValidator>(),
             Substitute.For<IAuthorizationService>(), _sessions, _hubRevocations,
             Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All, Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>(), SignInAudits.Recorded);
     }

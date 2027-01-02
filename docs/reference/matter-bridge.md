@@ -33,7 +33,7 @@ backend runs the link as a single-owner unit, and the gateway accepts one sessio
 
 The bridge acts as a single fixed household identity chosen by the operator. It projects the devices visible to that
 identity, intersected with the exposure flag and the eligible types, and runs every inbound command and scene
-activation as that identity.
+activation as that identity. That user cannot be deleted, even while the bridge is off: choose another user first.
 
 A Matter fabric carries no user signal, only a fabric index, so per-fabric or per-user separation cannot be
 represented. The fabric index on an inbound command is kept for audit only. Anyone who can commission an ecosystem

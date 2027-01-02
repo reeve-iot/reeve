@@ -9,6 +9,7 @@ using NSubstitute;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Administration;
 using Reeve.Infrastructure.Automations;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
@@ -17,7 +18,6 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.IntegrationTests.Devices;
-using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -385,12 +385,8 @@ public sealed class RemovedDeviceHoldDeliveryTests : IAsyncLifetime
 
         await using var scope = world.Main.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var removal = new UserPresenceDeviceRemoval(db, Substitute.For<IDeviceModelGate>(),
-            scope.ServiceProvider.GetRequiredService<IBusinessEvents>());
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        await removal.RemoveInTransactionAsync(userId, CancellationToken.None);
+        scope.ServiceProvider.GetRequiredService<IBusinessEvents>().Raise(db, new UserRemoved(userId, []));
         await db.SaveChangesAsync();
-        await transaction.CommitAsync();
     }
 
     private async Task PurgeAsync()

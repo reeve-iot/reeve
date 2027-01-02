@@ -103,7 +103,7 @@ A raise marked "only while open" changes an open alert and does nothing to a res
 
 ### Settings
 
-The setting is the `alerts`/`delivery` row of `core.runtime_settings`: a threshold (`Warning`, `Error` or `Critical`) and up to 20 sink instance ids. When it is absent or invalid, delivery is off (threshold `Error`, no sinks). Deleting a plugin instance removes its id from the setting in the same transaction, so a deleted sink never fails a raise. A selection of nothing but deleted sinks sends nothing. Changing the settings writes the audit entry `alerts.delivery_changed` with the threshold and the sink ids.
+The setting is the `alerts`/`delivery` row of `core.runtime_settings`: a threshold (`Warning`, `Error` or `Critical`) and up to 20 sink instance ids. When it is absent or invalid, delivery is off (threshold `Error`, no sinks). Deleting a plugin instance removes its id from the setting right after the delete; a sink id that names no instance sends nothing, so a deleted sink never fails a raise. A selection of nothing but deleted sinks sends nothing. Changing the settings writes the audit entry `alerts.delivery_changed` with the threshold and the sink ids.
 
 ### Outbox
 

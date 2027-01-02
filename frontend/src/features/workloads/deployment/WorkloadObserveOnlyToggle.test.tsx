@@ -36,22 +36,17 @@ describe('WorkloadObserveOnlyToggle', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('posts the id + the flipped value and invalidates the workloads root on success', async () => {
+  it('posts the id + the flipped value', async () => {
     const spy = vi
       .spyOn(apiClient.workloads, 'setObserveOnly')
       .mockResolvedValue({ workloadInstanceId: ID, state: 'Healthy', message: null })
 
-    const { invalidateSpy } = wrap(
-      <WorkloadObserveOnlyToggle id={ID} observeOnly={false} canManage={true} />,
-    )
+    wrap(<WorkloadObserveOnlyToggle id={ID} observeOnly={false} canManage={true} />)
 
     await userEvent.click(screen.getByTestId('workload-observe-only-toggle'))
 
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
     expect(spy).toHaveBeenCalledWith(ID, true)
-    await waitFor(() =>
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['workloads'] }),
-    )
   })
 
   it('posts false when toggled OFF from an observing state', async () => {

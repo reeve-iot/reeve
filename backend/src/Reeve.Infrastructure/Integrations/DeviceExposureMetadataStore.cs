@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Generations;
+using Reeve.Application.Integrations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
@@ -88,14 +89,14 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
         var sql = valueJson is null
             ? $$"""
               INSERT INTO integration.device_cloud_exposure AS t (logical_device_id, plugin_instance_id, metadata_json, updated_at_utc)
-              VALUES ({0}, {1}, jsonb_build_object(), {2})
+              SELECT {0}, p."Id", jsonb_build_object(), {2} FROM integration.plugin_instances AS p WHERE p."Id" = {1} FOR KEY SHARE
               ON CONFLICT (logical_device_id) DO UPDATE
               SET metadata_json = {{Current}} - {3}::text, updated_at_utc = EXCLUDED.updated_at_utc
               RETURNING t.metadata_json::text AS "Value"
               """
             : $$"""
               INSERT INTO integration.device_cloud_exposure AS t (logical_device_id, plugin_instance_id, metadata_json, updated_at_utc)
-              VALUES ({0}, {1}, jsonb_build_object({3}::text, {4}::jsonb), {2})
+              SELECT {0}, p."Id", jsonb_build_object({3}::text, {4}::jsonb), {2} FROM integration.plugin_instances AS p WHERE p."Id" = {1} FOR KEY SHARE
               ON CONFLICT (logical_device_id) DO UPDATE
               SET metadata_json = {{Current}} || EXCLUDED.metadata_json, updated_at_utc = EXCLUDED.updated_at_utc
               RETURNING t.metadata_json::text AS "Value"
@@ -105,14 +106,16 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
             : [logicalDeviceId, owningPluginInstanceId, now.UtcDateTime, key, valueJson];
         var persisted = await db.WritingAsync(Exposure(logicalDeviceId), () => db.Database.SqlQueryRaw<string>(sql, arguments).ToListAsync(ct))
             .ConfigureAwait(false);
-        return JsonDocument.Parse(persisted[0]);
+        return persisted is [var blob]
+            ? JsonDocument.Parse(blob)
+            : throw new IntegrationConfigurationException("The plugin instance of this device was removed. Try again.");
     }
 
     public async Task ReplacePluginKeysAsync(Guid logicalDeviceId, Guid pluginInstanceId, string? pluginMetadataJson, DateTimeOffset now, CancellationToken ct)
     {
         const string Sql = $$"""
             INSERT INTO integration.device_cloud_exposure AS t (logical_device_id, plugin_instance_id, metadata_json, updated_at_utc)
-            VALUES ({0}, {1}, {2}::jsonb, {3})
+            SELECT {0}, p."Id", {2}::jsonb, {3} FROM integration.plugin_instances AS p WHERE p."Id" = {1} FOR KEY SHARE
             ON CONFLICT (logical_device_id) DO UPDATE
             SET plugin_instance_id = EXCLUDED.plugin_instance_id,
                 updated_at_utc = EXCLUDED.updated_at_utc,
@@ -148,22 +151,27 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
     }
 
     public static async Task ReleasePluginInstanceAsync(
-        ReeveDbContext db, Guid pluginInstanceId, IReadOnlyCollection<Guid> devicesBeingDeleted, DateTimeOffset now, CancellationToken ct)
+        ReeveDbContext db, Guid pluginInstanceId, DateTimeOffset now, CancellationToken ct)
     {
-        var skipped = devicesBeingDeleted.ToArray();
         const string Sql = $$"""
             WITH removed AS (
                 DELETE FROM integration.device_cloud_exposure AS t
-                WHERE t.plugin_instance_id = {0} AND t.logical_device_id <> ALL({1})
+                WHERE t.plugin_instance_id = {0}
                 RETURNING t.logical_device_id, t.metadata_json
+            ), present AS MATERIALIZED (
+                SELECT p."Id" FROM integration.plugin_instances AS p
+                WHERE p."Id" <> {0} AND p."Id" IN (
+                    SELECT s."PluginInstanceId" FROM core.device_sources AS s
+                    JOIN removed AS r ON r.logical_device_id = s."LogicalDeviceId")
+                FOR KEY SHARE
             )
             INSERT INTO integration.device_cloud_exposure (logical_device_id, plugin_instance_id, metadata_json, updated_at_utc)
-            SELECT r.logical_device_id, o.owner_id, {{KeptOfRemoved}}, {2}
+            SELECT r.logical_device_id, o.owner_id, {{KeptOfRemoved}}, {1}
             FROM removed AS r
             JOIN (SELECT DISTINCT ON (s."LogicalDeviceId") s."LogicalDeviceId" AS device_id, s."PluginInstanceId" AS owner_id
                   FROM core.device_sources AS s
-                  JOIN integration.plugin_instances AS p ON p."Id" = s."PluginInstanceId"
-                  WHERE s."PluginInstanceId" <> {0} AND s."LogicalDeviceId" IS NOT NULL
+                  JOIN present AS p ON p."Id" = s."PluginInstanceId"
+                  WHERE s."LogicalDeviceId" IS NOT NULL
                   ORDER BY s."LogicalDeviceId", s."Priority", s."Id") AS o ON o.device_id = r.logical_device_id
             WHERE {{KeptOfRemoved}} IS NOT NULL
             """;
@@ -172,13 +180,12 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db) : IDeviceE
             throw new InvalidOperationException("Releasing an instance's exposure runs inside the removal's transaction.");
         }
 
-        await db.WritingAsync(Exposure(null), () => db.Database.ExecuteSqlRawAsync(Sql, [pluginInstanceId, skipped, now.UtcDateTime], ct))
+        await db.WritingAsync(Exposure(null), () => db.Database.ExecuteSqlRawAsync(Sql, [pluginInstanceId, now.UtcDateTime], ct))
             .ConfigureAwait(false);
 
         var rewritten = db.ChangeTracker.Entries<DeviceCloudExposure>()
             .Where(entry => entry.State != EntityState.Deleted
-                && entry.Entity.PluginInstanceId == pluginInstanceId
-                && !skipped.Contains(entry.Entity.LogicalDeviceId))
+                && entry.Entity.PluginInstanceId == pluginInstanceId)
             .ToList();
         foreach (var entry in rewritten)
         {

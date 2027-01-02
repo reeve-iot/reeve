@@ -9,6 +9,8 @@ public interface IDeviceHubConnection : IAsyncDisposable
 
     void On<T>(string methodName, Action<T> handler);
 
+    void On(string methodName, Action handler);
+
     Task StartAsync(CancellationToken cancellationToken);
 
     Task InvokeAsync(string methodName, object? argument, CancellationToken cancellationToken);

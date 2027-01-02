@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Link as RouterLink } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
@@ -14,7 +14,6 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import Tooltip from '@mui/material/Tooltip'
 import EditIcon from '@mui/icons-material/Edit'
-import { queryKeys } from '../../../lib/queryKeys'
 import { useAuthStore } from '../../auth/authStore'
 import { useDeviceCommandTarget } from '../commandTarget'
 
@@ -71,7 +70,6 @@ function ChannelRenameDialog({
   initialName: string
   onClose: () => void
 }) {
-  const queryClient = useQueryClient()
   const commands = useDeviceCommandTarget()
   const [name, setName] = useState(initialName)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -80,10 +78,6 @@ function ChannelRenameDialog({
   const renameMutation = useMutation({
     mutationFn: (label: string | null) => commands.renameChannel(deviceId, channelKey, label),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: commands.invalidateKeyFor(deviceId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       onClose()
     },
     onError: (error) => setErrorMessage(error.message),

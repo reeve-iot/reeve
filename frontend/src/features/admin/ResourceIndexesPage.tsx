@@ -29,7 +29,6 @@ import EditIcon from '@mui/icons-material/Edit'
 import SyncIcon from '@mui/icons-material/Sync'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { ApiError } from '../../lib/http'
 import type {
@@ -44,6 +43,9 @@ import { ManagedSection, ManagedSwitch } from '../../components/ManagedSection'
 import { useCanManageIntegrations, useIsCapabilityOn, useIsFeatureManaged } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { featureKeys } from '../../contracts/featureKeys'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 function AddIndexDialog({
   open,
@@ -63,7 +65,6 @@ function AddIndexDialog({
   const addMutation = useMutation({
     mutationFn: (req: AddResourceIndexRequest) => apiClient.resourceIndexes.addIndex(req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
       handleClose()
     },
   })
@@ -185,8 +186,8 @@ function EditIndexDialog({
   const updateMutation = useMutation({
     mutationFn: (req: UpdateResourceIndexRequest) =>
       apiClient.resourceIndexes.updateIndex(index!.id, req),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.resourceIndexes, saved)
       onClose()
     },
   })
@@ -285,7 +286,6 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
   const addMutation = useMutation({
     mutationFn: () => apiClient.repositoryCredentials.create(request),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositoryCredentials })
       handleClose()
     },
   })
@@ -372,7 +372,6 @@ function RepositoryCredentialsSection({
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.repositoryCredentials.remove(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositoryCredentials })
       setDeleteTarget(null)
     },
   })
@@ -484,7 +483,7 @@ export function ResourceIndexesPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
   const [syncingIds, setSyncingIds] = useState<Set<string>>(new Set())
 
-  const indexesQuery = useQuery({
+  const indexesQuery = useSeedQuery({
     queryKey: queryKeys.resourceIndexes,
     queryFn: ({ signal }) => apiClient.resourceIndexes.getIndexes(signal),
   })
@@ -498,7 +497,6 @@ export function ResourceIndexesPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.resourceIndexes.deleteIndex(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
       setDeleteTarget(null)
     },
   })
@@ -506,24 +504,23 @@ export function ResourceIndexesPage() {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.resourceIndexes.updateIndex(id, { enabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.resourceIndexes, saved)
     },
   })
 
-  async function handleSync(id: string) {
-    setSyncingIds((prev) => new Set(prev).add(id))
-    try {
-      await apiClient.resourceIndexes.syncIndex(id)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
-    } finally {
+  const syncMutation = useMutation({
+    mutationFn: (id: string) => apiClient.resourceIndexes.syncIndex(id),
+    onMutate: (id) => setSyncingIds((prev) => new Set(prev).add(id)),
+    onSettled: (_data, _error, id) => {
       setSyncingIds((prev) => {
         const next = new Set(prev)
         next.delete(id)
         return next
       })
-    }
-  }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
+    },
+  })
 
   const indexes = indexesQuery.data ?? []
   const credentials = credentialsQuery.data ?? []
@@ -548,7 +545,7 @@ export function ResourceIndexesPage() {
       {managed && <ManagedFeatureNotice sx={{ mb: 2 }} />}
 
       {indexesQuery.isError && (
-        <Alert severity="error" sx={{ mb: 2 }}>
+        <Alert severity="error" action={<RetryButton onRetry={indexesQuery.refetch} />} sx={{ mb: 2 }}>
           Failed to load indexes
         </Alert>
       )}
@@ -617,7 +614,7 @@ export function ResourceIndexesPage() {
                         <IconButton
                           size="small"
                           disabled={syncingIds.has(index.id)}
-                          onClick={() => void handleSync(index.id)}
+                          onClick={() => syncMutation.mutate(index.id)}
                           aria-label="sync now"
                         >
                           {syncingIds.has(index.id) ? <CircularProgress size={16} /> : <SyncIcon fontSize="small" />}

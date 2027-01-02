@@ -32,6 +32,8 @@ using Reeve.Workloads.Abstractions.Update;
 using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Plugins.Operations;
 
+using Reeve.Infrastructure.IntegrationTests.BusinessEvents;
+
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
@@ -84,7 +86,6 @@ public sealed class PluginManagementServiceTests
         var pluginsOptions = new TestOptionsMonitor<PluginsOptions>(new PluginsOptions());
         var service = new PluginManagementService(
             dbContext,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry(secretProviders ?? []),
             pluginInstanceManager,
@@ -104,7 +105,7 @@ public sealed class PluginManagementServiceTests
             consentEnforcer: enforcer,
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), businessEvents: NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(issueRegistries), workloadWrites: new Reeve.Infrastructure.Workloads.Consent.WorkloadWriteTransaction(
+            flows: TestPluginFlows.InProcess(pluginInstanceManager), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(issueRegistries), workloadWrites: new Reeve.Infrastructure.Workloads.Consent.WorkloadWriteTransaction(
                 dbContext,
                 new Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext(
                     new DbContextOptionsBuilder<Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext>()
@@ -1404,6 +1405,7 @@ public sealed class PluginManagementServiceTests
         await dbContext.SaveAllAsync();
 
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, instanceId);
 
         var deviceId = logicalDevice.Id;
         dbContext.LogicalDevices.Any(d => d.Id == deviceId).Should().BeFalse();
@@ -1424,6 +1426,7 @@ public sealed class PluginManagementServiceTests
         await dbContext.SaveChangesAsync();
 
         await service.DeleteInstanceAsync(actorUserId, instance.Id, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, instance.Id);
 
         (await dbContext.PluginInstallations.CountAsync()).Should().Be(1, "deleting the last instance is not an uninstall");
     }
@@ -1577,6 +1580,7 @@ public sealed class PluginManagementServiceTests
         await dbContext.SaveAllAsync();
 
         await service.DeleteInstanceAsync(actorUserId, created.Id, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, created.Id);
 
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(p => p.Id == created.Id))
             .Should().BeFalse(because: "the instance must delete despite an exposure it created on another plugin's device");
@@ -1601,6 +1605,7 @@ public sealed class PluginManagementServiceTests
         await dbContext.SaveAllAsync();
 
         await service.DeleteInstanceAsync(actorUserId, writer.Id, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, writer.Id);
 
         var row = await dbContext.DeviceCloudExposures.AsNoTracking().SingleAsync(e => e.LogicalDeviceId == deviceId);
         row.PluginInstanceId.Should().Be(sourceInstanceId, "the row moves to a plugin that still sources the device");
@@ -1625,6 +1630,7 @@ public sealed class PluginManagementServiceTests
         await dbContext.SaveAllAsync();
 
         await service.DeleteInstanceAsync(actorUserId, writer.Id, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, writer.Id);
 
         (await dbContext.DeviceCloudExposures.AsNoTracking().AnyAsync(e => e.LogicalDeviceId == deviceId)).Should().BeFalse();
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(p => p.Id == writer.Id)).Should().BeFalse();
@@ -1646,6 +1652,7 @@ public sealed class PluginManagementServiceTests
         await dbContext.SaveAllAsync();
 
         await service.DeleteInstanceAsync(actorUserId, owner.Id, CancellationToken.None);
+        await TestEventDelivery.FollowInstanceRemovalAsync(dbContext, owner.Id);
 
         (await dbContext.LogicalDevices.AsNoTracking().AnyAsync(d => d.Id == deviceId)).Should().BeFalse();
         (await dbContext.DeviceCloudExposures.AsNoTracking().AnyAsync(e => e.LogicalDeviceId == deviceId)).Should().BeFalse();

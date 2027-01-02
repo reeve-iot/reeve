@@ -1467,10 +1467,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .WithOne()
                 .HasForeignKey<DeviceCloudExposure>(entity => entity.LogicalDeviceId)
                 .OnDelete(DeleteBehavior.Cascade);
-            builder.HasOne<PluginInstance>()
-                .WithMany()
-                .HasForeignKey(entity => entity.PluginInstanceId)
-                .OnDelete(DeleteBehavior.Restrict);
             builder.HasIndex(entity => entity.PluginInstanceId);
         });
 
@@ -1557,10 +1553,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.CreatedByUserId).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
-            builder.HasOne<User>()
-                .WithMany()
-                .HasForeignKey(entity => entity.CreatedByUserId)
-                .OnDelete(DeleteBehavior.Restrict);
+            builder.HasIndex(entity => entity.CreatedByUserId);
         });
 
         modelBuilder.Entity<WorkflowEnabledState>(builder =>

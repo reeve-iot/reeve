@@ -3,11 +3,13 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { useHasAnyPermission } from '../../auth/authStore'
 
+export const personalDashboardsQuery = {
+  queryKey: queryKeys.dashboards.personal,
+  queryFn: () => apiClient.dashboards.getPersonal(),
+}
+
 export function usePersonalDashboards() {
-  return useQuery({
-    queryKey: queryKeys.dashboards.personal,
-    queryFn: () => apiClient.dashboards.getPersonal(),
-  })
+  return useQuery(personalDashboardsQuery)
 }
 
 export function useCanViewSharedDashboards() {

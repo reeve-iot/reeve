@@ -1,7 +1,7 @@
 import { useYankedConfirm } from '../../ui/useYankedConfirm'
 import Chip from '@mui/material/Chip'
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -33,7 +33,6 @@ interface Props {
 }
 
 export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack }: Props) {
-  const queryClient = useQueryClient()
   const [pickedInstallationId, setPickedInstallationId] = useState<string | null>(null)
   const [draftDiscardPromptShown, setDraftDiscardPromptShown] = useState(false)
   const [draftDiscardConfirmed, setDraftDiscardConfirmed] = useState(false)
@@ -107,13 +106,6 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
         draftDiscardPromptShown && draftDiscardConfirmed ? true : undefined,
       ),
     onSuccess: (res) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintMarketplace() })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.blueprintDetails(installed.repositoryId, installed.blueprintSlug),
-      })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       onRolledBack(res.toVersion)
     },
     onError: (err: unknown) => {

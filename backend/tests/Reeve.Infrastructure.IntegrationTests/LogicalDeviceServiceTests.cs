@@ -43,7 +43,6 @@ public sealed class LogicalDeviceServiceTests
 
     private LogicalDeviceService CreateService(ReeveDbContext dbContext,
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
-        RecordingDefinitionAnnouncer? definitions = null,
         RecordingSourceSwitches? switches = null)
     {
         return new LogicalDeviceService(
@@ -53,7 +52,7 @@ public sealed class LogicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), switches ?? new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), switches ?? new RecordingSourceSwitches(), PluginViews.Over(dbContext));
     }
 
     private async Task SettleHoldAsync(string dbName, Guid automationId)
@@ -172,8 +171,7 @@ public sealed class LogicalDeviceServiceTests
     public async Task MergeAsync_merges_sources_and_deletes_source_aggregate()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(MergeAsync_merges_sources_and_deletes_source_aggregate));
-        var definitions = new RecordingDefinitionAnnouncer();
-        var service = CreateService(dbContext, definitions: definitions);
+        var service = CreateService(dbContext);
 
         var targetId = Guid.NewGuid();
         var sourceId = Guid.NewGuid();
@@ -187,7 +185,6 @@ public sealed class LogicalDeviceServiceTests
         var returnedId = await service.MergeAsync(targetId, sourceId);
 
         returnedId.Should().Be(targetId);
-        definitions.Announced.Should().Equal(targetId);
         var reloadedTarget = await dbContext.LogicalDevices.Include(d => d.Sources).SingleAsync(d => d.Id == targetId);
         reloadedTarget.Sources.Should().HaveCount(2);
         reloadedTarget.Sources.Should().Contain(s => s.ExternalId == "ext-2");

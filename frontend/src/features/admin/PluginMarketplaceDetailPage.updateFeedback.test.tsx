@@ -4,7 +4,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { apiClient } from '../../lib/api'
 import { server } from '../../test/server'
-import { queryClient } from '../../lib/queryClient'
 import { renderApp, warmUpRoute } from '../../test/render'
 import type {
   AutoUpdateSubscription,
@@ -191,22 +190,17 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     resolveInstall({ artifactRejectedReason: null })
   })
 
-  it('confirms completion with the new version and refreshes without a reload', async () => {
+  it('confirms completion with the new version', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     vi.spyOn(apiClient.pluginRepositories, 'install')
       .mockResolvedValue({ artifactRejectedReason: null } as never)
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
     await userEvent.click(await screen.findByTestId('user-update-btn'))
 
     expect(await screen.findByTestId('plugin-update-done')).toHaveTextContent('2.0.0')
-    await waitFor(() => {
-      const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey))
-      expect(keys.some((k) => k === '["plugins","instances"]')).toBe(true)
-    })
   })
 
   it('does not confirm success when the backend is too old for the new version', async () => {

@@ -22,7 +22,6 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     private static readonly DateTimeOffset Created = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private readonly IAuthorizationService _authorization = Substitute.For<IAuthorizationService>();
     private readonly ISystemClock _clock = Substitute.For<ISystemClock>();
-    private readonly RecordingDefinitionAnnouncer _definitions = new();
     private readonly ReeveDbContext _dbContext = new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
@@ -39,7 +38,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     private HouseholdService Service() => new(
         _dbContext,
         NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), _authorization, _clock, Options.Create(new BabyMonitorOptions()),
-        HomeConfigs.Over(_dbContext), Substitute.For<ICurrentUserAccessor>(), _definitions, StoredViews.Devices(_dbContext));
+        HomeConfigs.Over(_dbContext), Substitute.For<ICurrentUserAccessor>(), StoredViews.Devices(_dbContext));
 
     private async Task<LogicalDevice> SeedDeviceAsync()
     {
@@ -116,20 +115,6 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
             "Lamp", CriticalCapabilities: new Dictionary<string, bool> { [" "] = true }));
 
         await act.Should().ThrowAsync<ArgumentException>();
-    }
-
-    [Fact]
-    public async Task A_critical_change_announces_the_definition_and_a_rename_alone_does_not()
-    {
-        var device = await SeedDeviceAsync();
-
-        await Service().UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest("Renamed"));
-        var afterRename = _definitions.Announced.ToArray();
-        await Service().UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest(
-            "Renamed", CriticalCapabilities: new Dictionary<string, bool> { ["power"] = true }));
-
-        afterRename.Should().BeEmpty();
-        _definitions.Announced.Should().Equal(device.Id);
     }
 
     [Fact]

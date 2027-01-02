@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore } from '../auth/authStore'
@@ -16,9 +16,4 @@ export function useOnboardingStatus() {
   })
 
   return query
-}
-
-export function useInvalidateOnboardingStatus() {
-  const queryClient = useQueryClient()
-  return () => queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.status })
 }

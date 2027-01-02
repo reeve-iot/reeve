@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Automations;
 using Reeve.Mobile.Core.Abstractions;
@@ -16,6 +17,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
     public static readonly TimeSpan HiddenRetryDelay = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan InterruptionGrace = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan ChangeCollectWindow = TimeSpan.FromMilliseconds(100);
 
     private readonly ISessionManager sessionManager;
     private readonly ICookieSessionStore cookieSessionStore;
@@ -45,6 +47,10 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 
     private readonly Dictionary<Guid, DateTimeOffset> appliedAvailabilityStamps = [];
 
+    private readonly Lock changeGate = new();
+    private ServerChanges? collected;
+    private ITimer? changeTimer;
+
     private readonly Lock listRefreshGate = new();
     private ScheduledListRefresh? scheduledListRefresh;
 
@@ -69,7 +75,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 
     public event Action<DeviceStateChangedEvent>? DeviceStateChanged;
 
-    public event Action<DeviceDefinitionChangedEvent>? DeviceDefinitionChanged;
+    public event Action<ServerChanges>? DataChanged;
     public event Action<DeviceAvailabilityChangedEvent>? DeviceAvailabilityChanged;
     public event Action<DeviceCommandStatusChangedEvent>? DeviceCommandStatusChanged;
     public event Action<AutomationNotificationEvent>? AutomationNotificationReceived;
@@ -141,6 +147,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         DropScheduledListRefresh();
+        DropCollectedChanges();
         ConnectionLoop? loop;
         Task ended;
         bool interruptionEnded;
@@ -163,6 +170,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         }
 
         await ended.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        DropCollectedChanges();
     }
 
     public async ValueTask DisposeAsync()
@@ -245,7 +253,8 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         var hubUrl = new Uri(new Uri(sessionManager.BaseUrl), "/hubs/devices");
         var connection = connectionFactory.Create(hubUrl, cookieSessionStore.Container);
         connection.On<DeviceStateChangedEvent>("deviceStateChanged", e => mainThreadDispatcher.Post(() => DeviceStateChanged?.Invoke(e)));
-        connection.On<DeviceDefinitionChangedEvent>("deviceDefinitionChanged", e => mainThreadDispatcher.Post(() => DeviceDefinitionChanged?.Invoke(e)));
+        connection.On<ChangedFrame>("changed", OnChanged);
+        connection.On("changesMissed", OnChangesMissed);
         connection.On<DeviceAvailabilityChangedEvent>("deviceAvailabilityChanged", OnAvailabilityPush);
         connection.On<DeviceCommandStatusChangedEvent>("deviceCommandStatusChanged", e => mainThreadDispatcher.Post(() => DeviceCommandStatusChanged?.Invoke(e)));
         connection.On<AutomationNotificationEvent>("notification", e => mainThreadDispatcher.Post(() => AutomationNotificationReceived?.Invoke(e)));
@@ -395,6 +404,68 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         }
     }
 
+    private void OnChanged(ChangedFrame frame)
+    {
+        if (!Enum.TryParse<ChangeKind>(frame.Kind, out var kind))
+        {
+            return;
+        }
+
+        lock (changeGate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            if (collected is null)
+            {
+                collected = new ServerChanges();
+                changeTimer = timeProvider.CreateTimer(_ => OnChangesDue(), null, ChangeCollectWindow, Timeout.InfiniteTimeSpan);
+            }
+
+            collected.Add(kind, frame.Ids);
+        }
+    }
+
+    private void OnChangesDue()
+    {
+        ServerChanges? due;
+        lock (changeGate)
+        {
+            due = collected;
+            collected = null;
+            changeTimer?.Dispose();
+            changeTimer = null;
+        }
+
+        if (due is not null)
+        {
+            mainThreadDispatcher.Post(() => DataChanged?.Invoke(due));
+        }
+    }
+
+    private void DropCollectedChanges()
+    {
+        lock (changeGate)
+        {
+            collected = null;
+            changeTimer?.Dispose();
+            changeTimer = null;
+        }
+    }
+
+    private void OnChangesMissed()
+    {
+        if (stream is { Unbroken: not null } state)
+        {
+            state.Unbroken = new object();
+        }
+
+        mainThreadDispatcher.Post(() => Resynchronised?.Invoke());
+        ScheduleListRefresh();
+    }
+
     private async Task ApplyStreamAsync()
     {
         await streamGate.WaitAsync().ConfigureAwait(false);
@@ -541,6 +612,8 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 
         Uncertain,
     }
+
+    private sealed record ChangedFrame(string? Kind, IReadOnlyList<Guid>? Ids);
 
     private sealed class ScheduledListRefresh
     {

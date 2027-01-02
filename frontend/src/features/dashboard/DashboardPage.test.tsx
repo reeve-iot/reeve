@@ -5,6 +5,9 @@ import { renderApp, renderWithDataRouter, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { buildUser, testIds } from '../../test/fixtures'
 import { apiClient } from '../../lib/api'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
+import { changesFrom } from '../../test/changes'
 import { useAuthStore } from '../auth/authStore'
 import { navigationGroups } from '../layout/navConfig'
 import type { ViewMode } from '../viewMode/viewMode'
@@ -1272,5 +1275,120 @@ describe('DashboardPage — read-only in Basic', () => {
       expect(useDashboardStore.getState().draftDefinition).not.toBeNull()
       updatePersonal.mockRestore()
     })
+  })
+})
+
+describe('DashboardPage — editing while the dashboards change elsewhere', () => {
+  const personalRecord = (definitionJson: string, name = PERSONAL_NAME): Json =>
+    ({ id: PERSONAL_ID, name, definitionJson, sortOrder: 0, updatedAtUtc: '2026-08-04T10:00:00Z' })
+  const withText = (content: string) => JSON.stringify(definition(leaf('root', [textWidget('w1', 'Alpha', content)])))
+
+  function served() {
+    const state = {
+      record: personalRecord(withText('First layout')),
+      tabs: [{ dashboardId: PERSONAL_ID, dashboardType: 'personal', sortOrder: 0 }] as Json[],
+      held: null as Promise<void> | null,
+      failing: false,
+      saved: [] as { id: string; name: string; definitionJson: string }[],
+    }
+    seedSession('advanced')
+    serveDashboards()
+    server.use(
+      http.get('/api/dashboards/tabs', () => HttpResponse.json(state.tabs)),
+      http.get('/api/dashboards/personal', async () => {
+        await state.held
+        return state.failing ? new HttpResponse(null, { status: 500 }) : HttpResponse.json([state.record])
+      }),
+      http.put('/api/dashboards/personal/:id', async ({ request, params }) => {
+        const body = (await request.json()) as { name: string; definitionJson: string }
+        state.saved.push({ id: String(params.id), ...body })
+        return HttpResponse.json({ ...state.record, ...body })
+      }),
+    )
+    return state
+  }
+
+  function hold(state: ReturnType<typeof served>) {
+    let release = () => {}
+    state.held = new Promise<void>((resolve) => { release = resolve })
+    return release
+  }
+
+  const edit = () => screen.getByRole('button', { name: 'Edit dashboard' })
+
+  it('does not start editing from a layout that is being read again', async () => {
+    const state = served()
+    mountDashboard()
+    await screen.findByText('First layout')
+    const release = hold(state)
+    state.record = personalRecord(withText('Changed elsewhere'))
+
+    await changesFrom()('Preferences')
+
+    await waitFor(() => expect(edit()).toBeDisabled())
+    release()
+    await screen.findByText('Changed elsewhere')
+    expect(edit()).toBeEnabled()
+  })
+
+  it('keeps the held layout with a way to try again when it cannot be read again', async () => {
+    const state = served()
+    mountDashboard()
+    await screen.findByText('First layout')
+    state.failing = true
+
+    await changesFrom()('Preferences')
+
+    const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 10_000 })
+    expect(screen.getByText('First layout')).toBeInTheDocument()
+    expect(edit()).toBeDisabled()
+
+    state.failing = false
+    fireEvent.click(retry)
+    await waitFor(() => expect(edit()).toBeEnabled())
+  })
+
+  it('keeps the edited layout on its own dashboard when the tabs are reordered elsewhere', async () => {
+    const state = served()
+    mountDashboard()
+    await screen.findByText('First layout')
+    await waitFor(() => expect(edit()).toBeEnabled())
+    fireEvent.click(edit())
+    expect(useDashboardStore.getState().isEditMode).toBe(true)
+    act(() => useDashboardStore.getState().removeWidget('root', 'w1'))
+    state.tabs = [
+      { dashboardId: SHARED_ID, dashboardType: 'shared', sortOrder: 0 },
+      { dashboardId: PERSONAL_ID, dashboardType: 'personal', sortOrder: 1 },
+    ]
+    state.record = personalRecord(withText('Changed elsewhere'))
+
+    await changesFrom()('Preferences')
+    await waitFor(() => expect(queryClient.getQueryData<Json[]>(queryKeys.dashboards.tabs)?.[0]?.dashboardId).toBe(SHARED_ID))
+
+    expect(screen.queryByText('First layout')).not.toBeInTheDocument()
+    expect(screen.queryByText('Shared content')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(state.saved).toHaveLength(1))
+    expect(state.saved[0].id).toBe(PERSONAL_ID)
+    expect(state.saved[0].definitionJson).not.toContain('Changed elsewhere')
+  })
+
+  it('renames a tab without writing back the layout held before a change elsewhere', async () => {
+    const state = served()
+    mountDashboard()
+    await screen.findByText('First layout')
+    const release = hold(state)
+    state.record = personalRecord(withText('Changed elsewhere'))
+    await changesFrom()('Preferences')
+    await waitFor(() => expect(edit()).toBeDisabled())
+
+    fireEvent.doubleClick(within(screen.getByTestId(DASHBOARD_TAB_BAR_TESTID)).getByText(PERSONAL_NAME))
+    const field = screen.getByDisplayValue(PERSONAL_NAME)
+    fireEvent.change(field, { target: { value: 'Renamed' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    release()
+
+    await waitFor(() => expect(state.saved).toHaveLength(1))
+    expect(state.saved[0]).toMatchObject({ name: 'Renamed', definitionJson: withText('Changed elsewhere') })
   })
 })

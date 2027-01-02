@@ -48,7 +48,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         IWorkflowDraftRewriter drafts,
         ILiveDeviceStates liveStates,
         IActiveSourceSwitches switches,
-        IDeviceDefinitionAnnouncer definitions,
         IConfigView<PluginConfig> pluginConfig,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
@@ -58,7 +57,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.clock = clock;
         this.liveStates = liveStates;
         this.switches = switches;
-        this.definitions = definitions;
         this.logger = logger;
         this.currentUserAccessor = currentUserAccessor;
         this.authorizationService = authorizationService;
@@ -74,7 +72,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly ISystemClock clock;
     private readonly ILiveDeviceStates liveStates;
     private readonly IActiveSourceSwitches switches;
-    private readonly IDeviceDefinitionAnnouncer definitions;
     private readonly ILogger<LogicalDeviceService> logger;
     private readonly ICurrentUserAccessor currentUserAccessor;
     private readonly IAuthorizationService authorizationService;
@@ -329,7 +326,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         await modelGate.SettleChannelLabelsAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         LogMergeOutcome(sourceLogicalDeviceId, targetId, repointed);
-        await AnnounceMergedAsync(target, previousActiveSourceId);
+        await AnnounceSwitchAsync(target, previousActiveSourceId);
 
         return targetId;
     }
@@ -857,7 +854,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             $"Channel names of physical device '{sourceId}' updated.",
             System.Text.Json.JsonSerializer.Serialize(new { sourceId, channelNames }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await definitions.AnnounceAsync([logicalDeviceId], CancellationToken.None);
     }
 
     private const int MaxChannelNameLength = 200;
@@ -947,20 +943,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         return aggregate;
     }
 
-    private Task AnnounceMergedAsync(LogicalDevice target, Guid? previousActiveSourceId) =>
-        ActiveSourceSelection.Switched(previousActiveSourceId, target.ActiveSourceId)
-            ? switches.AnnounceAsync([target.Id])
-            : definitions.AnnounceAsync([target.Id]);
-
-    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId)
-    {
-        if (ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId))
-        {
-            return switches.AnnounceAsync([device.Id]);
-        }
-
-        return device.ActiveSourceId is null ? definitions.AnnounceAsync([device.Id]) : Task.CompletedTask;
-    }
+    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId) =>
+        ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId)
+            ? switches.AnnounceAsync([device.Id])
+            : Task.CompletedTask;
 
     private async Task EnsureCanViewAsync(Guid logicalDeviceId, CancellationToken ct)
     {

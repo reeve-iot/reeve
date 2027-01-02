@@ -1,12 +1,15 @@
+using System.Net;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Abstractions;
+using Reeve.Mobile.Core.Services;
 
 namespace Reeve.Mobile.Core.Devices;
 
 public sealed class DeviceList : IDisposable
 {
-    public static readonly TimeSpan CurrentWithStream = TimeSpan.FromMinutes(15);
+    public const int MostReadOneByOne = 5;
 
     public static readonly TimeSpan CurrentWithoutStream = TimeSpan.FromMinutes(1);
 
@@ -28,6 +31,8 @@ public sealed class DeviceList : IDisposable
     private long answeredFrom;
     private int runningReads;
     private int timesForgotten;
+    private long staleSince;
+    private readonly Dictionary<Guid, long> readFrom = [];
 
     public DeviceList(
         IReeveApiClient apiClient,
@@ -43,7 +48,7 @@ public sealed class DeviceList : IDisposable
         this.timeProvider = timeProvider;
 
         updatesClient.DeviceStateChanged += OnStateChanged;
-        updatesClient.DeviceDefinitionChanged += OnDefinitionChanged;
+        updatesClient.DataChanged += OnDataChanged;
         updatesClient.DeviceAvailabilityChanged += OnAvailabilityChanged;
         sessionService.SessionChanged += OnSessionChanged;
     }
@@ -75,15 +80,15 @@ public sealed class DeviceList : IDisposable
         {
             var detail = await apiClient.GetDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
             var readAt = timeProvider.GetUtcNow();
-            ListedDevice Merge(ListedDevice entry) => new(
-                DeviceSummaryPatch.Apply(entry.Summary, detail),
-                detail.AvailabilityDescriptor is null ? entry.DescriptorReadAtUtc : readAt);
+            ListedDevice Merge(ListedDevice entry) => new(DeviceSummaryPatch.Apply(entry.Summary, detail), readAt);
 
             lock (gate)
             {
-                var applies = forgottenBefore == timesForgotten && number > answeredFrom;
+                var applies = forgottenBefore == timesForgotten && number > answeredFrom
+                    && number > readFrom.GetValueOrDefault(deviceId);
                 if (applies)
                 {
+                    readFrom[deviceId] = number;
                     if (runningReads > 1)
                     {
                         log.Add(new LoggedChange(number, deviceId, Merge));
@@ -147,6 +152,7 @@ public sealed class DeviceList : IDisposable
             running = null;
             heldFor = null;
             log.Clear();
+            readFrom.Clear();
             timesForgotten++;
             Volatile.Write(ref snapshot, new DeviceListSnapshot.Empty());
             if (!held && abandoned is null)
@@ -162,7 +168,7 @@ public sealed class DeviceList : IDisposable
     public void Dispose()
     {
         updatesClient.DeviceStateChanged -= OnStateChanged;
-        updatesClient.DeviceDefinitionChanged -= OnDefinitionChanged;
+        updatesClient.DataChanged -= OnDataChanged;
         updatesClient.DeviceAvailabilityChanged -= OnAvailabilityChanged;
         sessionService.SessionChanged -= OnSessionChanged;
     }
@@ -192,7 +198,8 @@ public sealed class DeviceList : IDisposable
                 }
 
                 fetch = running;
-                joins = started is not null || ReferenceEquals(fetch.Stream, updatesClient.UnbrokenStream);
+                joins = started is not null
+                    || (ReferenceEquals(fetch.Stream, updatesClient.UnbrokenStream) && fetch.Number > staleSince);
                 if (joins)
                 {
                     fetch.Readers++;
@@ -300,24 +307,104 @@ public sealed class DeviceList : IDisposable
 
     private bool IsCurrent(DeviceListSnapshot.Answered held)
     {
-        var age = timeProvider.GetUtcNow() - held.FetchedAt;
+        if (answeredFrom <= staleSince)
+        {
+            return false;
+        }
+
         var stream = updatesClient.UnbrokenStream;
         return stream is null
-            ? age < CurrentWithoutStream
-            : ReferenceEquals(stream, held.Stream) && age < CurrentWithStream;
+            ? timeProvider.GetUtcNow() - held.FetchedAt < CurrentWithoutStream
+            : ReferenceEquals(stream, held.Stream);
     }
 
     private void OnStateChanged(DeviceStateChangedEvent e) =>
         Change(e.DeviceId, entry => entry with { Summary = DeviceSummaryPatch.Apply(entry.Summary, e) }, fromServer: true);
 
-    private void OnDefinitionChanged(DeviceDefinitionChangedEvent e)
-    {
-        var readAt = timeProvider.GetUtcNow();
-        Change(e.DeviceId, entry => new ListedDevice(DeviceSummaryPatch.Apply(entry.Summary, e), readAt), fromServer: true);
-    }
-
     private void OnAvailabilityChanged(DeviceAvailabilityChangedEvent e) =>
         Change(e.DeviceId, entry => entry with { Summary = DeviceSummaryPatch.Apply(entry.Summary, e) }, fromServer: true);
+
+    private void OnDataChanged(ServerChanges changes)
+    {
+        if (AffectsTheList(changes))
+        {
+            ReadAgain();
+            return;
+        }
+
+        if (changes.Of(ChangeKind.Device) is ChangedObjects.Some some)
+        {
+            foreach (var deviceId in some.Ids)
+            {
+                _ = ReadChangedAsync(deviceId);
+            }
+        }
+    }
+
+    private bool AffectsTheList(ServerChanges changes) =>
+        changes.Has(ChangeKind.Room)
+        || (sessionService.CurrentUser is { } user && changes.Concerns(ChangeKind.Access, user.Id))
+        || changes.Of(ChangeKind.Device) switch
+        {
+            ChangedObjects.All => true,
+            ChangedObjects.Some some => some.Ids.Count > MostReadOneByOne || some.Ids.Any(id => Current.Find(id) is null),
+            _ => false,
+        };
+
+    private void ReadAgain()
+    {
+        lock (gate)
+        {
+            if (snapshot is DeviceListSnapshot.Empty && running is null)
+            {
+                return;
+            }
+
+            staleSince = ++lastNumber;
+        }
+
+        _ = ReadStaleListAsync();
+    }
+
+    private async Task ReadStaleListAsync()
+    {
+        var forgotten = timesForgotten;
+        await ChangedRead.OnceMoreAsync(() => forgotten == timesForgotten ? GetAsync() : Task.CompletedTask, timeProvider)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private async Task ReadChangedAsync(Guid deviceId)
+    {
+        var forgotten = timesForgotten;
+        await ChangedRead.OnceMoreAsync(() => ReadOneChangedAsync(deviceId, forgotten), timeProvider)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private async Task ReadOneChangedAsync(Guid deviceId, int forgotten)
+    {
+        if (forgotten != timesForgotten)
+        {
+            return;
+        }
+
+        try
+        {
+            await ReadDeviceAsync(deviceId).ConfigureAwait(false);
+        }
+        catch (ApiException exception) when (exception.StatusCode == (int)HttpStatusCode.NotFound)
+        {
+            ReadAgain();
+        }
+        catch (Exception)
+        {
+            lock (gate)
+            {
+                staleSince = ++lastNumber;
+            }
+
+            throw;
+        }
+    }
 
     private void Change(Guid deviceId, Func<ListedDevice, ListedDevice> change, bool fromServer)
     {

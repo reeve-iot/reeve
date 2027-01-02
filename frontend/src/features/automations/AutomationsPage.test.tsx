@@ -377,6 +377,99 @@ describe('AutomationsPage', () => {
     expect(await screen.findByText(`Automation "${summary.name}" saved.`)).toBeInTheDocument()
   })
 
+  describe('opening an automation again', () => {
+    const stored = {
+      ...automationsFixture[0],
+      inputParametersJson: null,
+      createdByUserId: testIds.adminUser,
+      createdAtUtc: '2026-04-09T10:00:00Z',
+      triggers: [],
+    }
+    const id = stored.id
+    let current = stored
+    let failing = false
+
+    beforeEach(() => {
+      current = stored
+      failing = false
+      vi.spyOn(apiClient.automations, 'list').mockResolvedValue(automationsFixture)
+      vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
+      vi.spyOn(apiClient.workflows, 'list').mockResolvedValue(workflowsFixture)
+      vi.spyOn(apiClient.triggerTypes, 'list').mockResolvedValue(triggerTypesFixture)
+      vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
+      vi.spyOn(apiClient.automations, 'get').mockImplementation(async () => {
+        if (failing) throw new Error('The server did not answer')
+        return current as never
+      })
+    })
+
+    const open = async () => userEvent.click(await screen.findByTestId('automation-edit-button'))
+    const close = async () => userEvent.click(await screen.findByRole('button', { name: /^cancel$/i }))
+    const nameField = () => screen.findByRole('textbox', { name: /^name/i })
+    const changeElsewhere = async (name: string) => {
+      current = { ...stored, name }
+      await changesFrom()('Automation', [id])
+      await vi.waitFor(() => expect(queryClient.getQueryState(queryKeys.automation(id))?.isInvalidated).toBe(true))
+    }
+
+    it('shows what changed while the form was closed', async () => {
+      await renderApp({ path: '/app/automations' })
+      await open()
+      expect(await nameField()).toHaveValue(stored.name)
+      await close()
+
+      await changeElsewhere('Renamed elsewhere')
+      await open()
+
+      expect(await nameField()).toHaveValue('Renamed elsewhere')
+    })
+
+    it('shows the own save when reopened at once', async () => {
+      vi.spyOn(apiClient.automations, 'update').mockResolvedValue({ ...stored, name: 'Saved name' } as never)
+      await renderApp({ path: '/app/automations' })
+      await open()
+      await userEvent.clear(await nameField())
+      await userEvent.type(await nameField(), 'Saved name')
+      await userEvent.click(screen.getByRole('button', { name: /update automation/i }))
+      await screen.findByText('Automation "Saved name" saved.')
+
+      await open()
+
+      expect(await nameField()).toHaveValue('Saved name')
+    })
+
+    it('keeps what is typed when the automation changes while the form is open', async () => {
+      await renderApp({ path: '/app/automations' })
+      await open()
+      await userEvent.clear(await nameField())
+      await userEvent.type(await nameField(), 'Half typed')
+
+      current = { ...stored, name: 'Renamed elsewhere' }
+      await changesFrom()('Automation', [id])
+      await vi.waitFor(() => expect(queryClient.getQueryData<typeof stored>(queryKeys.automation(id))?.name).toBe('Renamed elsewhere'))
+
+      expect(await nameField()).toHaveValue('Half typed')
+    })
+
+    it('offers to try again, not the old values, when the new answer cannot be read', async () => {
+      await renderApp({ path: '/app/automations' })
+      await open()
+      await nameField()
+      await close()
+      await changeElsewhere('Renamed elsewhere')
+      failing = true
+
+      await open()
+
+      const retry = await screen.findByRole('button', { name: /try again/i }, { timeout: 10_000 })
+      expect(screen.queryByRole('textbox', { name: /^name/i })).not.toBeInTheDocument()
+
+      failing = false
+      await userEvent.click(retry)
+      expect(await nameField()).toHaveValue('Renamed elsewhere')
+    })
+  })
+
   describe('device-model findings', () => {
     const deviceId = '99999999-9999-4999-8999-999999999999'
     const finding = {
@@ -483,6 +576,7 @@ describe('AutomationsPage', () => {
 
       await userEvent.click(toggle)
 
+      await changesFrom()('Automation')
       await waitFor(() => expect(toggle).not.toBeChecked())
       expect(setEnabled).toHaveBeenLastCalledWith(testIds.testAutomation, { isEnabled: false })
       expect(screen.getByText(modelSentence)).toBeInTheDocument()
@@ -491,6 +585,7 @@ describe('AutomationsPage', () => {
       await waitFor(() => expect(toggle).toBeEnabled())
       await userEvent.click(toggle)
 
+      await changesFrom()('Automation')
       await waitFor(() => expect(toggle).toBeChecked())
       expect(setEnabled).toHaveBeenLastCalledWith(testIds.testAutomation, { isEnabled: true })
       expect(screen.getByText('On hold')).toBeInTheDocument()

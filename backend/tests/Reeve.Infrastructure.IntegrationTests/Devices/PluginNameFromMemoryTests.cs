@@ -55,7 +55,6 @@ public sealed class PluginNameFromMemoryTests(LiveDeviceWorld world) : IClassFix
                 new NoWorkflowDraftRewrites(),
                 world.States,
                 new RecordingSourceSwitches(),
-                new RecordingDefinitionAnnouncer(),
                 plugins)
             .GetByIdAsync(device.DeviceId);
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useForm, useWatch, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
@@ -26,10 +26,12 @@ import {
 } from '../../../contracts/generated/dashboards'
 import { type UpsertTariffComponentRequest, upsertTariffComponentRequestSchema } from '../../../contracts/utilityContracts'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import { DECIMAL_INVALID_MESSAGE } from '../../../lib/decimal'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
 import { componentTypeLabel } from '../tariffVariableKinds'
+import { markForSeeding } from '../../../lib/useSeedQuery'
+import { queryKeys } from '../../../lib/queryKeys'
+import { queryClient } from '../../../lib/queryClient'
 
 const baseFormSchema = upsertTariffComponentRequestSchema.extend({ fixedValue: z.union([z.number(), z.nan()]).nullable() })
 type ComponentForm = z.infer<typeof baseFormSchema>
@@ -90,7 +92,6 @@ interface TariffComponentDialogProps {
 }
 
 export function TariffComponentDialog({ open, onClose, plan, initialData }: TariffComponentDialogProps) {
-  const queryClient = useQueryClient()
   const [saveError, setSaveError] = useState<string | null>(null)
   const {
     control,
@@ -122,8 +123,8 @@ export function TariffComponentDialog({ open, onClose, plan, initialData }: Tari
     mutationFn: (data: UpsertTariffComponentRequest) =>
       apiClient.utility.tariffs.upsertComponent(plan.id, initialData?.id ?? null, data),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.utility.tariff(plan.id))
       setSaveError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
       onClose()
       reset()
     },

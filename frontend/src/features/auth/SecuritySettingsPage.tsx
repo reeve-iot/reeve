@@ -1,5 +1,5 @@
 import { useState, type Dispatch, type SetStateAction } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import AlertTitle from '@mui/material/AlertTitle'
 import Box from '@mui/material/Box'
@@ -479,7 +479,6 @@ function defaultSecurityTab(status: TotpStatusResponse): SecurityTab {
 }
 
 export function SecuritySettingsPage() {
-  const queryClient = useQueryClient()
   const [chosenTab, setChosenTab] = useState<SecurityTab | null>(null)
   const [enrollOpen, setEnrollOpen] = useState(false)
   const [disableOpen, setDisableOpen] = useState(false)
@@ -649,7 +648,6 @@ export function SecuritySettingsPage() {
     mutationFn: (payload: { password: string; stepUpToken: string }) =>
       apiClient.auth.disable2fa({ currentPassword: payload.password, stepUpToken: payload.stepUpToken }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
       setDisableOpen(false)
       setCurrentPassword('')
       setDisableError(null)
@@ -667,7 +665,6 @@ export function SecuritySettingsPage() {
         stepUpToken: payload.stepUpToken,
       }),
     onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
       setRegenerateOpen(false)
       setRegeneratePassword('')
       setRegenerateError(null)
@@ -695,8 +692,6 @@ export function SecuritySettingsPage() {
       })
     },
     onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
       setWaAddOpen(false)
       setWaFriendlyName('')
       setWaAddError(null)
@@ -732,7 +727,6 @@ export function SecuritySettingsPage() {
     mutationFn: ({ id, password, stepUpToken }: { id: string; password: string; stepUpToken: string }) =>
       apiClient.auth.revokeWebAuthnCredential(id, { currentPassword: password, stepUpToken }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
       setWaRevokeOpen(null)
       setWaRevokePassword('')
       setWaRevokeError(null)
@@ -747,7 +741,6 @@ export function SecuritySettingsPage() {
     mutationFn: ({ id, friendlyName }: { id: string; friendlyName: string }) =>
       apiClient.auth.renameWebAuthnCredential(id, { friendlyName }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
       setWaRenameOpen(null)
       setWaRenameValue('')
     },
@@ -771,7 +764,6 @@ export function SecuritySettingsPage() {
     setSavedCodesChecked(false)
     setCopyOutcome(null)
     setEnrollError(null)
-    void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
   }
 
   function handleVerifyEnroll() {

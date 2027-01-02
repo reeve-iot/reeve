@@ -325,7 +325,7 @@ public sealed class WriteSettlementTests
         authorization.GetEffectiveDeviceAccessAsync(userId, device, Arg.Any<CancellationToken>())
             .Returns(new EffectiveDeviceAccessResponse(device, true, true, "test", null));
         var household = new HouseholdService(db, Substitute.For<IBusinessEvents>(), authorization, Clock(),
-            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(db));
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), StoredViews.Devices(db));
         UpdateDeviceMetadataRequest Label(string? name) =>
             new("Test", new Dictionary<string, string?> { ["switch.channels[7].isOn"] = name });
 

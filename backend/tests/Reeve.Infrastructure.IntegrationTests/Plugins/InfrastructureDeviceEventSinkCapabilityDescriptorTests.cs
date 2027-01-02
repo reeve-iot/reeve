@@ -248,8 +248,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         notifier.ClearReceivedCalls();
         await sink.DeviceCapabilitiesChangedAsync("outlet-quiet", BuildOutletDescriptor(), CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
-        await notifier.DidNotReceive().NotifyDeviceDefinitionChangedAsync(
-            Arg.Any<DeviceDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
 
         captured.Should().NotBeEmpty();
         captured.Should().NotBeEmpty().And.OnlyContain(push => push.LastSeenAtUtc == lastHeard);
@@ -290,14 +288,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         var roundTripped = source.CurrentState.CapabilityDescriptorJson!
             .Deserialize<CapabilityAvailabilityDescriptor>(CapabilityDescriptorSerialization.Options);
         roundTripped.Should().BeEquivalentTo(descriptor, "the persisted descriptor must deserialise back to the built one");
-
-        await notifier.Received(1).NotifyDeviceDefinitionChangedAsync(
-            Arg.Is<DeviceDefinitionChangedEvent>(e =>
-                e.DeviceId == deviceId
-                && e.AvailabilityDescriptor != null
-                && e.AvailabilityDescriptor.DeviceType == DeviceType.Outlet
-                && e.AvailabilityDescriptor.Capabilities.Count == descriptor.Capabilities.Count),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -307,7 +297,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         var clock = new TestClock(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
         var provider = CreateProvider(db, clock, notifier);
-        var definitions = DeviceDefinitions.Capture(notifier);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -333,7 +322,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         detail.AvailabilityDescriptor!.DeviceType.Should().Be(DeviceType.Outlet);
         detail.AvailabilityDescriptor.Capabilities.Should().BeEquivalentTo(descriptor.Capabilities);
         detail.Capabilities.Should().NotBeNull();
-        await definitions.Should().ContainSingle().Subject.ShouldEqualRestAsync(db, clock);
     }
 
     [Fact]
@@ -382,7 +370,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var captured = DeviceDefinitions.Capture(notifier);
         var provider = CreateProvider(db, clock, notifier);
 
         var instanceId = Guid.NewGuid();
@@ -410,13 +397,12 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
             "the persisted CapabilityDescriptorJson must stay the RAW driver descriptor (override must NOT be written)");
         storedLabels.Single(l => l.Index == 1).Label.Should().Be("Right");
 
-        var push = captured.Should().ContainSingle(e => e.DeviceId == deviceId).Subject;
+        var push = await DeviceDefinitions.ReadAsync(db, clock, deviceId);
         var pushedLabels = ChannelLabelsOf(push.AvailabilityDescriptor!, "outlet.channels");
         pushedLabels.Single(l => l.Index == 0).Label.Should().Be("Kitchen Plug",
             "the outbound descriptor must carry the operator's per-gang friendly name");
         pushedLabels.Single(l => l.Index == 1).Label.Should().Be("Right",
             "an un-overridden gang keeps the driver label");
-        await push.ShouldEqualRestAsync(db, clock);
     }
 
     [Fact]
@@ -426,7 +412,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         var clock = new TestClock(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
         var provider = CreateProvider(db, clock, notifier);
-        var definitions = DeviceDefinitions.Capture(notifier);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -467,7 +452,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         stored.Capabilities.Single(c => c.Key == "camera.streamState").AllowedTokens.Should().BeEquivalentTo(
             ["idle", "streaming", "unavailable"],
             "the Enum tokens are the driver's set narrowed against the canonical catalog");
-        await definitions.Should().ContainSingle().Subject.ShouldEqualRestAsync(db, clock);
     }
 
     [Fact]
@@ -633,12 +617,11 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var definitions = DeviceDefinitions.Capture(notifier);
         var provider = CreateProvider(db, clock, notifier);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
-        var (_, activeSourceId, standbySourceId) =
+        var (deviceId, activeSourceId, standbySourceId) =
             SeedTwoSourceDevice(db, instanceId, "Light", "light-active", "light-standby", clock.UtcNow);
 
         await using var sink = CreateSink(provider, instanceId, clock, notifier);
@@ -647,26 +630,24 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
             .Number("light.colorTemperature", controllable: true)
             .Build(), CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
-        definitions.Clear();
 
         await sink.DeviceCapabilitiesChangedAsync("light-standby", CanonicalAvailability.For(DeviceType.Light)
             .Toggle("light.isOn", controllable: true)
             .Build(), CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
 
-        var standby = definitions.Should().ContainSingle().Subject;
+        var standby = await DeviceDefinitions.ReadAsync(db, clock, deviceId);
         KeysOf(standby.AvailabilityDescriptor).Should().BeEquivalentTo(["light.isOn", "light.colorTemperature"],
             "the logical descriptor is the active source's, whichever source re-declared");
         KeysOf(standby.Sources.Single(source => source.DeviceSourceId == standbySourceId).AvailabilityDescriptor)
             .Should().BeEquivalentTo(["light.isOn"]);
 
-        definitions.Clear();
         await sink.DeviceCapabilitiesChangedAsync("light-active", CanonicalAvailability.For(DeviceType.Light)
             .Toggle("light.isOn", controllable: true)
             .Build(), CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
 
-        var active = definitions.Should().ContainSingle().Subject;
+        var active = await DeviceDefinitions.ReadAsync(db, clock, deviceId);
         KeysOf(active.AvailabilityDescriptor).Should().BeEquivalentTo(["light.isOn"],
             "a re-declaration by the active source IS the logical descriptor changing");
         KeysOf(active.Sources.Single(source => source.DeviceSourceId == activeSourceId).AvailabilityDescriptor)
@@ -674,14 +655,12 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
     }
 
     [Fact]
-    public async Task A_changed_declaration_sends_the_definition_before_the_values_and_the_values_carry_none()
+    public async Task A_changed_declaration_sends_values_that_carry_no_descriptor()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
         var sent = new System.Collections.Concurrent.ConcurrentQueue<object>();
-        notifier.NotifyDeviceDefinitionChangedAsync(Arg.Do<DeviceDefinitionChangedEvent>(sent.Enqueue), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
         notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(sent.Enqueue), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         var provider = CreateProvider(db, clock, notifier);
@@ -696,14 +675,13 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         await sink.DeviceCapabilitiesChangedAsync("outlet-order", BuildOutletDescriptor(), CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
 
-        sent.Select(message => message.GetType())
-            .Should().Equal(typeof(DeviceDefinitionChangedEvent), typeof(DeviceStateChangedEvent));
+        sent.Should().ContainSingle().Which.Should().BeOfType<DeviceStateChangedEvent>();
         System.Text.Json.JsonSerializer.Serialize(sent.Last(), System.Text.Json.JsonSerializerOptions.Web)
             .Should().NotContain("availabilityDescriptor").And.NotContain("sourceAvailabilityDescriptor");
     }
 
     [Fact]
-    public async Task The_definition_marks_the_capabilities_the_admin_flagged_critical()
+    public async Task A_read_marks_the_capabilities_the_admin_flagged_critical()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 9, 17, 8, 0, 0, TimeSpan.Zero));
@@ -712,7 +690,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(captured.Add), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         var provider = CreateProvider(db, clock, notifier);
-        var definitions = DeviceDefinitions.Capture(notifier);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -739,7 +716,7 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         await sink.WaitForSinkFlushAsync();
 
         captured.Where(e => e.DeviceId == deviceId).Should().HaveCount(2);
-        var capabilities = definitions.Should().ContainSingle(e => e.DeviceId == deviceId).Subject
+        var capabilities = (await DeviceDefinitions.ReadAsync(db, clock, deviceId))
             .AvailabilityDescriptor!.Capabilities.ToDictionary(c => c.Key);
         capabilities["light.isOn"].IsCritical.Should().BeTrue("the admin flagged it critical");
         capabilities["light.brightness"].IsCritical.Should().BeFalse();

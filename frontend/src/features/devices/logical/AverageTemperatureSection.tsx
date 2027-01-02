@@ -19,7 +19,6 @@ export function AverageTemperatureSection({ typed, canManage }: { typed: Device;
     mutationFn: (exclude: boolean) => apiClient.logicalDevices.setAverageTemperatureExclusion(typed.id, exclude),
     onSuccess: (_result, exclude) => {
       patchDevice(queryClient, typed.id, (device) => ({ ...device, excludeFromAverageTemperature: exclude }))
-      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setError(null)
     },
     onError: (failure: Error) => setError(failure.message || 'The setting could not be saved.'),

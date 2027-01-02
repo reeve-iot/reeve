@@ -70,6 +70,8 @@ public sealed class SignalRDeviceHubConnectionFactory : IDeviceHubConnectionFact
 
         public void On<T>(string methodName, Action<T> handler) => connection.On(methodName, handler);
 
+        public void On(string methodName, Action handler) => connection.On(methodName, handler);
+
         public Task StartAsync(CancellationToken cancellationToken) => connection.StartAsync(cancellationToken);
 
         public ValueTask DisposeAsync() => connection.DisposeAsync();

@@ -418,8 +418,9 @@ hard-deleted only through `LogicalDeviceRemoval`
   so they are removed and recreated under the target inside the same unit of work; the target wins any collision
   by construction, and a concurrent colliding write becomes a conflict response.
 - Deleting a plugin instance hard-deletes every logical device whose sources all belong to that instance,
-  with its command logs, scene actions, cloud exposures and per-device access overrides. The [history
-  sweep](#device-history-sweep) finds what is left. A device that also has a source from another plugin only loses that source. Removing the last instance of
+  with its command logs, cloud exposure and per-device access overrides
+  ([deleting a plugin instance](#deleting-a-plugin-instance)). The [history sweep](#device-history-sweep) finds what
+  is left. A device that also has a source from another plugin only loses that source. Removing the last instance of
   a plugin type also drops the recorded consent grant, so a re-install asks again and a hijacked plugin cannot
   reuse an old grant.
 - Uninstalling the plugin type cascades none of this. It is refused while any instance exists, and removes
@@ -427,6 +428,42 @@ hard-deleted only through `LogicalDeviceRemoval`
   destruction above stays behind the explicit per-instance delete.
 - The platform-owned system instance is excluded from ordinary instance deletion: deleting it would take
   every manually created or service-reported device with it while the row itself is re-seeded on the next boot.
+
+### Deleting a user
+
+The first transaction removes the user. Everything with a cascading foreign key goes with the row, including sign-in
+credentials, sessions, access tokens, access rules, dashboards, location history and geofences, so the user cannot sign
+in from then on. It raises `users.removed`, and each following domain removes its own rows in its own transaction
+([business events](cluster.md#business-events)):
+
+| Domain | Removes |
+|---|---|
+| Automations | The user's folders, as a folder deletion does: the automations and workflows filed in them move to the root. |
+| Devices | The user's presence devices. |
+| Locations | The geofence latches of the user and of the geofences the user created. |
+
+These rows have no foreign key that removes them. A write that adds a folder, a presence device or the Matter bridge's
+identity locks the user row first, so it cannot add one for a user who is gone.
+
+The audit log and the records of who created, installed or ran something keep the user's id.
+
+### Deleting a plugin instance
+
+The instance is marked Deleting and disabled, and its workloads are torn down. A delete that stops before the teardown
+is confirmed stays Deleting, shows its cause and is finished by deleting again. The next transaction removes the
+instance row with its status, cache, settings, sign-in tokens and, with the last instance of a development build, the
+grant and consent. Alerts, alert suppressions and queued deliveries go by foreign key. It raises
+`plugins.instance-removed`, and each following domain changes its own rows in its own transaction
+([business events](cluster.md#business-events)), in any order:
+
+| Domain | Does |
+|---|---|
+| Devices | Detaches the instance's sources and removes the devices left without one, as any device removal does. |
+| Exposure | Moves a device's cloud exposure to the best source of another instance, keeping the bridge's own keys, or removes it. |
+| Alerts | Takes the instance out of the alert delivery sinks. |
+
+Until a domain has followed, its rows name an instance that does not exist. Reeve stores no new device and no cloud
+exposure for such an instance, and a utility meter cannot be pointed at a device that only such instances feed.
 
 ### Device history sweep
 
@@ -465,7 +502,7 @@ long.
 | Delete a device | It backs a utility meter, the only restricting reference to the device table. A raw constraint violation is caught as a backstop, so a newly added restricting reference cannot surface as a server error. |
 | Delete a workflow | An automation binds it, a blueprint installation references it, or a run of it is unfinished. |
 | Delete a role | It is still assigned; the conflict names the affected user count. |
-| Delete a user | They own a scene, automation, helper, workflow or workflow version. The first three are backed by a restricting foreign key; the two workflow counts are not (see below). Their automation folders, the fourth restricting reference, never refuse it: a folder is private to its creator, so the deletion deletes the user's folders as a folder deletion does, moving the automations and workflows filed in them to the root. |
+| Delete a user | They own a scene, automation, helper, workflow or workflow version. The first three are backed by a restricting foreign key; the two workflow counts are not (see below). A meter reads from one of their presence devices, or the Matter bridge acts for them, also while the bridge is off. Automation folders never refuse it. |
 | Delete, disable or demote the last administrator | Always. |
 | Delete your own account | Always. |
 
@@ -478,8 +515,7 @@ author columns are plain `uuid`s, because those tables belong to a library that 
 For workflows and workflow versions the pre-check in `AdministrationService` is the entire refusal, and it is
 check-then-delete, so a workflow created between the count and the commit outlives its owner. Such a row breaks no
 read: every workflow query filters by owner, so an orphaned workflow becomes invisible rather than erroring. Closing the
-window would mean serialising the whole workflow write path against user deletion. Debug sessions are removed
-explicitly in the user-deletion path; their snapshots cascade, and neither removes the stored blobs.
+window would mean serialising the whole workflow write path against user deletion.
 
 ## Transaction and query rules
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink } from 'react-router-dom'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
+import { adoptCreatedDashboard } from '../hooks/adoptCreatedDashboard'
 import { useAuthStore } from '../../auth/authStore'
 import { buildRoomsDashboard, ROOMS_DASHBOARD_NAME } from '../roomsDashboard'
 
@@ -28,8 +29,7 @@ export function EmptyDashboardActions({ readOnly, onCreated }: EmptyDashboardAct
         definitionJson: JSON.stringify(buildRoomsDashboard(rooms ?? [])),
       }),
     onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal })
+      adoptCreatedDashboard(queryClient, created)
       onCreated(created.id)
     },
   })

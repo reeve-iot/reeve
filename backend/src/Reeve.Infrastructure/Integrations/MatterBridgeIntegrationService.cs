@@ -35,6 +35,7 @@ public sealed partial class MatterBridgeIntegrationService(
     MatterBridgeLinkRequestHandler linkActions,
     IReplicaRequests replicaRequests,
     IDeploymentCapabilities deploymentCapabilities,
+    IUserReferences userReferences,
     ILogger<MatterBridgeIntegrationService> logger,
     IConfigView<DeviceState> deviceState,
     IConfigView<MatterBridgeState> bridgeState,
@@ -89,7 +90,14 @@ public sealed partial class MatterBridgeIntegrationService(
             ExposeCoordinators = request.ExposeCoordinators,
         };
 
-        await SaveOptionsAsync(options, cancellationToken);
+        if (bridgeIdentityId is { } identityId && (options.Enabled || request.BridgeIdentityId is not null))
+        {
+            await SaveForIdentityAsync(options, identityId, cancellationToken);
+        }
+        else
+        {
+            await SaveOptionsAsync(options, cancellationToken);
+        }
 
         await UpdateStatusAsync(
             request.Enabled ? IntegrationHealthStatus.ConfiguredNotChecked : IntegrationHealthStatus.NotConfigured,
@@ -123,15 +131,9 @@ public sealed partial class MatterBridgeIntegrationService(
         deploymentCapabilities.Ensure(CapabilitySwitches.MatterPairing, CapabilityCaller.Actor, "Changing the Matter bridge identity is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
-        var exists = await dbContext.Users.AnyAsync(u => u.Id == request.BridgeIdentityId, cancellationToken);
-        if (!exists)
-        {
-            throw new IntegrationConfigurationException("The selected bridge identity is not a known user.");
-        }
-
         var existing = await LoadOptionsAsync(cancellationToken);
         var options = existing with { BridgeIdentityId = request.BridgeIdentityId };
-        await SaveOptionsAsync(options, cancellationToken);
+        await SaveForIdentityAsync(options, request.BridgeIdentityId, cancellationToken);
 
         await UpdateAuditOnlyAsync(
             actorUserId,
@@ -511,12 +513,20 @@ public sealed partial class MatterBridgeIntegrationService(
     private async Task<MatterBridgeOptions> LoadOptionsAsync(CancellationToken cancellationToken)
     {
         var stored = await settingsStore.GetValueAsync<MatterBridgeOptions>(
-            MatterBridgeWellKnownIds.SettingsKey, "config", cancellationToken);
+            MatterBridgeWellKnownIds.SettingsKey, MatterBridgeOptions.ConfigSettingKey, cancellationToken);
         return stored ?? new MatterBridgeOptions();
     }
 
     private Task SaveOptionsAsync(MatterBridgeOptions options, CancellationToken cancellationToken) =>
-        settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, "config", options, systemClock.UtcNow, cancellationToken);
+        settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, MatterBridgeOptions.ConfigSettingKey, options, systemClock.UtcNow, cancellationToken);
+
+    private async Task SaveForIdentityAsync(MatterBridgeOptions options, Guid identityId, CancellationToken cancellationToken)
+    {
+        if (!await userReferences.WriteWhileUserExistsAsync(identityId, token => SaveOptionsAsync(options, token), cancellationToken))
+        {
+            throw new IntegrationConfigurationException("The selected bridge identity is not a known user.");
+        }
+    }
 
     private async Task<MatterBridgeCommissioningState?> RunLinkActionAsync(MatterBridgeLinkRequest request, CancellationToken cancellationToken)
     {

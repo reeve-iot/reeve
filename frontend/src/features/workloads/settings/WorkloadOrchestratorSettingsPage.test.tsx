@@ -15,6 +15,7 @@ import type {
   WorkloadSettingsResponse,
 } from '../../../contracts/generated/workloads'
 import { flushPending } from '../../../test/settle'
+import { changesFrom } from '../../../test/changes'
 
 const MASK = '••••••••'
 const ROUTE = '/api/integrations/workload-orchestrator'
@@ -425,9 +426,11 @@ describe('WorkloadOrchestratorSettingsPage — each section saves through its ow
     await waitFor(() => expect(captured.gets.settings).toBe(1))
 
     await user.click(screen.getByTestId('save-selection'))
+    await changesFrom()('Setting')
     await waitFor(() => expect(captured.gets.settings).toBe(2))
 
     await user.click(screen.getByTestId('save-kubernetes'))
+    await changesFrom()('Setting')
     await waitFor(() => expect(captured.gets.settings).toBe(3))
   })
 

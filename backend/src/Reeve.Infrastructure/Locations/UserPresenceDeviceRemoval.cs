@@ -1,20 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Devices;
-using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Locations;
 using Reeve.Application.Utility;
-using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Locations;
 
-public sealed class UserPresenceDeviceRemoval(
-    ReeveDbContext dbContext,
-    IDeviceModelGate modelGate,
-    IBusinessEvents events) : IUserPresenceDeviceRemoval
+public sealed class UserPresenceDeviceRemoval(ReeveDbContext dbContext) : IUserPresenceDeviceRemoval
 {
-    public async Task RemoveInTransactionAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task EnsureRemovableAsync(Guid userId, CancellationToken cancellationToken)
     {
         var owned = dbContext.UserPresenceDevices
             .Where(reporter => reporter.UserId == userId)
@@ -25,18 +20,10 @@ public sealed class UserPresenceDeviceRemoval(
             return;
         }
 
-        await modelGate.LockForModelChangeAsync([], ids, cancellationToken);
-
         var meters = await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext, owned, cancellationToken);
         if (meters.Count > 0)
         {
             throw new LogicalDeviceRemoveRejectedException(ids[0], MeterSourceRefusal.Explain("The user", "their presence device", meters));
         }
-
-        var devices = await dbContext.LogicalDevices
-            .Include(device => device.Sources)
-            .Where(device => ids.Contains(device.Id))
-            .ToListAsync(cancellationToken);
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, events, devices, cancellationToken);
     }
 }

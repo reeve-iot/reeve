@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import FormControlLabel from '@mui/material/FormControlLabel'
@@ -8,7 +8,6 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { CAPABILITY_SWITCHED_OFF_TITLE } from '../../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../../auth/authStore'
-import { workloadQueryKeys } from '../queryKeys'
 import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from './deploymentErrors'
 
 export function WorkloadObserveOnlyToggle({
@@ -20,7 +19,6 @@ export function WorkloadObserveOnlyToggle({
   observeOnly: boolean
   canManage: boolean
 }) {
-  const queryClient = useQueryClient()
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const [error, setError] = useState<string | null>(null)
 
@@ -28,7 +26,6 @@ export function WorkloadObserveOnlyToggle({
     mutationFn: (next: boolean) => apiClient.workloads.setObserveOnly(id, next),
     onSuccess: () => {
       setError(null)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
     },
     onError: (err) => {
       setError(asCommandConflict(err) ? UPDATE_IN_PROGRESS_MESSAGE : errorMessage(err, 'The command failed.'))

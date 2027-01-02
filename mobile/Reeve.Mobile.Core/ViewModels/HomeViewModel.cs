@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Devices;
@@ -29,12 +30,15 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     private bool refreshOwed;
     private bool roomsForbidden;
     private long shownAnswer;
-    private Dictionary<Guid, (Guid? Id, string? Name)> shownRooms = [];
+    private Dictionary<Guid, (Guid? RoomId, string? RoomName, string Name, string Type)> shownAs = [];
     private CancellationTokenSource? searchDebounce;
     private readonly TileToggleRunner toggleRunner;
+    private readonly TimeProvider timeProvider;
+    private readonly AnswerOrder roomAnswers = new();
 
-    public HomeViewModel(IReeveApiClient apiClient, DeviceList deviceList, IOfflineCacheStore offlineCacheStore, IAppNavigator navigator, IDeviceUpdatesClient updatesClient, IViewModeService viewModeService, IOnboardingHandlerRegistry? onboardingRegistry = null, DevicesFilterState? devicesFilterState = null)
+    public HomeViewModel(IReeveApiClient apiClient, DeviceList deviceList, IOfflineCacheStore offlineCacheStore, IAppNavigator navigator, IDeviceUpdatesClient updatesClient, IViewModeService viewModeService, IOnboardingHandlerRegistry? onboardingRegistry = null, DevicesFilterState? devicesFilterState = null, TimeProvider? timeProvider = null)
     {
+        this.timeProvider = timeProvider ?? TimeProvider.System;
         this.apiClient = apiClient;
         this.deviceList = deviceList;
         this.offlineCacheStore = offlineCacheStore;
@@ -49,12 +53,14 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
 
         deviceList.Changed += OnDeviceListChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
+        updatesClient.DataChanged += OnDataChanged;
     }
 
     public void Dispose()
     {
         deviceList.Changed -= OnDeviceListChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
+        updatesClient.DataChanged -= OnDataChanged;
     }
 
     private void OnListRefreshDue()
@@ -71,6 +77,41 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
         }
 
         _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
+    }
+
+    private void OnDataChanged(ServerChanges changes)
+    {
+        if (!initialized || !changes.Has(ChangeKind.Room))
+        {
+            return;
+        }
+
+        if (IsBusy)
+        {
+            refreshOwed = true;
+            return;
+        }
+
+        _ = ObserveAsync(ReadRoomsAgainAsync());
+    }
+
+    private Task ReadRoomsAgainAsync() => ChangedRead.OnceMoreAsync(ReadRoomsNowAsync, timeProvider);
+
+    private async Task ReadRoomsNowAsync()
+    {
+        var ticket = roomAnswers.Ask();
+        var (rooms, forbidden) = await ReadRoomsAsync(apiClient.GetRoomsAsync(CancellationToken.None));
+        if (!roomAnswers.Take(ticket))
+        {
+            return;
+        }
+
+        roomsForbidden = forbidden;
+        Rooms = AsList(rooms);
+        if (shown)
+        {
+            RebuildList();
+        }
     }
 
     private void LoadOwedRefresh()
@@ -187,7 +228,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
             return;
         }
 
-        if (shownRooms.TryGetValue(deviceId, out var room) && room != (updated.RoomId, updated.RoomName))
+        if (shownAs.TryGetValue(deviceId, out var placed) && placed != Placed(updated))
         {
             RebuildList();
             return;
@@ -205,6 +246,9 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
         }
     }
 
+    private static (Guid? RoomId, string? RoomName, string Name, string Type) Placed(TypedDeviceSummaryResponse device) =>
+        (device.RoomId, device.RoomName, device.FriendlyName, device.DeviceType);
+
     private void ShowList()
     {
         shown = true;
@@ -215,7 +259,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     private void RebuildList()
     {
         var devices = AllDevices();
-        shownRooms = devices.ToDictionary(device => device.Id, device => (device.RoomId, device.RoomName));
+        shownAs = devices.ToDictionary(device => device.Id, Placed);
         var roomOptions = roomsForbidden
             ? BuildRoomOptionsFromDevices(devices)
             : Rooms.Select(room => new SelectableOption(room.Id.ToString(), $"{room.Name} ({devices.Count(device => device.RoomId == room.Id)})"));
@@ -310,6 +354,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
         try
         {
             var devicesTask = InvokeAsync(() => readDevices(cancellationToken));
+            var roomsTicket = roomAnswers.Ask();
             var roomsTask = InvokeAsync(() => apiClient.GetRoomsAsync(cancellationToken));
             viewModeTask = viewModeService.RefreshAsync(cancellationToken);
 
@@ -325,6 +370,11 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
             }
 
             var (rooms, forbidden) = await ReadRoomsAsync(roomsTask);
+            if (!roomAnswers.Take(roomsTicket))
+            {
+                (rooms, forbidden) = (Rooms, roomsForbidden);
+            }
+
             listMode = await viewModeTask;
             await ShowServerListAsync(rooms, forbidden, cancellationToken);
         }

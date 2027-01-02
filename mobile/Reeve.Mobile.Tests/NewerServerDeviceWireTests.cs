@@ -103,23 +103,6 @@ public sealed class NewerServerDeviceWireTests
     }
 
     [Fact]
-    public void A_definition_frame_with_a_newer_kind_keeps_the_frame()
-    {
-        var options = TolerantDeviceWire.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        const string frame = """
-            { "deviceId": "55555555-5555-5555-5555-555555555555", "deviceType": "Light",
-              "availabilityDescriptor": { "deviceType": "Hologram", "capabilities": [
-                { "key": "light.aura", "kind": "AuraField", "controllable": false, "label": "Aura" } ] },
-              "sources": [] }
-            """;
-
-        var change = JsonSerializer.Deserialize<DeviceDefinitionChangedEvent>(frame, options)!;
-
-        change.AvailabilityDescriptor!.DeviceType.Should().Be(DeviceType.Unknown);
-        change.AvailabilityDescriptor.Capabilities.Should().BeEmpty();
-    }
-
-    [Fact]
     public void A_descriptor_and_state_written_with_the_tolerant_options_read_back_unchanged()
     {
         var options = TolerantDeviceWire.Apply(new JsonSerializerOptions(JsonSerializerDefaults.Web));

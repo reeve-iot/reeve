@@ -1,8 +1,6 @@
 import { z } from 'zod'
-import { canonicalStateMapSchema, capabilityAvailabilityDescriptorSchema } from './capabilityAvailability'
+import { canonicalStateMapSchema } from './capabilityAvailability'
 import {
-  deviceDefinitionChangedEventSchema as deviceDefinitionChangedEventWireSchema,
-  deviceSourceDefinitionSchema as deviceSourceDefinitionWireSchema,
   deviceSourceStateChangedEventSchema as deviceSourceStateChangedEventWireSchema,
   deviceStateChangedEventSchema as deviceStateChangedEventWireSchema,
   unmappedPropertyResponseSchema as unmappedPropertyResponseWireSchema,
@@ -30,13 +28,3 @@ export const deviceSourceStateChangedEventSchema = deviceSourceStateChangedEvent
   canonicalState: canonicalStateMapSchema.nullable().optional(),
 })
 export type DeviceSourceStateChangedEvent = z.infer<typeof deviceSourceStateChangedEventSchema>
-
-export const deviceDefinitionChangedEventSchema = deviceDefinitionChangedEventWireSchema.extend({
-  availabilityDescriptor: capabilityAvailabilityDescriptorSchema.nullable().optional(),
-  sources: z.array(
-    deviceSourceDefinitionWireSchema.extend({
-      availabilityDescriptor: capabilityAvailabilityDescriptorSchema.nullable().optional(),
-    }),
-  ),
-})
-export type DeviceDefinitionChangedEvent = z.infer<typeof deviceDefinitionChangedEventSchema>

@@ -2,7 +2,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { ApiError } from '../../lib/apiErrors'
 import { findingEditorRoute } from '../alerts/findingLinks'
 import { renderApp, warmUpRoute } from '../../test/render'
@@ -292,30 +291,6 @@ describe('UtilityMetersPage', () => {
     await user.click(screen.getByRole('button', { name: button }))
 
     expect(within(await screen.findByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it.each(['create', 'update', 'delete'] as const)('asks for the utility figures again after a meter %s', async (action) => {
-    const user = setupUser()
-    const key = ['utility', 'aggregation', 'widget-1', 'current']
-    queryClient.setQueryData(key, {})
-    if (action === 'update') await openEditor('Electricity', false)
-    else await openList()
-    vi.spyOn(apiClient.utility.meters, 'create').mockResolvedValue(mockMeters[0])
-    vi.spyOn(apiClient.utility.meters, 'update').mockResolvedValue(mockMeters[0])
-    vi.spyOn(apiClient.utility.meters, 'delete').mockResolvedValue(undefined)
-
-    if (action === 'delete') {
-      await user.click(screen.getByLabelText(/delete meter/i))
-      await user.click(await screen.findByRole('button', { name: /^delete$/i }))
-    } else if (action === 'create') {
-      await fillNewMeter(user)
-      await user.click(screen.getByRole('button', { name: /^save$/i }))
-    } else {
-      await user.type(await screen.findByRole('textbox', { name: 'Meter name' }), ' 2')
-      await user.click(screen.getByRole('button', { name: /^save$/i }))
-    }
-
-    await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true))
   })
 
   it.each([

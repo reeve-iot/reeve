@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Card from '@mui/material/Card'
@@ -14,7 +14,6 @@ import type { MatterBridgeExposableScene } from '../../../contracts/generated/pl
 import { useCanManageIntegrations } from '../../auth/authStore'
 
 export function MatterBridgeScenesSection() {
-  const queryClient = useQueryClient()
   const canManage = useCanManageIntegrations()
   const scenesQuery = useQuery({
     queryKey: queryKeys.matterBridge.scenes,
@@ -24,9 +23,6 @@ export function MatterBridgeScenesSection() {
   const exposureMutation = useMutation({
     mutationFn: ({ id, isExposed }: { id: string; isExposed: boolean }) =>
       apiClient.matterBridge.setSceneExposure(id, { isExposed }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.scenes })
-    },
   })
 
   const scenes = scenesQuery.data?.scenes ?? []

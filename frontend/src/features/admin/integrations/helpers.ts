@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { StatusTone } from '../../ui/statusTone'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
 
 export function authorizationEndpointPinsPrompt(authorizationEndpoint: string): boolean {
   const queryStart = authorizationEndpoint.indexOf('?')
@@ -50,5 +50,5 @@ export function normalizeKind(kind: string): string {
 }
 
 export function useIntegrationsQuery() {
-  return useQuery({ queryKey: queryKeys.integrations, queryFn: ({ signal }) => apiClient.integrations.get(signal) })
+  return useSeedQuery({ queryKey: queryKeys.integrations, queryFn: ({ signal }) => apiClient.integrations.get(signal) })
 }

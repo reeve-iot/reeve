@@ -1,3 +1,4 @@
+import { queryKeys } from '../../../lib/queryKeys'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +18,7 @@ import { MatterBridgeOverviewPage } from './MatterBridgeOverviewPage'
 import { MatterBridgeDevicesPage } from './MatterBridgeDevicesPage'
 import { MatterBridgeEcosystemsPage } from './MatterBridgeEcosystemsPage'
 import { MatterBridgeSetupHelpPage } from './MatterBridgeSetupHelpPage'
+import { changesFrom } from '../../../test/changes'
 
 afterEach(() => {
   cleanup()
@@ -56,8 +58,10 @@ beforeEach(() => {
   )
 })
 
+let qc: QueryClient
+
 function wrap(ui: React.ReactElement) {
-  const qc = new QueryClient({
+  qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
@@ -173,6 +177,19 @@ describe('MatterBridgeOverviewPage', () => {
     expect(screen.getByLabelText('Vendor ID')).toHaveAttribute('readonly')
     expect(screen.getByLabelText('Product ID')).toHaveValue('0x00AB')
     expect(screen.getByLabelText('Product ID')).toHaveAttribute('readonly')
+  })
+
+  it('keeps what is typed and offers to try again when a later status read fails', async () => {
+    const user = setupUser()
+    const status = vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
+    wrap(<MatterBridgeOverviewPage />)
+    await user.type(await screen.findByLabelText('Instance ID'), '-typed')
+
+    status.mockRejectedValue(new Error('The server did not answer'))
+    await act(() => qc.refetchQueries({ queryKey: queryKeys.matterBridge.status }))
+
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Instance ID')).toHaveValue('reeve-bridge-typed')
   })
 
   it('shows the new ids once a later status answer carries them', async () => {
@@ -493,6 +510,7 @@ describe('MatterBridgeDevicesPage', () => {
     await waitFor(() => expect(screen.getByText('Living room lamp')).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: /resync/i }))
 
+    await changesFrom(qc)('MatterExposure')
     await waitFor(() => expect(devicesSpy.mock.calls.length).toBeGreaterThan(1))
   })
 

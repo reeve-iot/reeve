@@ -2,9 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { renderApp, warmUpRoute } from '../../test/render'
-import { workloadQueryKeys } from '../workloads/queryKeys'
 import type {
   AutoUpdateSubscription,
   PluginMarketplaceDetail,
@@ -25,6 +23,7 @@ import {
   stubWizardEndpoints,
   workloadListResponse,
 } from './__testutils__/wizard'
+import { changesFrom } from '../../test/changes'
 
 const repoId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const instanceId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -288,6 +287,7 @@ describe('PluginMarketplaceDetailPage — update/install progress wiring', () =>
     expect(approveSpy).not.toHaveBeenCalled()
 
     await userEvent.click(within(dialog).getByTestId('update-flow-close'))
+    await changesFrom()('PluginType')
     await waitFor(() => expect(screen.queryByTestId('pending-approval-alert')).toBeNull())
   })
 
@@ -360,7 +360,7 @@ describe('PluginMarketplaceDetailPage — update/install progress wiring', () =>
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
-  it('trigger-3: a poll-observed terminal-SUCCESS invalidates pluginMarketplaceDetail with NO dialog open', async () => {
+  it('a change of the plugin type reads the detail again with no dialog open', async () => {
     const detailSpy = vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
@@ -377,7 +377,7 @@ describe('PluginMarketplaceDetailPage — update/install progress wiring', () =>
     expect(screen.queryByTestId('update-flow-dialog')).toBeNull()
     const detailCallsBeforeTransition = detailSpy.mock.calls.length
 
-    await queryClient.invalidateQueries({ queryKey: workloadQueryKeys.updatesList(instanceId) })
+    await changesFrom()('PluginType')
 
     await waitFor(() =>
       expect(detailSpy.mock.calls.length).toBeGreaterThan(detailCallsBeforeTransition),
@@ -404,7 +404,7 @@ describe('PluginMarketplaceDetailPage — update/install progress wiring', () =>
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
 
     await screen.findByTestId('plugin-update-inprogress')
-    await queryClient.invalidateQueries({ queryKey: workloadQueryKeys.updatesList(instanceId) })
+    await changesFrom()('PluginType')
     const failed = await screen.findByTestId('plugin-update-failed')
 
     await userEvent.click(within(failed).getByTestId('plugin-update-failed-view'))
