@@ -71,6 +71,7 @@ internal static class HelperContexts
             using var scope = scopes.CreateScope();
             var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             var devices = database.LogicalDevices.AsNoTracking().Include(device => device.Sources).ToList();
+            var rooms = database.Rooms.AsNoTracking().ToDictionary(room => room.Id, room => room.Name);
             return DeviceState.Load([.. devices.Select(device => new DeviceRow(
                 device.Id,
                 device.FriendlyName,
@@ -80,7 +81,9 @@ internal static class HelperContexts
                     source.Id, source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))],
                 device.FailoverPolicy,
                 device.CriticalCapabilityKeysJson,
-                device.FreshnessTtlSecondsOverride))]);
+                device.FreshnessTtlSecondsOverride,
+                RoomName: device.RoomId is { } room ? rooms.GetValueOrDefault(room) : null,
+                RoomId: device.RoomId))]);
         }
     }
 

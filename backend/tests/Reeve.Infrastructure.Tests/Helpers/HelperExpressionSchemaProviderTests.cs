@@ -275,6 +275,38 @@ public sealed class HelperExpressionSchemaProviderTests : IDisposable
         (await Offered("helper")).Single().Description.Should().Be("Armed — Kitchen");
     }
 
+    [Fact]
+    public async Task The_helpers_offered_to_a_workflow_are_those_of_the_helper_scope()
+    {
+        var kitchen = new Room(Guid.NewGuid(), Guid.NewGuid(), "Kitchen", 0, null, DateTimeOffset.UnixEpoch);
+        _db.Rooms.Add(kitchen);
+        var lamp = AddDevice("Lamp", ("light.isOn", CapabilityKind.Toggle));
+        var namesake = AddDevice("Lamp", ("light.isOn", CapabilityKind.Toggle));
+        var secret = AddDevice("Safe", ("light.isOn", CapabilityKind.Toggle));
+        _db.Entry(lamp).Property(d => d.RoomId).CurrentValue = kitchen.Id;
+        foreach (var (name, owner) in new (string, Guid?)[]
+                 {
+                     ("armed", lamp.Id), ("armed", namesake.Id), ("code", secret.Id), ("vacation", null),
+                 })
+        {
+            _db.Helpers.Add(new Helper(Guid.NewGuid(), HelperType.Boolean, name, name, "null", "{}", owner, Guid.NewGuid(),
+                DateTimeOffset.UnixEpoch));
+        }
+
+        await _db.SaveChangesAsync();
+        var provider = NewProvider(AllDevicesVisible.Create(secret.Id));
+
+        var ofWorkflow = await provider.GetWorkflowHelperSchemaAsync(Guid.NewGuid(), CancellationToken.None);
+
+        var ofHelper = (await provider.GetHelperSchemaAsync(Guid.NewGuid(), CancellationToken.None))
+            .Single(root => root.Name == "helper");
+        ofWorkflow.Children.Should().Equal(ofHelper.Children);
+        ofWorkflow.Children!.Select(helper => helper.Label).Should().Equal(
+            ofWorkflow.Children!.Select(helper => helper.Label).Distinct());
+        ofWorkflow.Children.Should().HaveCount(3);
+        ofWorkflow.Description.Should().BeNull();
+    }
+
     private class AllDevicesVisible : DispatchProxy
     {
         public static IAuthorizationService Create() => Create<IAuthorizationService, AllDevicesVisible>();
