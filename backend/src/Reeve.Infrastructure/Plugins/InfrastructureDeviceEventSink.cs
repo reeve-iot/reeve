@@ -933,17 +933,22 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private void QueueSwitches(Dictionary<Guid, bool> statePublishedByDevice)
     {
+        if (statePublishedByDevice.Count == 0)
+        {
+            return;
+        }
+
         foreach (var (logicalDeviceId, statePublished) in statePublishedByDevice)
         {
             _switches.Add(logicalDeviceId, statePublished);
         }
 
-        _ingestQueue.EnqueueFeedPublishes([.. statePublishedByDevice.Keys.Select(AnnounceSwitch)]);
+        _ingestQueue.EnqueueFeedPublishes([AnnounceSwitches([.. statePublishedByDevice.Keys.Order()])]);
     }
 
-    private QueuedFeedPublish AnnounceSwitch(Guid logicalDeviceId) =>
-        new(new FeedKey(true, $"switch:{logicalDeviceId:N}"),
-            cancellationToken => _switches.AnnounceAsync(logicalDeviceId, cancellationToken),
+    private QueuedFeedPublish AnnounceSwitches(Guid[] logicalDeviceIds) =>
+        new(new FeedKey(true, $"switch:{string.Join(',', logicalDeviceIds)}"),
+            cancellationToken => _switches.AnnounceAsync(logicalDeviceIds, cancellationToken),
             deviceIngest.QueueItemOverheadBytes, 0);
 
     private static QueuedFeedPublish PublishState(InfrastructureDeviceStateFeed feed, DeviceStateSnapshot snapshot, Automations.Triggers.DeviceStateWrite? write, int overhead) =>

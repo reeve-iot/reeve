@@ -5,10 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
-using NSubstitute.ExceptionExtensions;
-using Reeve.Application.Devices;
-using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
@@ -28,146 +24,116 @@ public sealed class ActiveSourceSwitchesTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Automations_get_the_new_source_although_the_clients_cannot_be_told(bool sessionLossReadable)
+    [Fact]
+    public async Task A_switch_reaches_the_typed_feed_and_the_helper_with_the_new_source()
     {
-        var database = Guid.NewGuid().ToString();
-        var values = Substitute.For<IDeviceRealtimeNotifier>();
-        values.NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("the hub is gone"));
+        await using var home = new SwitchHome();
+        var (deviceId, backupSourceId) = await SwitchedToBackupAsync(home.Provider);
+        var helperId = home.Depend(deviceId);
 
-        var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
-        services.AddSingleton(values);
-        if (sessionLossReadable)
+        await home.Switches.AnnounceAsync([deviceId]);
+
+        home.Fed.Should().Equal(backupSourceId);
+        home.Requests.RequestedAfterSwitch.Should().Equal(helperId);
+    }
+
+    [Fact]
+    public async Task One_announcement_feeds_only_the_devices_whose_state_no_report_has_carried()
+    {
+        await using var home = new SwitchHome();
+        var reported = await SwitchedToBackupAsync(home.Provider);
+        var quiet = await SwitchedToBackupAsync(home.Provider);
+        var reportedHelper = home.Depend(reported.DeviceId);
+
+        await home.Switches.AnnounceAsync([reported.DeviceId, quiet.DeviceId], new HashSet<Guid> { reported.DeviceId });
+
+        home.Fed.Should().Equal(quiet.BackupSourceId);
+        home.Requests.RequestedAfterSwitch.Should().Equal(reportedHelper);
+    }
+
+    [Fact]
+    public async Task A_device_whose_state_a_report_carried_and_no_helper_reads_is_not_read()
+    {
+        await using var home = new SwitchHome();
+        var (deviceId, _) = await SwitchedToBackupAsync(home.Provider);
+
+        await home.Switches.AnnounceAsync([deviceId], new HashSet<Guid> { deviceId });
+
+        home.Live.Reads.Should().BeEmpty();
+        home.Fed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Waiting_switches_of_one_batch_are_announced_without_those_of_a_later_one()
+    {
+        var announced = new RecordingSourceSwitches();
+        await using var provider = new ServiceCollection().AddSingleton<IActiveSourceSwitches>(announced).BuildServiceProvider();
+        var waiting = new WaitingSourceSwitches(
+            Guid.NewGuid(), provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, NullLogger.Instance);
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        waiting.Add(first, statePublished: true);
+        waiting.Add(second, statePublished: false);
+
+        await waiting.AnnounceAsync([first], CancellationToken.None);
+
+        announced.Announced.Should().Equal(first);
+        announced.AlreadyFed.Should().Equal(first);
+        await waiting.AnnounceLeftAsync(TimeSpan.FromSeconds(30));
+        announced.Announced.Should().Equal(first, second);
+        announced.AlreadyFed.Should().Equal(first);
+    }
+
+    private sealed class SwitchHome : IAsyncDisposable
+    {
+        private readonly HelperGraphTestState graph = new();
+        private readonly ConcurrentQueue<Guid> fed = new();
+
+        public SwitchHome()
         {
-            services.AddScoped(_ => TestSessionLoss.None());
+            var database = Guid.NewGuid().ToString();
+            var services = new ServiceCollection();
+            services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
+            Provider = services.BuildServiceProvider();
+            var scopes = Provider.GetRequiredService<IServiceScopeFactory>();
+            var clock = new TestClock(Now);
+            Live = new FakeLiveDeviceStates(scopes);
+            var typedFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
+            typedFeed.SubscribeCanonical((_, _, stamp, _) =>
+            {
+                fed.Enqueue(stamp.SourceId);
+                return Task.CompletedTask;
+            });
+            Switches = new ActiveSourceSwitches(
+                new DeviceIngestViewCache(scopes, clock, new FakeDeviceView()), Live, typedFeed,
+                graph.Graphs, Requests, TestHelperMetrics.Create(), clock,
+                Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+                NullLogger<ActiveSourceSwitches>.Instance);
         }
 
-        await using var provider = services.BuildServiceProvider();
-        var (deviceId, backupSourceId) = await SwitchedToBackupAsync(provider);
+        public ServiceProvider Provider { get; }
 
-        var graph = new HelperGraphTestState();
-        var helperId = Guid.NewGuid();
-        graph.Name(deviceId, "Lamp");
-        graph.SetDependencies(helperId, [$"deviceRaw:{deviceId:N}"]);
-        var requests = new RecordingHelperRequests();
-        var typedFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        var fed = new ConcurrentQueue<Guid>();
-        typedFeed.SubscribeCanonical((_, _, stamp, _) =>
+        public FakeLiveDeviceStates Live { get; }
+
+        public RecordingHelperRequests Requests { get; } = new();
+
+        public ActiveSourceSwitches Switches { get; }
+
+        public IEnumerable<Guid> Fed => fed;
+
+        public Guid Depend(Guid deviceId)
         {
-            fed.Enqueue(stamp.SourceId);
-            return Task.CompletedTask;
-        });
-        var switches = new ActiveSourceSwitches(
-            provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(), typedFeed,
-            graph.Graphs, requests, TestHelperMetrics.Create(), new TestClock(Now),
-            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
-            NullLogger<ActiveSourceSwitches>.Instance);
+            var helperId = Guid.NewGuid();
+            graph.Name(deviceId, "Lamp");
+            graph.SetDependencies(helperId, [$"deviceRaw:{deviceId:N}"]);
+            return helperId;
+        }
 
-        await switches.AnnounceAsync([deviceId]);
-
-        fed.Should().Equal(backupSourceId);
-        requests.RequestedAfterSwitch.Should().Equal(helperId);
-    }
-
-    [Fact]
-    public async Task A_report_taken_before_the_values_are_sent_keeps_the_older_values_from_the_clients()
-    {
-        var database = Guid.NewGuid().ToString();
-        var values = Substitute.For<IDeviceRealtimeNotifier>();
-        var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
-        services.AddSingleton(values);
-        var live = new FakeLiveDeviceStates();
-        var reporting = (DeviceId: Guid.Empty, BackupSourceId: Guid.Empty);
-        services.AddScoped(requesting =>
-        {
-            _ = live.ReportAsync(
-                reporting.DeviceId,
-                [new DeviceReport(reporting.BackupSourceId, "{}", null, Now, Now, [])],
-                CancellationToken.None);
-            return TestSessionLoss.None();
-        });
-        await using var provider = services.BuildServiceProvider();
-        reporting = await SwitchedToBackupAsync(provider);
-        var quiet = await SwitchedToBackupAsync(provider);
-        live.Hold(reporting.DeviceId, new HeldSourceState(reporting.BackupSourceId, "{}", null, Now, Now, 5));
-        var switches = new ActiveSourceSwitches(
-            provider.GetRequiredService<IServiceScopeFactory>(), live,
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new HelperGraphTestState().Graphs, new RecordingHelperRequests(), TestHelperMetrics.Create(), new TestClock(Now),
-            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
-            NullLogger<ActiveSourceSwitches>.Instance);
-
-        await switches.AnnounceAsync([reporting.DeviceId, quiet.DeviceId]);
-
-        await values.Received(1).NotifyDeviceStateChangedAsync(
-            Arg.Is<DeviceStateChangedEvent>(sent => sent.DeviceId == quiet.DeviceId), Arg.Any<CancellationToken>());
-        await values.DidNotReceive().NotifyDeviceStateChangedAsync(
-            Arg.Is<DeviceStateChangedEvent>(sent => sent.DeviceId == reporting.DeviceId), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_switch_announced_without_state_sends_the_clients_no_values()
-    {
-        var database = Guid.NewGuid().ToString();
-        var values = Substitute.For<IDeviceRealtimeNotifier>();
-        var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
-        services.AddSingleton(values);
-        services.AddScoped(_ => TestSessionLoss.None());
-        await using var provider = services.BuildServiceProvider();
-        var (deviceId, _) = await SwitchedToBackupAsync(provider);
-        var switches = new ActiveSourceSwitches(
-            provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(),
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new HelperGraphTestState().Graphs, new RecordingHelperRequests(), TestHelperMetrics.Create(), new TestClock(Now),
-            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
-            NullLogger<ActiveSourceSwitches>.Instance);
-
-        await switches.AnnounceWithoutStateAsync(deviceId);
-
-        await values.DidNotReceive().NotifyDeviceStateChangedAsync(
-            Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData(null, false)]
-    [InlineData(3600, true)]
-    public async Task A_switch_to_a_quiet_source_calls_a_smoke_detector_silent_only_with_its_own_window(
-        int? windowSeconds,
-        bool silent)
-    {
-        var database = Guid.NewGuid().ToString();
-        var values = Substitute.For<IDeviceRealtimeNotifier>();
-        var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
-        services.AddSingleton(values);
-        services.AddScoped(_ => TestSessionLoss.None());
-        await using var provider = services.BuildServiceProvider();
-        var (deviceId, _) = await SwitchedToBackupAsync(provider, "SmokeCoDetector", windowSeconds);
-        var switches = new ActiveSourceSwitches(
-            provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(),
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new HelperGraphTestState().Graphs, new RecordingHelperRequests(),
-            TestHelperMetrics.Create(), new TestClock(Now.AddHours(25)),
-            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
-            NullLogger<ActiveSourceSwitches>.Instance);
-
-        await switches.AnnounceAsync([deviceId]);
-
-        await values.Received(1).NotifyDeviceStateChangedAsync(
-            Arg.Is<DeviceStateChangedEvent>(sent => sent.DeviceId == deviceId && sent.Silent == silent),
-            Arg.Any<CancellationToken>());
+        public ValueTask DisposeAsync() => Provider.DisposeAsync();
     }
 
     private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(
         IServiceProvider provider,
-        string deviceType = "Light",
-        int? windowSeconds = null)
+        string deviceType = "Light")
     {
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -175,7 +141,6 @@ public sealed class ActiveSourceSwitchesTests
         var main = new DeviceSource(instanceId, "lamp-main", deviceType, null, Now);
         var backup = new DeviceSource(instanceId, "lamp-backup", deviceType, null, Now);
         var device = new LogicalDevice(Guid.NewGuid(), deviceType, "Lamp", null, main, Now);
-        device.SetFreshnessTtlSecondsOverride(windowSeconds, Now);
         device.AttachSource(backup, Now);
         device.RecordSourceHealth(main.Id, SourceHealth.Online, Now);
         device.RecordSourceHealth(backup.Id, SourceHealth.Online, Now);

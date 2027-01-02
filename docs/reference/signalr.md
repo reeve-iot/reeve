@@ -159,12 +159,14 @@ and when its type, silence window or sources change. A client applies `silent` f
 [device model](../architecture/device-model.md#availability-health-and-freshness) lists where a message and a read
 differ.
 
-A switch of the active source sends the new source's values. A client that does not know the new definition yet gets
-it with the read that `changed` asks for.
+A switch of the active source sends no values. A client reads the device again on `changed` and takes what the read
+answers, also when it is older than what it held. The read names the active source in `activeSourceId`, and a client
+ignores a `deviceStateChanged` whose `deviceSourceId` is another one.
 
 An Android app released before it follows `changed` gets no message about a definition. It shows a changed device
 type, capability, channel name or critical flag at its next read of the device, or of the device list, which it makes
-on a reconnect and at most 15 minutes after the last one.
+on a reconnect and at most 15 minutes after the last one. The values of a source that took over come with that read or
+with the source's next report.
 
 ## Client rules
 

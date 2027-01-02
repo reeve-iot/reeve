@@ -7,17 +7,17 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
-using Reeve.Application.Workloads;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.Geofences;
 using Reeve.Infrastructure.IntegrationTests.Plugins;
 using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
@@ -93,40 +93,36 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
         message.CapturedAtUtc.Should().Be(declaredAt);
     }
 
-    [Fact]
-    public async Task A_switch_of_the_active_source_pushes_what_REST_answers()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_read_right_after_a_switch_answers_the_new_source_with_the_age_of_its_values(bool onAnotherReplica)
     {
         var lamp = await SeedLampAsync();
-        await using var provider = Services(Notifier());
-        await AtAsync(Later, () => ReportAsync(provider, lamp.Backup, brightness: 30, level: 30));
-        await TakeOfflineAsync(lamp.Main, Later);
+        await using var writer = Services(Notifier());
+        await using var other = Services(Notifier());
+        var reader = onAnotherReplica ? other : writer;
+        var views = reader.GetRequiredService<DeviceIngestViewCache>();
+        await AtAsync(Later, () => ReportAsync(writer, lamp.Backup, brightness: 30, level: 30));
+        await AtAsync(Later.AddMinutes(5), () => ReportAsync(writer, lamp.Main, brightness: 70, level: 70));
+        await HearAsync(other, writer);
+        var before = await DetailAsync(lamp.Main, views: views);
+        before.ActiveSourceId.Should().Be(lamp.Main.SourceId);
 
-        await provider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([lamp.Main.DeviceId]);
+        await SwitchOffAsync(writer, lamp.Main, Later.AddMinutes(6));
+        await HearAsync(other, writer);
 
-        var message = ofDevice.Should().ContainSingle().Subject;
-        var detail = await DetailAsync(lamp.Main);
-        SameAsRest(message, detail, await SummaryAsync(lamp.Main));
-        message.DeviceSourceId.Should().Be(lamp.Backup.SourceId);
-        message.CanonicalState!["light.brightness"]!.Number.Should().Be(30);
-    }
-
-    [Fact]
-    public async Task A_switch_to_a_source_without_a_session_reads_stale_like_REST()
-    {
-        var lamp = await SeedLampAsync();
-        var presence = Substitute.For<IAdapterSessionPresence>();
-        presence.ReadRememberedAsync(Arg.Any<DeploymentState>(), lamp.Backup.PluginInstanceId, Arg.Any<CancellationToken>())
-            .Returns(AdapterSessionReading.Absent);
-        var lost = new SessionLossReader(
-            presence, new SettableConfigView<DeploymentState>(DeploymentStates.Of()), NullLogger<SessionLossReader>.Instance);
-        await using var provider = Services(Notifier(), lost);
-        await TakeOfflineAsync(lamp.Main, DeviceRows.Start);
-
-        await provider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([lamp.Main.DeviceId]);
-
-        var message = ofDevice.Should().ContainSingle().Subject;
-        message.Freshness.Should().Be("stale");
-        (await DetailAsync(lamp.Main, lost)).Freshness.Should().Be("stale");
+        var detail = await DetailAsync(lamp.Main, views: views);
+        var summary = await SummaryAsync(lamp.Main);
+        detail.ActiveSourceId.Should().Be(lamp.Backup.SourceId);
+        summary.ActiveSourceId.Should().Be(lamp.Backup.SourceId);
+        detail.CanonicalState!["light.brightness"]!.Number.Should().Be(30);
+        summary.CanonicalState!["light.brightness"]!.Number.Should().Be(30);
+        detail.CapturedAtUtc.Should().Be(Later);
+        detail.LastSeenAtUtc.Should().Be(Later);
+        summary.CapturedAtUtc.Should().Be(Later);
+        summary.Freshness.Should().Be(detail.Freshness);
+        summary.Silent.Should().Be(detail.Silent);
     }
 
     [Fact]
@@ -174,6 +170,27 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
     private static string? Raw(JsonElement? state) =>
         state is { } element ? JsonSerializer.Serialize(element) : null;
 
+    private static async Task HearAsync(ServiceProvider replica, ServiceProvider from)
+    {
+        replica.GetRequiredService<DeviceIngestViewCache>().Should().NotBeNull();
+        var published = from.GetRequiredService<FakeClusterBus>().Published.ToArray();
+        from.GetRequiredService<FakeClusterBus>().Published.Clear();
+        foreach (var (channel, payload) in published)
+        {
+            await replica.GetRequiredService<FakeClusterBus>().DeliverAsync(channel, payload);
+        }
+    }
+
+    private static async Task SwitchOffAsync(ServiceProvider writer, SeededDevice source, DateTimeOffset at)
+    {
+        await using var scope = writer.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var device = await database.LogicalDevices.Include(found => found.Sources)
+            .SingleAsync(found => found.Id == source.DeviceId);
+        device.RecordSourceHealth(source.SourceId, SourceHealth.Offline, at);
+        await database.SaveChangesAsync();
+    }
+
     private IDeviceRealtimeNotifier Notifier()
     {
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
@@ -184,15 +201,11 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
         return notifier;
     }
 
-    private ServiceProvider Services(IDeviceRealtimeNotifier notifier, SessionLossReader? sessionLoss = null) =>
+    private ServiceProvider Services(IDeviceRealtimeNotifier notifier) =>
         world.InvalidatingServices(services =>
         {
             services.AddSingleton(notifier);
-            if (sessionLoss is not null)
-            {
-                services.AddScoped(_ => sessionLoss);
-            }
-
+            services.AddScoped(_ => TestSessionLoss.None());
             services.AddActiveSourceSwitches();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddSingleton(Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
@@ -261,21 +274,12 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
             JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Light(brightness: 10))),
             capabilityDescriptorJson: JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Descriptor())));
 
-    private async Task TakeOfflineAsync(SeededDevice source, DateTimeOffset at)
-    {
-        await using var database = world.Database();
-        var device = await database.LogicalDevices.Include(found => found.Sources)
-            .SingleAsync(found => found.Id == source.DeviceId);
-        device.RecordSourceHealth(source.SourceId, SourceHealth.Offline, at);
-        await database.SaveChangesAsync();
-    }
-
     private async Task<TypedDeviceDetailResponse> DetailAsync(
-        SeededDevice device, SessionLossReader? sessionLoss = null, Guid? userId = null)
+        SeededDevice device, Guid? userId = null, DeviceIngestViewCache? views = null)
     {
         var viewer = userId ?? await world.SeedMemberAsync();
         await using var database = world.Database();
-        return await world.DeviceService(database, LiveDeviceWorld.Plugin(device).Manager, world.States, sessionLoss)
+        return await world.DeviceService(database, LiveDeviceWorld.Plugin(device).Manager, world.States, ingestViews: views)
             .GetTypedDeviceAsync(viewer, device.DeviceId);
     }
 

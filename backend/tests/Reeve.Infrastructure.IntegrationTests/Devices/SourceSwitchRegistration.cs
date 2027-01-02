@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Helpers;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -21,9 +22,10 @@ internal static class SourceSwitchRegistration
         HelperGraphs? graphs = null,
         IHelperEvaluationRequests? helpers = null)
     {
-        services.TryAddScoped(_ => TestSessionLoss.None());
+        services.TryAddSingleton(provider => new DeviceIngestViewCache(
+            provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<ISystemClock>(), new FakeDeviceView()));
         return services.AddSingleton<IActiveSourceSwitches>(provider => new ActiveSourceSwitches(
-            provider.GetRequiredService<IServiceScopeFactory>(),
+            provider.GetRequiredService<DeviceIngestViewCache>(),
             provider.GetRequiredService<ILiveDeviceStates>(),
             typedFeed ?? new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             graphs ?? new HelperGraphTestState().Graphs,
