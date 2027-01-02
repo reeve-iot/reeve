@@ -5,7 +5,6 @@ using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Orleans;
 using Orleans.Hosting;
-using Orleans.Reminders;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Singletons;
@@ -34,7 +33,7 @@ public sealed class HomeSingletonTests : IAsyncLifetime
                 services.AddBackendSiloService<HomeSingletonRecorder>();
                 services.AddHomeSingleton<IHomeSingletonProbeGrain>();
             },
-            Silo = RemindOnApplicationTime,
+            Silo = silo => silo.RemindOn(applicationTime),
         });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
@@ -153,12 +152,6 @@ public sealed class HomeSingletonTests : IAsyncLifetime
 
         (await ordinary.WhereAsync()).Should().NotBe(collected);
         (await Singleton(silo).WhereAsync()).Should().Be(running);
-    }
-
-    private void RemindOnApplicationTime(ISiloBuilder silo)
-    {
-        silo.Services.AddKeyedSingleton<TimeProvider>(ReminderTimeProviderNames.Reminders, applicationTime);
-        silo.Configure<ReminderOptions>(options => options.ReminderLoadingWindow = TimeSpan.FromDays(366));
     }
 
     private static IHomeSingletonProbeGrain Singleton(ClusterSilo silo) => silo.Grains.GetGrain<IHomeSingletonProbeGrain>(0);
