@@ -1,7 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Autocomplete, Box, Button, TextField, Typography, List, ListItemButton, ListItemText, Menu, MenuItem, Paper, createFilterOptions, type FilterOptionsState } from '@mui/material'
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Autocomplete, Box, Button, TextField, Typography, List, ListItemButton, ListItemText, Menu, MenuItem, Paper, Skeleton, createFilterOptions, type FilterOptionsState } from '@mui/material'
 import { apiClient } from '../../../../lib/api'
 import { describePreviousReads, previousReadProblem, type UpstreamNode } from '../library/upstreamOutputs'
+import { referenceNames } from '../../../helpers/helperReferences'
+import type { ExpressionFieldHandle } from './ExpressionTextField'
+
+const ExpressionTextField = lazy(() => import('./ExpressionTextField'))
 
 export interface ExpressionAutocompleteNode {
   readonly name: string
@@ -141,12 +145,6 @@ function expressionPlaceholder(upstream: readonly UpstreamNode[] | undefined): s
   return CLOCK_PLACEHOLDER
 }
 
-interface PendingCaret {
-  readonly from: string
-  readonly value: string
-  readonly caret: number
-}
-
 interface SuggestionState {
   open: boolean
   prefix: string
@@ -197,8 +195,9 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   const [pending, setPending] = useState(false)
   const [insertAnchor, setInsertAnchor] = useState<HTMLElement | null>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const inputRef = useRef<HTMLTextAreaElement | null>(null)
-  const pendingCaret = useRef<PendingCaret | null>(null)
+  const fieldRef = useRef<ExpressionFieldHandle | null>(null)
+  const focusAfterMenu = useRef(false)
+  const names = useMemo(() => referenceNames(schema), [schema])
 
   const effectiveSchema = useMemo(() => withUpstream(schema, upstream), [schema, upstream])
   const suggestions = useMemo(() => resolveSuggestions(value, effectiveSchema), [value, effectiveSchema])
@@ -207,26 +206,11 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   const placeholder = useMemo(() => expressionPlaceholder(upstream), [upstream])
   const upstreamMenu = useMemo(() => (insertables ? undefined : upstream && upstreamValues(upstream)), [insertables, upstream])
 
-  const placeCaret = (caret: number) => {
-    inputRef.current?.focus()
-    inputRef.current?.setSelectionRange(caret, caret)
-  }
-
   useEffect(() => {
-    const pending = pendingCaret.current
-    if (pending === null || insertAnchor !== null || value === pending.from) return
-    pendingCaret.current = null
-    if (value === pending.value) placeCaret(pending.caret)
-  }, [value, insertAnchor])
-
-  const writeAndPlaceCaret = (next: string, caret: number) => {
-    if (next === value) {
-      placeCaret(caret)
-      return
-    }
-    pendingCaret.current = { from: value, value: next, caret }
-    onChange(next)
-  }
+    if (!focusAfterMenu.current || insertAnchor !== null) return
+    focusAfterMenu.current = false
+    fieldRef.current?.focus()
+  }, [insertAnchor])
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
@@ -273,69 +257,62 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
     const dotted = value.slice(open + 2)
     const typed = dotted.split('.').slice(0, -1)
     const segments = [...writtenPath(effectiveSchema ?? [], typed), segmentOf(suggestion)]
-    const head = value.slice(0, open + 2)
-    const next = head + segments.join('.')
-    writeAndPlaceCaret(next, next.length)
+    fieldRef.current?.replace(open + 2, value.length, segments.join('.'))
+    fieldRef.current?.focus()
   }
 
   const insertRead = (read: string) => {
+    fieldRef.current?.insert(read)
+    if (insertAnchor === null) {
+      fieldRef.current?.focus()
+      return
+    }
+    focusAfterMenu.current = true
     setInsertAnchor(null)
-    const start = inputRef.current?.selectionStart ?? value.length
-    const end = inputRef.current?.selectionEnd ?? start
-    writeAndPlaceCaret(value.slice(0, start) + read + value.slice(end), start + read.length)
   }
 
   return (
     <Box data-testid="expression-editor" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      <TextField
-        multiline
-        minRows={2}
-        maxRows={8}
-        fullWidth
-        size="small"
-        value={value}
-        disabled={disabled}
-        inputRef={inputRef}
-        onChange={(e) => onChange(e.target.value)}
-        slotProps={{
-          htmlInput: {
-            'aria-label': ariaLabel,
-            'data-testid': 'expression-editor-input',
-            spellCheck: false,
-            style: { fontFamily: 'monospace', fontSize: 12 },
-          },
-        }}
-        placeholder={placeholder}
-      />
+      <Suspense fallback={<Skeleton variant="rounded" height={54} />}>
+        <ExpressionTextField
+          ref={fieldRef}
+          value={value}
+          onChange={onChange}
+          names={names}
+          ariaLabel={ariaLabel}
+          placeholder={placeholder}
+          disabled={disabled === true}
+        />
 
-      {insertables && (
-        <ValuePicker values={insertables} disabled={disabled} onPick={insertRead} />
-      )}
+        {insertables && (
+          <ValuePicker values={insertables} disabled={disabled} onPick={insertRead} />
+        )}
 
-      {upstreamMenu && (
-        <Box>
-          <Button
-            size="small"
-            disabled={disabled || upstreamMenu.length === 0}
-            onClick={(e) => setInsertAnchor(e.currentTarget)}
-            data-testid="expression-insert-value"
-          >
-            Insert value
-          </Button>
-          <Menu anchorEl={insertAnchor} open={insertAnchor !== null} onClose={() => setInsertAnchor(null)}>
-            {upstreamMenu.map((value) => (
-              <MenuItem
-                key={value.key}
-                disabled={value.disabled}
-                onClick={() => insertRead(value.read)}
-                data-testid={`expression-insert-${value.key}`}
-              >
-                <ListItemText primary={value.label} secondary={value.hint} />
-              </MenuItem>
-            ))}
-          </Menu>
-        </Box>
-      )}
+        {upstreamMenu && (
+          <Box>
+            <Button
+              size="small"
+              disabled={disabled || upstreamMenu.length === 0}
+              onClick={(e) => setInsertAnchor(e.currentTarget)}
+              data-testid="expression-insert-value"
+            >
+              Insert value
+            </Button>
+            <Menu anchorEl={insertAnchor} open={insertAnchor !== null} onClose={() => setInsertAnchor(null)}>
+              {upstreamMenu.map((value) => (
+                <MenuItem
+                  key={value.key}
+                  disabled={value.disabled}
+                  onClick={() => insertRead(value.read)}
+                  data-testid={`expression-insert-${value.key}`}
+                >
+                  <ListItemText primary={value.label} secondary={value.hint} />
+                </MenuItem>
+              ))}
+            </Menu>
+          </Box>
+        )}
+      </Suspense>
 
       {suggestions.open && (
         <Paper
@@ -377,7 +354,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
           <RunOnlyOutcome
             note={runValueNote(value, upstream, scopeVariables)}
             hint={runHint}
-            findings={compileFindings}
+            findings={compileFindings?.map(names.text)}
           />
         ) : preview.ok ? (
           <Typography variant="caption" color="successText">
@@ -385,9 +362,9 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
           </Typography>
         ) : (
           <Typography variant="caption" color="errorText">
-            error: {preview.error?.message ?? 'unknown error'}
+            error: {names.text(preview.error?.message ?? 'unknown error')}
             {preview.error?.position != null && ` (position ${preview.error.position})`}
-            {preview.error?.suggestion && ` — did you mean ${preview.error.suggestion}?`}
+            {preview.error?.suggestion && ` — did you mean ${names.text(preview.error.suggestion)}?`}
           </Typography>
         )}
       </Box>

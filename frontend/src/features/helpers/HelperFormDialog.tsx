@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -19,8 +19,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { ExpressionEditor } from '../automations/workflow-editor/components/ExpressionEditor'
-import { ExpressionLegend } from './ExpressionLegend'
-import { editorSchema, helperValues, referenceNames } from './helperReferences'
+import { helperValues, referenceNames } from './helperReferences'
 import { useHelperSchema } from './useHelperSchema'
 import { type HelperType, helperTypeSchema } from '../../contracts/generated/automations'
 import {
@@ -268,6 +267,8 @@ function buildUpdatePayload(state: FormState, declaresResultType: boolean): Upda
   }
 }
 
+const previewHelperExpression = (body: string) => apiClient.helpers.previewExpression(body)
+
 export function HelperFormDialog({
   open,
   mode,
@@ -292,28 +293,8 @@ export function HelperFormDialog({
   const displayNameValid = state.displayName.trim().length > 0
 
   const expressionSchema = useHelperSchema(open && state.type === 'ExpressionDerived')
-  const writableSchema = useMemo(() => expressionSchema && editorSchema(expressionSchema), [expressionSchema])
-  const insertables = useMemo(() => writableSchema && helperValues(writableSchema), [writableSchema])
+  const insertables = useMemo(() => expressionSchema && helperValues(expressionSchema), [expressionSchema])
   const named = useMemo(() => referenceNames(expressionSchema), [expressionSchema])
-
-  const previewHelperExpression = useCallback(
-    async (body: string) => {
-      const result = await apiClient.helpers.previewExpression(body)
-      return {
-        ok: result.ok,
-        value: result.value,
-        type: result.type,
-        error: result.error
-          ? {
-              message: named.text(result.error.message),
-              position: result.error.position,
-              suggestion: result.error.suggestion,
-            }
-          : null,
-      }
-    },
-    [named],
-  )
 
   const evaluationWarning = initial ? describeHelperEvaluationStatus(initial) : null
 
@@ -553,13 +534,12 @@ export function HelperFormDialog({
                   <ExpressionEditor
                     value={state.expressionBody}
                     onChange={(next) => setState((prev) => ({ ...prev, expressionBody: next }))}
-                    schema={writableSchema}
+                    schema={expressionSchema}
                     contextScope="helper"
                     ariaLabel="expression body"
                     previewFn={previewHelperExpression}
                     insertables={insertables}
                   />
-                  <ExpressionLegend body={state.expressionBody} names={named} />
                   <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.5 }}>
                     Use Insert value, or type <code>${'{'}</code> to browse your devices, other helpers and the clock. Functions:
                     min, max, round, abs, floor, ceil, len, contains, startsWith, endsWith, toNumber, toString.

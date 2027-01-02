@@ -4,6 +4,7 @@ import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../../../test/userEvent'
 import { render } from '../../../../test/render'
 import { flushPending } from '../../../../test/settle'
+import { clearExpressionText, expressionText, findExpressionField, selectExpressionText } from '../../../../test/expressionField'
 import { ExpressionEditor, type ExpressionAutocompleteNode } from './ExpressionEditor'
 import { PortValueEditor } from './PortValueEditor'
 import type { PreviewOutcome } from './ExpressionEditor'
@@ -44,15 +45,16 @@ const wiredRead: UpstreamNode = {
 
 const variableReads = (body: string) => [...body.matchAll(/\$\{([^}]*)\}/g)].map(([, path = '']) => path)
 
-const textareaOf = () => screen.getByTestId<HTMLTextAreaElement>('expression-editor-input')
 
 const readerOf = (output: UpstreamNode['outputs'][number]): UpstreamNode => ({
   id: 'readTemperature', label: 'Get Property', referenceable: true, outputs: [output],
 })
 
-function placeholderFor(upstream: readonly UpstreamNode[]): string {
+const shownPlaceholder = async () => (await findExpressionField()).getAttribute('aria-placeholder') ?? ''
+
+async function placeholderFor(upstream: readonly UpstreamNode[]): Promise<string> {
   const { unmount } = render(<ExpressionEditor value="" onChange={vi.fn()} upstream={upstream} debounceMs={0} previewFn={acceptAnything} />)
-  const placeholder = textareaOf().placeholder
+  const placeholder = await shownPlaceholder()
   unmount()
   return placeholder
 }
@@ -143,7 +145,7 @@ describe('ExpressionEditor', () => {
       const user = setupUser()
       const noop = async (): Promise<PreviewOutcome> => ({ ok: true, value: null, type: 'Null' })
 
-      const { container } = render(
+      render(
         <ControlledExpressionEditor
           schema={schema}
           debounceMs={0}
@@ -151,10 +153,7 @@ describe('ExpressionEditor', () => {
         />,
       )
 
-      const editorEl = container.querySelector('[data-testid="expression-editor"]')!
-      const textarea = editorEl.querySelector<HTMLTextAreaElement>('textarea:not([aria-hidden])')!
-
-      await user.type(textarea, '${{dev')
+      await user.type(await findExpressionField(), '${{dev')
 
       await waitFor(() => {
         expect(screen.getByTestId('expression-autocomplete-item-device')).toBeInTheDocument()
@@ -165,7 +164,7 @@ describe('ExpressionEditor', () => {
       const user = setupUser()
       const noop = async (): Promise<PreviewOutcome> => ({ ok: true, value: null, type: 'Null' })
 
-      const { container } = render(
+      render(
         <ControlledExpressionEditor
           schema={schema}
           debounceMs={0}
@@ -173,10 +172,7 @@ describe('ExpressionEditor', () => {
         />,
       )
 
-      const editorEl = container.querySelector('[data-testid="expression-editor"]')!
-      const textarea = editorEl.querySelector<HTMLTextAreaElement>('textarea:not([aria-hidden])')!
-
-      await user.type(textarea, '${{')
+      await user.type(await findExpressionField(), '${{')
 
 
       await waitFor(() => {
@@ -202,7 +198,7 @@ describe('ExpressionEditor', () => {
   })
 
   describe('Placeholder', () => {
-    it('reads the first block wired before the field that an expression can name', () => {
+    it('reads the first block wired before the field that an expression can name', async () => {
       const unnamed: UpstreamNode = {
         id: 'get-1', label: 'Get State', referenceable: false, outputs: [{ name: 'Value', type: 'Number' }],
       }
@@ -210,7 +206,7 @@ describe('ExpressionEditor', () => {
 
       render(<ControlledExpressionEditor upstream={upstream} debounceMs={0} previewFn={acceptAnything} />)
 
-      const placeholder = textareaOf().placeholder
+      const placeholder = await shownPlaceholder()
       expect(previousReadProblem(placeholder, upstream)).toBeNull()
       expect(describePreviousReads(placeholder, upstream)).toEqual(['Get Property → Value'])
     })
@@ -219,8 +215,8 @@ describe('ExpressionEditor', () => {
       ['Number', '${previous.readTemperature.Value} > 0'],
       ['Int', '${previous.readTemperature.Value} > 0'],
       ['Boolean', '${previous.readTemperature.Value} == true'],
-    ])('compares a wired %s output in a form that types as a condition', (type, expected) => {
-      expect(placeholderFor([readerOf({ name: 'Value', type })])).toBe(expected)
+    ])('compares a wired %s output in a form that types as a condition', async (type, expected) => {
+      expect(await placeholderFor([readerOf({ name: 'Value', type })])).toBe(expected)
     })
 
     it.each([
@@ -235,35 +231,35 @@ describe('ExpressionEditor', () => {
       ['name with a hyphen', { name: 'temp-c', type: 'Number' }],
       ['name with a space', { name: 'temp c', type: 'Number' }],
       ['name with an astral letter', { name: 'temp\u{10400}', type: 'Number' }],
-    ])('falls back to the clock for a wired output it cannot compare safely: %s', (_case, output) => {
+    ])('falls back to the clock for a wired output it cannot compare safely: %s', async (_case, output) => {
       const upstream = [readerOf(output)]
 
-      const placeholder = placeholderFor(upstream)
+      const placeholder = await placeholderFor(upstream)
 
       expect(describePreviousReads(placeholder, upstream)).toEqual([])
-      expect(placeholder).toBe(placeholderFor([]))
+      expect(placeholder).toBe(await placeholderFor([]))
     })
 
-    it('passes over an output it cannot compare to a later one it can', () => {
+    it('passes over an output it cannot compare to a later one it can', async () => {
       const upstream: UpstreamNode[] = [{
         id: 'setLamp', label: 'Set Property', referenceable: true,
         outputs: [{ name: 'Status', type: 'String' }, { name: 'Applied', type: 'Boolean' }],
       }]
 
-      expect(describePreviousReads(placeholderFor(upstream), upstream)).toEqual(['Set Property → Applied'])
+      expect(describePreviousReads(await placeholderFor(upstream), upstream)).toEqual(['Set Property → Applied'])
     })
 
     it('reads only paths the context schema offers when no block is wired before the field', async () => {
       const user = setupUser()
       render(<ControlledExpressionEditor schema={workflowContextSchema} upstream={[]} debounceMs={0} previewFn={acceptAnything} />)
-      const textarea = textareaOf()
-      const reads = variableReads(textarea.placeholder)
+      const textarea = await findExpressionField()
+      const reads = variableReads(await shownPlaceholder())
       expect(reads.length).toBeGreaterThan(0)
 
       for (const path of reads) {
         const segments = path.split('.')
         const leaf = segments.pop()!
-        await user.clear(textarea)
+        clearExpressionText(textarea)
         await user.type(textarea, '${{' + segments.map((s) => `${s}.`).join(''))
         expect(await screen.findByTestId(`expression-autocomplete-item-${leaf}`)).toBeInTheDocument()
       }
@@ -279,8 +275,8 @@ describe('ExpressionEditor', () => {
       await user.click(await screen.findByTestId('expression-insert-readTemperature-Value'))
       await user.keyboard(' ')
 
-      expect(textareaOf()).toHaveFocus()
-      expect(textareaOf()).toHaveValue('${previous.readTemperature.Value} ')
+      expect(await findExpressionField()).toHaveFocus()
+      expect(expressionText(await findExpressionField())).toBe('${previous.readTemperature.Value} ')
     })
 
     it('places the caret right after a reference inserted before existing text', async () => {
@@ -288,14 +284,14 @@ describe('ExpressionEditor', () => {
       render(
         <ControlledExpressionEditor initialValue=" > 21" upstream={[wiredRead]} debounceMs={0} previewFn={acceptAnything} />,
       )
-      await user.click(textareaOf())
-      textareaOf().setSelectionRange(0, 0)
+      await user.click(await findExpressionField())
+      selectExpressionText(await findExpressionField(), 0)
 
       await user.click(screen.getByTestId('expression-insert-value'))
       await user.click(await screen.findByTestId('expression-insert-readTemperature-Value'))
       await user.keyboard('1')
 
-      expect(textareaOf()).toHaveValue('${previous.readTemperature.Value}1 > 21')
+      expect(expressionText(await findExpressionField())).toBe('${previous.readTemperature.Value}1 > 21')
     })
 
     it('replaces the selected text with the reference', async () => {
@@ -303,14 +299,14 @@ describe('ExpressionEditor', () => {
       render(
         <ControlledExpressionEditor initialValue="x > 21" upstream={[wiredRead]} debounceMs={0} previewFn={acceptAnything} />,
       )
-      await user.click(textareaOf())
-      textareaOf().setSelectionRange(0, 1)
+      await user.click(await findExpressionField())
+      selectExpressionText(await findExpressionField(), 0, 1)
 
       await user.click(screen.getByTestId('expression-insert-value'))
       await user.click(await screen.findByTestId('expression-insert-readTemperature-Value'))
       await user.keyboard(' ')
 
-      expect(textareaOf()).toHaveValue('${previous.readTemperature.Value}  > 21')
+      expect(expressionText(await findExpressionField())).toBe('${previous.readTemperature.Value}  > 21')
     })
 
     it('gives the focus back to Insert value when the menu is dismissed without a pick', async () => {
@@ -322,18 +318,18 @@ describe('ExpressionEditor', () => {
       await user.keyboard('{Escape}')
 
       await waitFor(() => expect(screen.getByTestId('expression-insert-value')).toHaveFocus())
-      expect(textareaOf()).toHaveValue('')
+      expect(expressionText(await findExpressionField())).toBe('')
     })
 
     it('keeps typing in the field after an autocomplete suggestion is picked', async () => {
       const user = setupUser()
       render(<ControlledExpressionEditor schema={workflowContextSchema} debounceMs={0} previewFn={acceptAnything} />)
 
-      await user.type(textareaOf(), '${{no')
+      await user.type(await findExpressionField(), '${{no')
       await user.click(await screen.findByTestId('expression-autocomplete-item-now'))
       await user.keyboard('.')
 
-      expect(textareaOf()).toHaveValue('${now.')
+      expect(expressionText(await findExpressionField())).toBe('${now.')
       expect(await screen.findByTestId('expression-autocomplete-item-hour')).toBeInTheDocument()
     })
   })

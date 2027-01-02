@@ -18,12 +18,6 @@ const referenceOf = (node: ExpressionAutocompleteNode) => node.reference ?? node
 const read = (root: Root, node: ExpressionAutocompleteNode, path: string) =>
   '${' + [root, referenceOf(node), path].filter(Boolean).join('.') + '}'
 
-export const editorSchema = (schema: readonly ExpressionAutocompleteNode[]): ExpressionAutocompleteNode[] =>
-  schema.map((root) =>
-    root.name === 'helper'
-      ? { ...root, children: root.children?.map((helper) => ({ ...helper, reference: null })) ?? null }
-      : root)
-
 const hint = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' — ')
 
 export function helperValues(schema: readonly ExpressionAutocompleteNode[]): InsertableValue[] {
@@ -46,37 +40,55 @@ export function helperValues(schema: readonly ExpressionAutocompleteNode[]): Ins
 
 export const mentionsId = (message: string) => message.search(ID_READ) >= 0
 
+export interface NamedReference {
+  name: string
+  gone: boolean
+}
+
 export interface ReferenceNames {
-  reads: (body: string) => string[]
+  of: (root: string, id: string, followedByPath: boolean) => NamedReference | undefined
   text: (message: string) => string
   dependency: (key: string) => string
 }
 
-export function referenceNames(schema: readonly ExpressionAutocompleteNode[] | undefined): ReferenceNames {
-  if (!schema) return { reads: () => [], text: (message) => message, dependency: (key) => key }
+const UNNAMED: ReferenceNames = { of: () => undefined, text: (message) => message, dependency: (key) => key }
 
+export function referenceNames(schema: readonly ExpressionAutocompleteNode[] | undefined): ReferenceNames {
+  if (!schema) return UNNAMED
+
+  const roots = new Set(schema.map((node) => node.name))
   const labels = (root: Root) =>
     new Map(childrenOf(schema, root).flatMap((node) =>
       node.reference ? [[node.reference.toLowerCase(), labelOf(node)] as const] : []))
   const devices = labels('device')
+  const rawDevices = labels('deviceRaw')
   const helpers = labels('helper')
 
+  const found = (name: string | undefined, gone: string): NamedReference =>
+    name === undefined ? { name: gone, gone: true } : { name, gone: false }
+
+  const of = (root: string, id: string, followedByPath: boolean) => {
+    if (!roots.has(root)) return undefined
+    const key = id.toLowerCase()
+    if (root === 'device') return found(devices.get(key), GONE_DEVICE)
+    if (root === 'deviceRaw') return found(rawDevices.get(key) ?? devices.get(key), GONE_DEVICE)
+    return found(helpers.get(key) ?? (followedByPath ? devices.get(key) : undefined), GONE_HELPER)
+  }
+
   const describe = (root: string, id: string, path: string) => {
-    if (root === 'helper') return helpers.get(id.toLowerCase()) ?? GONE_HELPER
-    const device = devices.get(id.toLowerCase()) ?? GONE_DEVICE
+    const named = of(root, id, path !== '')
+    if (named === undefined) return undefined
     const member = root === 'deviceRaw' ? 'raw data' : path
-    return member ? `${device} → ${member}` : device
+    return root !== 'helper' && member ? `${named.name} → ${member}` : named.name
   }
 
   return {
-    reads: (body) => [...new Set([...body.matchAll(ID_READ)]
-      .filter(([, open]) => open !== undefined)
-      .map(([, , root = '', id = '', path = '']) => describe(root, id, path.slice(1))))],
-    text: (message) => message.replace(ID_READ, (_match, _open, root: string, id: string, path: string) =>
-      describe(root, id, path.slice(1))),
+    of,
+    text: (message) => message.replace(ID_READ, (match, _open, root: string, id: string, path: string) =>
+      describe(root, id, path.slice(1)) ?? match),
     dependency: (key) => {
       const [root = '', id = '', ...path] = key.split(':')
-      return ID.test(id) ? describe(root, id, path.join('.')) : key
+      return (ID.test(id) ? describe(root, id, path.join('.')) : undefined) ?? key
     },
   }
 }
