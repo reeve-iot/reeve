@@ -23,9 +23,9 @@ export const workloadQueryKeys = {
   orphans: changedBy(['workloads', 'orphans'] as const, 'Workload'),
   sessionDiagnostics: (id: string) => changedBy(['workloads', 'session-diagnostics', id] as const, 'Workload'),
   updates: ['workloads', 'updates'] as const,
-  updatesList: (moduleInstanceId: string) => changedBy(['workloads', 'updates', 'list', moduleInstanceId] as const, 'Workload'),
+  updatesList: (moduleInstanceId: string) => changedBy(['workloads', 'updates', 'list', moduleInstanceId] as const, 'Workload', 'PluginType'),
   updateDetail: (intentId: string) => changedBy(['workloads', 'updates', 'detail', intentId] as const, 'Workload'),
   updatePreview: (moduleInstanceId: string, toVersion: string) =>
     changedBy(['workloads', 'updates', 'preview', moduleInstanceId, toVersion] as const, 'Workload'),
-  updatesParked: (moduleInstanceId: string) => changedBy(['workloads', 'updates', 'parked', moduleInstanceId] as const, 'Workload'),
+  updatesParked: (moduleInstanceId: string) => changedBy(['workloads', 'updates', 'parked', moduleInstanceId] as const, 'Workload', 'PluginType'),
 } as const
