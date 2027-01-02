@@ -29,7 +29,9 @@ function useUpstreamNodes(): readonly UpstreamNode[] | undefined {
   )
 }
 
-function useCompileFindings(fieldName: string): readonly string[] | undefined {
+function useCompileFindings(
+  fieldName: string, schema: readonly ExpressionAutocompleteNode[] | undefined,
+): readonly string[] | undefined {
   const selectedNodeId = useWorkflowEditorStore((s) => s.selectedNodeId)
   const canvasStack = useWorkflowEditorStore((s) => s.canvasStack)
   const analysis = useWorkflowEditorStore((s) => s.analysis)
@@ -42,9 +44,9 @@ function useCompileFindings(fieldName: string): readonly string[] | undefined {
       ? undefined
       : expressionFindings({
         analysis, revision, canvasStack, nodeId: selectedNodeId, fieldName,
-        wordProblem: (problem) => problemText(problem, rootCanvasNodes(nodes, edges, canvasStack), blockTypes),
+        wordProblem: (problem) => problemText(problem, rootCanvasNodes(nodes, edges, canvasStack), blockTypes, schema),
       })),
-    [selectedNodeId, canvasStack, analysis, revision, fieldName, nodes, edges, blockTypes],
+    [selectedNodeId, canvasStack, analysis, revision, fieldName, nodes, edges, blockTypes, schema],
   )
 }
 
@@ -68,13 +70,14 @@ export function ReeveExpressionEditor({
     staleTime: 60_000,
   })
   const upstream = useUpstreamNodes()
-  const compileFindings = useCompileFindings(fieldName)
+  const schema = schemaQuery.data?.namespaces as ExpressionAutocompleteNode[] | undefined
+  const compileFindings = useCompileFindings(fieldName, schema)
   const scopeVariables = useScopeVariables(fieldName)
   return (
     <ExpressionEditor
       value={expressionBody}
       onChange={(next) => { onChange(`expr:${next}`) }}
-      schema={schemaQuery.data?.namespaces as ExpressionAutocompleteNode[] | undefined}
+      schema={schema}
       contextScope={contextScope}
       ariaLabel={`${label} expression`}
       upstream={upstream}
