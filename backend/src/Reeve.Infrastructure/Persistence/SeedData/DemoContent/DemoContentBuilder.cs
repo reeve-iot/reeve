@@ -275,6 +275,7 @@ public sealed partial class DemoContentBuilder(
             .Where(d => deviceIds.Values.Contains(d.Id))
             .ToListAsync(cancellationToken);
         var deviceById = logicalDevices.ToDictionary(d => d.Id);
+        var assignedAt = systemClock.UtcNow;
 
         foreach (var (sourceId, deviceId) in deviceIds)
         {
@@ -287,7 +288,7 @@ public sealed partial class DemoContentBuilder(
 
             if (device.RoomId is null)
             {
-                device.AssignRoom(roomId, now);
+                device.AssignRoom(roomId, assignedAt);
             }
         }
 
