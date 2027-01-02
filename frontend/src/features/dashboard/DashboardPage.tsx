@@ -15,6 +15,7 @@ import { useHasAnyPermission } from '../auth/authStore'
 import { useCanViewSharedDashboards, usePersonalDashboards, useSharedDashboards, useTabConfig } from './hooks/useDashboardData'
 import { useDashboardStore } from './store/dashboardStore'
 import { useEditMode } from './hooks/useEditMode'
+import { ReadAgainError } from '../../components/ReadAgainError'
 import { DashboardTabBar } from './components/DashboardTabBar'
 import { DashboardCanvas } from './components/DashboardCanvas'
 import { EditToolbar } from './components/EditToolbar'
@@ -198,8 +199,12 @@ export function DashboardPage() {
   )
   const editing = isEditMode && !readOnly
 
+  const owningQuery = activeTab?.dashboardType === 'shared' ? sharedQuery : personalQuery
+  const layoutOutdated = owningQuery.isFetching || owningQuery.isError
+
   const handleEditClick = () => {
     if (activeTab && activeDefinition) {
+      setActiveTabId(activeTab.dashboardId)
       enterEditMode(activeTab.dashboardId, activeDefinition)
     }
   }
@@ -316,6 +321,7 @@ export function DashboardPage() {
               <Box
                 component="button"
                 onClick={handleEditClick}
+                disabled={layoutOutdated}
                 sx={{
                   bgcolor: 'primary.main',
                   color: 'primary.contrastText',
@@ -325,6 +331,7 @@ export function DashboardPage() {
                   py: 0.5,
                   cursor: 'pointer',
                   '&:hover': { bgcolor: 'primary.dark' },
+                  '&:disabled': { opacity: 0.5, cursor: 'default' },
                 }}
               >
                 Edit dashboard
@@ -336,6 +343,7 @@ export function DashboardPage() {
 
       <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
         {!readOnly && <NextStepsChecklistCard defaultCollapsed />}
+        {definitionState.status === 'ready' && <ReadAgainError error={owningQuery.error} onRetry={owningQuery.refetch} />}
         {definitionState.status === 'ready' && missingReferences.length > 0 && (
           <Alert severity="warning" data-testid="dashboard-missing-references" sx={{ mb: 2 }}>
             This dashboard shows {describeRemovedTargets(missingReferences)}.
