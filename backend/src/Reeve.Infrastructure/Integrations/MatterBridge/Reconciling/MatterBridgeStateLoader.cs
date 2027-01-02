@@ -42,7 +42,7 @@ internal static class MatterBridgeStateLoader
     {
         var optionsRow = await db.IntegrationSettings.AsNoTracking()
             .SingleOrDefaultAsync(
-                setting => setting.IntegrationKey == MatterBridgeWellKnownIds.SettingsKey && setting.SettingKey == "config",
+                setting => setting.IntegrationKey == MatterBridgeWellKnownIds.SettingsKey && setting.SettingKey == MatterBridgeOptions.ConfigSettingKey,
                 cancellationToken).ConfigureAwait(false);
         return optionsRow is null ? null : JsonSerializer.Deserialize<MatterBridgeOptions>(optionsRow.ValueJson, SerializerOptions);
     }

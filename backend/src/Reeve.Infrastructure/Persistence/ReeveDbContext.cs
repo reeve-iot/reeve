@@ -1557,10 +1557,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.CreatedByUserId).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
-            builder.HasOne<User>()
-                .WithMany()
-                .HasForeignKey(entity => entity.CreatedByUserId)
-                .OnDelete(DeleteBehavior.Restrict);
+            builder.HasIndex(entity => entity.CreatedByUserId);
         });
 
         modelBuilder.Entity<WorkflowEnabledState>(builder =>

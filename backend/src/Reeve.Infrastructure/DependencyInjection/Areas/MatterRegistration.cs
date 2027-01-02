@@ -30,6 +30,7 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterMatterExposure(IServiceCollection services)
     {
+        services.AddScoped<Reeve.Infrastructure.Persistence.IUserReferences, Reeve.Infrastructure.Persistence.UserReferences>();
         services.AddScoped<Reeve.Application.Integrations.IMatterBridgeIntegrationService, MatterBridgeIntegrationService>();
         services.AddScoped<IDeviceExposureMetadataStore, SqlDeviceExposureMetadataStore>();
     }

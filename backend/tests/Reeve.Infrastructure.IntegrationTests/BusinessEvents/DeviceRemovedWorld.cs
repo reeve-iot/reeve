@@ -19,6 +19,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Administration;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BusinessEvents;
@@ -29,6 +30,7 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -263,6 +265,12 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton(HomeConfigs.Default);
         services.AddSingleton<Reeve.Application.Configuration.IDeploymentCapabilities>(Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
         services.AddScoped(provider => WorkflowContextForTests.SharingStoreWith(provider.GetRequiredService<ReeveDbContext>()));
+        services.AddScoped<ReeveWorkflow.Editor.IWorkflowEditorTransaction>(provider => new Reeve.Infrastructure.Automations.Seams.ReeveWorkflowEditorTransaction(
+            provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<WorkflowDbContext>(),
+            new Reeve.Infrastructure.Automations.Seams.WorkflowWriteCompanionSlot()));
+        services.AddBusinessEvent<UserRemoved>("users.removed");
+        services.AddFollower<DevicesDomainGrain, UserRemoved, RemovedUserPresenceDevices>();
+        services.AddFollower<LocationsDomainGrain, UserRemoved, RemovedUserGeofenceSignals>();
         services.AddHomeAlertFollowers();
         services.AddAutomationFollowers();
         services.AddDeviceModelFollowers();

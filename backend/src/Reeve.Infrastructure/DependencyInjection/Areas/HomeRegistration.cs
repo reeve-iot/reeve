@@ -14,6 +14,7 @@ using Reeve.Application.Users;
 using Reeve.Application.Utility;
 using Reeve.Infrastructure.Administration;
 using Reeve.Infrastructure.Analytics;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Dashboard;
 using Reeve.Infrastructure.Devices;
@@ -61,6 +62,11 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterPeopleAndPlaces(IServiceCollection services)
     {
         services.AddScoped<IUserPresenceDeviceRemoval, Reeve.Infrastructure.Locations.UserPresenceDeviceRemoval>();
+        services.AddBusinessEvent<Reeve.Infrastructure.Administration.UserRemoved>("users.removed");
+        services.AddFollower<Reeve.Infrastructure.Devices.DevicesDomainGrain, Reeve.Infrastructure.Administration.UserRemoved,
+            Reeve.Infrastructure.Devices.RemovedUserPresenceDevices>();
+        services.AddFollower<Reeve.Infrastructure.Locations.LocationsDomainGrain, Reeve.Infrastructure.Administration.UserRemoved,
+            Reeve.Infrastructure.Locations.RemovedUserGeofenceSignals>();
         services.AddScoped<IUserPreferencesService, UserPreferencesService>();
         services.AddScoped<IOnboardingService, OnboardingService>();
     }

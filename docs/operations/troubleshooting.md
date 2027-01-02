@@ -623,8 +623,9 @@ name takes a sequence:
    one, flagged, with its own password from `BootstrapAdmin:InitialPassword`.
 3. Sign in as the new account — it can manage the old one, because a flagged account can always manage
    another user.
-4. Delete the old account from the users page. Deleting it is refused only if it is the last active
-   administrator, which it no longer is once the new one exists.
+4. Delete the old account from the users page. It is no longer the last active administrator once the new one
+   exists. The other [refusals](../architecture/data.md#refusals) still apply: the account must own nothing shared, no
+   meter may read its presence device, and the Matter bridge must act for another user.
 
 Once there are two flagged accounts, the "Disabled" recovery SQL below re-enables both — it matches on
 `"IsBuiltInAdministrator"` alone, not on a single row.

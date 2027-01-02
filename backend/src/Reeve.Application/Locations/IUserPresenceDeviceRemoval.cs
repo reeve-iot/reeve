@@ -2,5 +2,5 @@ namespace Reeve.Application.Locations;
 
 public interface IUserPresenceDeviceRemoval
 {
-    Task RemoveInTransactionAsync(Guid userId, CancellationToken cancellationToken);
+    Task EnsureRemovableAsync(Guid userId, CancellationToken cancellationToken);
 }

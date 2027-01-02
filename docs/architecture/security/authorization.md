@@ -308,7 +308,7 @@ operator who does not want that removes `geofences.view` from the role in the ro
 boundaries](known-limitations.md#viewing-geofences-shows-their-centres)). The geofence keeps its creator. A member's
 reported location is evaluated against every geofence, and the enter or leave latch is kept per member and zone, so one
 crossing is announced once for the member who made it. A geofence trigger with no zone fires for its owner's crossing
-of any household zone. Deleting a user deletes the geofences they created, with their latches; an automation that named
+of any household zone. Deleting a user deletes the geofences they created, and their latches follow; an automation that named
 one never fires again.
 
 ### The `access` state
