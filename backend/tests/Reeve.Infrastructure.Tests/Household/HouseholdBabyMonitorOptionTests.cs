@@ -21,7 +21,7 @@ public sealed class HouseholdBabyMonitorOptionTests
         new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options),
         NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
         _authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions { Enabled = optionEnabled }),
-        HomeConfigs.Default, Substitute.For<ICurrentUserAccessor>(), new RecordingDefinitionAnnouncer());
+        HomeConfigs.Default, Substitute.For<ICurrentUserAccessor>());
 
     [Theory]
     [InlineData(true, false)]

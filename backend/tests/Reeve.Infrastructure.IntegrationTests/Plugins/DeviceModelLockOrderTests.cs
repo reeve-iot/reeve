@@ -740,7 +740,7 @@ public sealed class DeviceModelLockOrderTests
         var (gate, _) = Gate(db);
         return new LogicalDeviceService(db, gate, clock,
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), PluginViews.Over(db));
     }
 
     private static PluginManagementService PluginManagement(ReeveDbContext db)

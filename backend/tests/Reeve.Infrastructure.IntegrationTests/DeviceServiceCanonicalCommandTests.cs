@@ -1383,7 +1383,6 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         public Task NotifyDeviceSourceStateChangedAsync(DeviceSourceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task NotifyDeviceAvailabilityChangedAsync(DeviceAvailabilityChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 

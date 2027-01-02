@@ -23,7 +23,7 @@ public sealed class DeviceDefinitionSwitchTests
     private const string IsOn = "light.isOn";
 
     [Fact]
-    public async Task A_source_switch_sends_the_definition_and_then_the_values_of_the_new_source()
+    public async Task A_source_switch_sends_the_values_of_the_new_source_and_a_read_describes_it()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 9, 17, 8, 0, 0, TimeSpan.Zero));
@@ -48,8 +48,6 @@ public sealed class DeviceDefinitionSwitchTests
 
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
         var sent = new System.Collections.Concurrent.ConcurrentQueue<object>();
-        notifier.NotifyDeviceDefinitionChangedAsync(Arg.Do<DeviceDefinitionChangedEvent>(sent.Enqueue), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
         notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(sent.Enqueue), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         await using var provider = Provider(db, clock, notifier);
@@ -57,20 +55,17 @@ public sealed class DeviceDefinitionSwitchTests
 
         await provider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([deviceId]);
 
-        sent.Select(message => message.GetType())
-            .Should().Equal(typeof(DeviceDefinitionChangedEvent), typeof(DeviceStateChangedEvent));
-        var values = sent.OfType<DeviceStateChangedEvent>().Single();
+        var values = sent.OfType<DeviceStateChangedEvent>().Should().ContainSingle().Subject;
         values.DeviceSourceId.Should().Be(backup.Id);
         values.CanonicalState!.Keys.Should().BeEquivalentTo([IsOn]);
         values.SourceCanonicalState!.Keys.Should().BeEquivalentTo([IsOn]);
         values.CapturedAtUtc.Should().Be(now);
-        var definition = sent.OfType<DeviceDefinitionChangedEvent>().Single();
+        var definition = await DeviceDefinitions.ReadAsync(db, clock, deviceId);
         definition.AvailabilityDescriptor!.Capabilities.Select(capability => capability.Key).Should().BeEquivalentTo([IsOn]);
-        await definition.ShouldEqualRestAsync(db, clock);
     }
 
     [Fact]
-    public async Task With_every_source_offline_REST_and_the_definition_describe_the_device_by_the_best_priority_source()
+    public async Task With_every_source_offline_a_read_describes_the_device_by_the_best_priority_source()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 9, 17, 8, 0, 0, TimeSpan.Zero));
@@ -92,14 +87,10 @@ public sealed class DeviceDefinitionSwitchTests
         device.RecordSourceHealth(backup.Id, SourceHealth.Offline, now);
         await db.SaveChangesAsync();
         device.ActiveSourceId.Should().BeNull();
-        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var sent = DeviceDefinitions.Capture(notifier);
 
-        await DeviceDefinitions.Announcer(db, notifier).AnnounceAsync([deviceId]);
+        var definition = await DeviceDefinitions.ReadAsync(db, clock, deviceId);
 
-        var definition = sent.Should().ContainSingle().Subject;
         definition.AvailabilityDescriptor!.Capabilities.Select(capability => capability.Key).Should().Equal(Brightness);
-        await definition.ShouldEqualRestAsync(db, clock);
     }
 
     private static ServiceProvider Provider(ReeveDbContext db, TestClock clock, IDeviceRealtimeNotifier notifier)

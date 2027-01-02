@@ -223,8 +223,6 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
     patchSourceCaches(event)
   })
 
-  connection.on('deviceDefinitionChanged', () => {})
-
   connection.on('deviceAvailabilityChanged', (event: DeviceAvailabilityChangedEvent) => {
     const pushedAt = Date.parse(event.updatedAtUtc)
     if (!Number.isNaN(pushedAt)) {

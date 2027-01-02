@@ -11,7 +11,6 @@ public sealed class DeviceUpdatesHub : Hub
     public const string Route = "/hubs/devices";
     public const string DeviceStateChangedMethod = "deviceStateChanged";
     public const string DeviceSourceStateChangedMethod = "deviceSourceStateChanged";
-    public const string DeviceDefinitionChangedMethod = "deviceDefinitionChanged";
     public const string DeviceAvailabilityChangedMethod = "deviceAvailabilityChanged";
     public const string DeviceCommandStatusChangedMethod = "deviceCommandStatusChanged";
     public const string DeviceEventOccurredMethod = "deviceEventOccurred";

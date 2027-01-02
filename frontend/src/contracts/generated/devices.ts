@@ -231,21 +231,6 @@ export const deviceCommandStatusChangedEventSchema = z.object({
 })
 export type DeviceCommandStatusChangedEvent = z.infer<typeof deviceCommandStatusChangedEventSchema>
 
-export const deviceSourceDefinitionSchema = z.object({
-  deviceSourceId: guidSchema,
-  deviceType: z.string(),
-  availabilityDescriptor: capabilityAvailabilityDescriptorSchema.nullable().optional(),
-})
-export type DeviceSourceDefinition = z.infer<typeof deviceSourceDefinitionSchema>
-
-export const deviceDefinitionChangedEventSchema = z.object({
-  deviceId: guidSchema,
-  deviceType: z.string(),
-  availabilityDescriptor: capabilityAvailabilityDescriptorSchema.nullable().optional(),
-  sources: z.array(deviceSourceDefinitionSchema),
-})
-export type DeviceDefinitionChangedEvent = z.infer<typeof deviceDefinitionChangedEventSchema>
-
 export const deviceEventLogResponseSchema = z.object({
   id: guidSchema,
   deviceId: guidSchema,

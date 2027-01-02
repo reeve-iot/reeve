@@ -154,7 +154,7 @@ public sealed class DeviceModelGate(
             && matched.DeviceType != DeviceType.Unknown;
         await LockModelForReportAsync(path, replaced.Count, cancellationToken).ConfigureAwait(false);
         var (eventId, deltas, renumbered) = PrepareRenumber(path, diff, replaced.Count);
-        var descriptorPersisted = await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
+        await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
         await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, cancellationToken)
             .ConfigureAwait(false);
 
@@ -176,7 +176,6 @@ public sealed class DeviceModelGate(
         if (announcement is not null) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
         return new(path.Kind, eventId, matched, path.ChangedKeys)
         {
-            DefinitionChanged = descriptorPersisted || collapsed is not null,
             Collapse = collapsed,
         };
     }
@@ -288,12 +287,11 @@ public sealed class DeviceModelGate(
         return stillCandidate ? candidateId : null;
     }
 
-    private async Task<bool> PersistDescriptorAsync(Guid sourceId, JsonDocument? rawStoredJson, CapabilityAvailabilityDescriptor matched,
+    private async Task PersistDescriptorAsync(Guid sourceId, JsonDocument? rawStoredJson, CapabilityAvailabilityDescriptor matched,
         ModelChangePathResult path, CancellationToken cancellationToken)
     {
-        if (SelectDescriptorForPersistence(rawStoredJson, matched, path) is not { } descriptorToPersist) return false;
+        if (SelectDescriptorForPersistence(rawStoredJson, matched, path) is not { } descriptorToPersist) return;
         await UpsertDescriptorAsync(sourceId, descriptorToPersist, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-        return true;
     }
 
     private async Task RecordPathAsync(GateSnapshot snapshot, ModelChangePathResult path, ModelChangeOrigin origin,
@@ -512,7 +510,6 @@ public sealed class DeviceModelGate(
         var changed = diff.Deltas.Where(delta => delta.Key is not null).Select(delta => delta.Key!).ToHashSet(StringComparer.Ordinal);
         return new DeviceModelGateResult(ModelChangePathKind.Structural, eventId, descriptor, changed)
         {
-            DefinitionChanged = true,
             Rehome = new DeviceModelRehomeResult(oldDeviceId, result.Target.Id, result.TargetCreated, old.IsRetired)
             {
                 OldPreviousAvailability = oldPreviousAvailability,

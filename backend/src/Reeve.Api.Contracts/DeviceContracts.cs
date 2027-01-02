@@ -29,7 +29,7 @@ public sealed record DeviceStateChangedEvent(
     public bool? Silent { get; init; }
 
     /// <summary>The canonical values of the source named by <see cref="DeviceSourceId"/>, keyed
-    /// against that source's descriptor in <see cref="DeviceDefinitionChangedEvent.Sources"/>. Null means "no value this
+    /// against that source's own descriptor, which a read of the device answers. Null means "no value this
     /// frame" — never fall back to <see cref="CanonicalState"/>.</summary>
     public IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? SourceCanonicalState { get; init; }
 
@@ -38,8 +38,8 @@ public sealed record DeviceStateChangedEvent(
 }
 
 /// <summary>The state of one source that is not the active one. It says nothing about the device.
-/// <see cref="CanonicalState"/> is keyed against that source's descriptor in
-/// <see cref="DeviceDefinitionChangedEvent.Sources"/>, and null means "no typed value in this frame".</summary>
+/// <see cref="CanonicalState"/> is keyed against that source's own descriptor, and null means "no typed value in this
+/// frame".</summary>
 public sealed record DeviceSourceStateChangedEvent(
     Guid DeviceId,
     Guid DeviceSourceId,
@@ -48,19 +48,6 @@ public sealed record DeviceSourceStateChangedEvent(
     DateTimeOffset LastSeenAtUtc,
     string Freshness,
     IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? CanonicalState = null);
-
-/// <summary>The definition of a device and of each of its sources, sent when it changes. It is complete: a null descriptor
-/// means the device or the source has none.</summary>
-public sealed record DeviceDefinitionChangedEvent(
-    Guid DeviceId,
-    string DeviceType,
-    CapabilityAvailabilityDescriptor? AvailabilityDescriptor,
-    IReadOnlyList<DeviceSourceDefinition> Sources);
-
-public sealed record DeviceSourceDefinition(
-    Guid DeviceSourceId,
-    string DeviceType,
-    CapabilityAvailabilityDescriptor? AvailabilityDescriptor);
 
 public sealed record DeviceAvailabilityChangedEvent(
     Guid DeviceId,

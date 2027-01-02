@@ -22,12 +22,10 @@ internal static class SourceSwitchRegistration
         IHelperEvaluationRequests? helpers = null)
     {
         services.TryAddScoped(_ => TestSessionLoss.None());
-        services.TryAddSingleton<IDeviceDefinitionAnnouncer, DeviceDefinitionAnnouncer>();
         return services.AddSingleton<IActiveSourceSwitches>(provider => new ActiveSourceSwitches(
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILiveDeviceStates>(),
             typedFeed ?? new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            provider.GetRequiredService<IDeviceDefinitionAnnouncer>(),
             graphs ?? new HelperGraphTestState().Graphs,
             helpers ?? new NoOpHelperEvaluationRequests(),
             TestHelperMetrics.Create(),

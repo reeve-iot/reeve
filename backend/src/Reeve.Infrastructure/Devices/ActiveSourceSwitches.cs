@@ -29,7 +29,6 @@ public sealed partial class ActiveSourceSwitches(
     IServiceScopeFactory scopes,
     ILiveDeviceStates liveStates,
     InfrastructureTypedDeviceStateFeed typedFeed,
-    IDeviceDefinitionAnnouncer definitions,
     HelperGraphs graphs,
     IHelperEvaluationRequests helpers,
     HelperMetrics metrics,
@@ -90,7 +89,6 @@ public sealed partial class ActiveSourceSwitches(
     {
         try
         {
-            await definitions.AnnounceAsync([.. devices.Select(device => device.Id)]);
             if (shown.Count == 0)
             {
                 return;

@@ -48,18 +48,19 @@ descriptor.
 host recording or lifting an [outage](#a-down-plugin-instance-holds-its-sources-offline), and an operator changing the
 order or the policy, merging, detaching or removing a source all call it. It reads the new source's held state and
 
-- tells open browsers and phones which source is active, sends them the device's definition and then, when a source took
-  over, the new source's values, dated by the change of the device and left out where a newer report has sent its own,
+- sends open browsers and phones the new source's values when a source took over, dated by the change of the device and
+  left out where a newer report has sent its own (they read the device again on
+  [`changed`](../reference/signalr.md#what-changed)),
 - publishes the state on the typed feed, which wakes the workflow runs waiting on a property of the device and reaches
   the Matter bridge and subscribed plugins,
 - requests the helpers that depend on the device.
 
 A state report that makes its own source active goes to both feeds itself, as every report does, so waiting runs see
-each report. Its announcement then only tells browsers, phones and helpers, and sends no values, which the report
+each report. Its announcement then only tells helpers, and sends no values, which the report
 carries. The report itself does not request the helpers, so a helper is requested once. A switch is not a change of a
 value: the announcement does not go to the triggers' feed, and starts no automation. A plugin that stops announces the
-switches still waiting, for at most five seconds. When no source is left to take over, only browsers and phones are
-told, without values; helpers and waiting runs keep what they have. The Matter bridge does not wait for the
+switches still waiting, for at most five seconds. When no source is left to take over, the announcement sends nothing:
+browsers and phones learn it from `changed`, and helpers and waiting runs keep what they have. The Matter bridge does not wait for the
 announcement: it is sent a new picture when a replica drops the view of the device. A part of an announcement that fails
 is logged and not repeated, and what it missed sees the new source at its next report.
 
@@ -486,7 +487,7 @@ written as telemetry.
   bridge shows a silent device as unreachable. Silence counts from the last state report: a changed capability
   declaration moves "last seen" and not this time. Clients read reachability from availability, not from this
   label ([constraints](constraints.md#reachability-is-read-from-availability-not-from-the-freshness-label)).
-- **A pushed state follows the same rules as a read.** The [state messages](../reference/signalr.md#device-state-and-device-definition)
+- **A pushed state follows the same rules as a read.** The [state messages](../reference/signalr.md#device-state)
   take the label from the time the source was last heard and "silent" from its last state report, never from the time
   the device claims for its reading. They differ from a read in five ways:
   - Only a switch of the active source asks about the adapter session. A read can answer "stale" for a lost session
