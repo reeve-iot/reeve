@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Accordion from '@mui/material/Accordion'
 import AccordionDetails from '@mui/material/AccordionDetails'
 import AccordionSummary from '@mui/material/AccordionSummary'
@@ -71,6 +71,7 @@ import {
   type RegistryCredentialDraft,
   type SettingsDraft,
 } from './settingsDraft'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
 
 type SectionKey = 'selection' | 'kubernetes' | 'docker' | 'manual'
 
@@ -254,7 +255,7 @@ export default function WorkloadOrchestratorSettingsPage() {
   const canApprove = hasPermission('workloads.approve', permissions)
   const queryClient = useQueryClient()
 
-  const settingsQuery = useQuery({
+  const settingsQuery = useSeedQuery({
     queryKey: workloadQueryKeys.orchestratorSettings,
     queryFn: ({ signal }) => apiClient.workloads.orchestratorSettings.get(signal),
     enabled: canView,
@@ -345,6 +346,7 @@ export default function WorkloadOrchestratorSettingsPage() {
       title="Workload orchestrator"
       subtitle="How Reeve deploys containerized workloads, and retained volumes."
       error={loadError}
+      onRetry={settingsQuery.refetch}
       canManage={canView}
       requirement="The current role includes neither the integrations.view nor the integrations.manage permission."
     >

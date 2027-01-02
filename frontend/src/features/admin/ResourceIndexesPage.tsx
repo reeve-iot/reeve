@@ -43,6 +43,9 @@ import { ManagedSection, ManagedSwitch } from '../../components/ManagedSection'
 import { useCanManageIntegrations, useIsCapabilityOn, useIsFeatureManaged } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { featureKeys } from '../../contracts/featureKeys'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 function AddIndexDialog({
   open,
@@ -183,7 +186,8 @@ function EditIndexDialog({
   const updateMutation = useMutation({
     mutationFn: (req: UpdateResourceIndexRequest) =>
       apiClient.resourceIndexes.updateIndex(index!.id, req),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.resourceIndexes, saved)
       onClose()
     },
   })
@@ -479,7 +483,7 @@ export function ResourceIndexesPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
   const [syncingIds, setSyncingIds] = useState<Set<string>>(new Set())
 
-  const indexesQuery = useQuery({
+  const indexesQuery = useSeedQuery({
     queryKey: queryKeys.resourceIndexes,
     queryFn: ({ signal }) => apiClient.resourceIndexes.getIndexes(signal),
   })
@@ -500,6 +504,9 @@ export function ResourceIndexesPage() {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.resourceIndexes.updateIndex(id, { enabled }),
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.resourceIndexes, saved)
+    },
   })
 
   async function handleSync(id: string) {
@@ -538,7 +545,7 @@ export function ResourceIndexesPage() {
       {managed && <ManagedFeatureNotice sx={{ mb: 2 }} />}
 
       {indexesQuery.isError && (
-        <Alert severity="error" sx={{ mb: 2 }}>
+        <Alert severity="error" action={<RetryButton onRetry={indexesQuery.refetch} />} sx={{ mb: 2 }}>
           Failed to load indexes
         </Alert>
       )}

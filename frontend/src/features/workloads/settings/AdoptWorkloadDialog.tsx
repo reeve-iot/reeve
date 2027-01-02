@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -22,6 +22,8 @@ import {
   type AdoptionCandidate,
   type AdoptionResult,
 } from '../../../contracts/workloadContracts'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
+import { RetryButton } from '../../../components/RetryButton'
 
 const CLASS_LABELS: Record<string, string> = {
   ForeignInstallation: 'Another installation',
@@ -48,7 +50,7 @@ export function AdoptWorkloadDialog({
 }) {
   const [selected, setSelected] = useState<AdoptionCandidate | null>(null)
 
-  const detectQuery = useQuery({
+  const detectQuery = useSeedQuery({
     queryKey: workloadQueryKeys.adoption,
     queryFn: ({ signal }) => apiClient.workloads.adoption.detect(signal),
     enabled: open,
@@ -79,7 +81,7 @@ export function AdoptWorkloadDialog({
         )}
 
         {detectQuery.isError && (
-          <Alert severity="error" role="alert">
+          <Alert severity="error" role="alert" action={<RetryButton onRetry={detectQuery.refetch} />}>
             {(detectQuery.error as Error).message}
           </Alert>
         )}

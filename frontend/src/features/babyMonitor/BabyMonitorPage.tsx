@@ -30,6 +30,8 @@ import type { BabyMonitorProfile } from '../../contracts/generated/home'
 import { BabyMonitorProfileDialog } from './BabyMonitorProfileDialog'
 import { emptyForm, formFromProfile } from './babyMonitorForm'
 import { PageHeader } from '../../components/PageHeader'
+import { useSeedQuery } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 function LiveSessions({ profileId, headingId }: { profileId: string; headingId: string }) {
   const query = useQuery({
@@ -164,7 +166,7 @@ export function BabyMonitorPage() {
       .catch(() => undefined)
   }
 
-  const profilesQuery = useQuery({
+  const profilesQuery = useSeedQuery({
     queryKey: queryKeys.babyMonitorProfiles,
     queryFn: ({ signal }) => apiClient.babyMonitor.list(signal),
     enabled,
@@ -255,7 +257,7 @@ export function BabyMonitorPage() {
         }
       />
 
-      {profilesQuery.isError ? <Alert severity="error">Could not load the profiles.</Alert> : null}
+      {profilesQuery.isError ? <Alert severity="error" action={<RetryButton onRetry={profilesQuery.refetch} />}>Could not load the profiles.</Alert> : null}
       {deleteError ? <Alert severity="error">{deleteError}</Alert> : null}
 
       {profilesQuery.isLoading ? (

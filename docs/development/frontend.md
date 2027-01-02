@@ -242,7 +242,15 @@ To add a widget type:
 
 ### Cache timings
 
-The query client uses a 30 s stale time and a 60 s collection time. A form that seeds its state from a query takes the data once, when it opens, because the query is read again while the form is open. Where the cache could hand it an old answer at that moment, its query has `gcTime: 0`.
+The query client uses a 30 s stale time and a 60 s collection time.
+
+### Forms that start from a query
+
+A form or dialog that copies an answer into its own state reads it with `useSeedQuery` (`lib/useSeedQuery.ts`). An entry that nothing marked as changed seeds the form at once; a marked one is read again first, and a failed read shows the error with "Try again". After that, later reads neither replace what is typed nor close the form.
+
+A save closes the gap until `changed` arrives: where the response has the shape of the read, write it into the cache; otherwise mark that one entry with `markForSeeding`.
+
+A write whose only effect is announced by nobody reads its own list again.
 
 ### Preferences and favourites
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -23,6 +23,8 @@ import type { MatterBridgeStatusResponse } from '../../../contracts/generated/pl
 import { MatterBridgeShell } from './shared'
 import { MatterBridgeDeploymentCard } from './MatterBridgeDeployment'
 import { preflightTone, toneToChipColor } from './format'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
+import { RetryButton } from '../../../components/RetryButton'
 
 const STATUS_REFRESH_MS = 5_000
 
@@ -77,7 +79,7 @@ export function MatterBridgeOverviewPage() {
   const pairingOn = useIsCapabilityOn('matterPairing')
   const canManage = useCanManageIntegrations()
   const writable = pairingOn && canManage
-  const statusQuery = useQuery({
+  const statusQuery = useSeedQuery({
     queryKey: queryKeys.matterBridge.status,
     queryFn: ({ signal }) => apiClient.matterBridge.getStatus(signal),
     refetchInterval: STATUS_REFRESH_MS,
@@ -109,7 +111,7 @@ export function MatterBridgeOverviewPage() {
         deploymentShown
       >
         <MatterBridgeDeploymentCard />
-        <Alert severity="error" role="alert">
+        <Alert severity="error" role="alert" action={<RetryButton onRetry={statusQuery.refetch} />}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Matter bridge status is unavailable</Typography>
           <Typography variant="body2" color="textSecondary">{statusQuery.error.message}</Typography>
         </Alert>

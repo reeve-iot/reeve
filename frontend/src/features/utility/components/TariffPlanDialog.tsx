@@ -1,6 +1,5 @@
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -24,6 +23,7 @@ import {
 } from '../../../contracts/generated/dashboards'
 import { queryKeys } from '../../../lib/queryKeys'
 import { apiClient } from '../../../lib/api'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
 
 interface TariffPlanDialogProps {
   open: boolean
@@ -35,7 +35,7 @@ interface TariffPlanDialogProps {
 }
 
 export function TariffPlanDialog({ open, onClose, onSave, initialData, saving = false, saveError = null }: TariffPlanDialogProps) {
-  const homeQuery = useQuery({
+  const homeQuery = useSeedQuery({
     queryKey: queryKeys.home,
     queryFn: ({ signal }) => apiClient.home.get(signal),
     enabled: open && !initialData,

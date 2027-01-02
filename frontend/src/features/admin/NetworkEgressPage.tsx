@@ -51,6 +51,8 @@ import { formatTimestamp } from '../../lib/formatDate'
 import { PageHeader } from '../../components/PageHeader'
 import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
 import { ManagedSection, ManagedSwitch } from '../../components/ManagedSection'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 const EMPTY_PERMISSIONS: string[] = []
 
@@ -73,7 +75,8 @@ function classifyUnblock(reason: string): UnblockAffordance {
 }
 
 function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boolean }) {
-  const query = useQuery({
+  const queryClient = useQueryClient()
+  const query = useSeedQuery({
     queryKey: queryKeys.egress.allowlist,
     queryFn: ({ signal }) => apiClient.egress.listAllowlist(signal),
   })
@@ -110,7 +113,8 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.egress.updateAllowlistEntry(id, { enabled }),
-    onSuccess: async () => {
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.egress.allowlist, saved)
       setActionError(null)
     },
     onError: (error: Error) => setActionError(error.message),
@@ -119,7 +123,8 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
   const noteMutation = useMutation({
     mutationFn: ({ id, note }: { id: string; note: string | null }) =>
       apiClient.egress.updateAllowlistEntry(id, { note }),
-    onSuccess: async () => {
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.egress.allowlist, saved)
       setNoteTarget(null)
       setActionError(null)
     },
@@ -153,6 +158,10 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
           </Button>
         </Stack>
       )}
+
+      {query.isError ? (
+        <Alert severity="error" sx={{ mb: 2 }} action={<RetryButton onRetry={query.refetch} />}>{query.error?.message}</Alert>
+      ) : null}
 
       <ManagedSection managed={managed}>
       <Paper variant="outlined">

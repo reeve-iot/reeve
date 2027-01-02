@@ -379,6 +379,7 @@ export function OidcIntegrationPage() {
       title="OpenID Connect single sign-on"
       subtitle="Federate sign-in to Authentik, Authelia, and other standards-compliant issuers."
       error={integrationsQuery.error}
+      onRetry={integrationsQuery.refetch}
       canManage={canManageIntegrations}
     >
       <IntegrationHealthCard statuses={oidcStatuses} />

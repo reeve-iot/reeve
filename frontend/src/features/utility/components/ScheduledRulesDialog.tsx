@@ -24,6 +24,9 @@ import type {
 } from '../../../contracts/generated/dashboards'
 import { ScheduledRuleDialog } from './ScheduledRuleDialog'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { markForSeeding } from '../../../lib/useSeedQuery'
+import { queryKeys } from '../../../lib/queryKeys'
+import { queryClient } from '../../../lib/queryClient'
 
 interface ScheduledRulesDialogProps {
   open: boolean
@@ -69,6 +72,7 @@ export function ScheduledRulesDialog({ open, onClose, planId, variable }: Schedu
     mutationFn: (data: UpsertScheduledCoefficientRuleRequest) =>
       apiClient.utility.tariffs.upsertRule(planId, variable.id, editingRule?.id ?? null, data),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.utility.tariff(planId))
       setActionError(null)
       setIsRuleDialogOpen(false)
     },

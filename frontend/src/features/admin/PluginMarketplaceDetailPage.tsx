@@ -73,6 +73,7 @@ import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
 import { pluralize } from '../../lib/plural'
 import { isPluginUpdateAvailable } from './pluginUpdateAvailable'
+import { useSeedQuery } from '../../lib/useSeedQuery'
 
 const AUTO_UPDATE_OPTIONS: { value: PluginAutoUpdateMode; label: string; description: string }[] = [
   { value: 'None', label: 'Off', description: 'Manual updates only.' },
@@ -917,7 +918,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     },
   })
 
-  const permissionsQuery = useQuery({
+  const permissionsQuery = useSeedQuery({
     queryKey: queryKeys.pluginPermissions(pluginTypeId),
     queryFn: ({ signal }) => apiClient.pluginPermissions.get(pluginTypeId, signal),
     enabled: canManage && updateAvailable,

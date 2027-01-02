@@ -51,6 +51,9 @@ import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { Timestamp } from '../../lib/Timestamp'
+import { useSeedQuery, markForSeeding, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 
@@ -112,7 +115,7 @@ function useTimeWindowEdits<T extends { id: string }>(serverWindows: readonly T[
 }
 
 function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: TimeWindowsDialogProps) {
-  const timeWindowsQuery = useQuery({
+  const timeWindowsQuery = useSeedQuery({
     queryKey: queryKeys.userDeviceTimeWindows(userId, deviceId),
     queryFn: () => apiClient.admin.getUserDeviceTimeWindows(userId, deviceId),
     enabled: open,
@@ -131,6 +134,7 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
         localWindows.map((w) => ({ dayOfWeek: w.dayOfWeek, startTime: w.startTime, endTime: w.endTime })),
       ),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.userDeviceTimeWindows(userId, deviceId))
       onClose()
     },
   })
@@ -145,7 +149,11 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
         <Typography variant="body2" color="textSecondary">{deviceName}</Typography>
       </DialogTitle>
       <DialogContent dividers>
-        {timeWindowsQuery.isLoading ? (
+        {timeWindowsQuery.isError ? (
+          <Alert severity="error" action={<RetryButton onRetry={timeWindowsQuery.refetch} />}>
+            {timeWindowsQuery.error?.message}
+          </Alert>
+        ) : timeWindowsQuery.isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
             <CircularProgress size={24} />
           </Box>
@@ -235,7 +243,7 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
         <Button
           variant="contained"
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending || timeWindowsQuery.isLoading}
+          disabled={saveMutation.isPending || !timeWindowsQuery.isSuccess}
         >
           {saveMutation.isPending ? 'Saving...' : 'Save'}
         </Button>
@@ -336,7 +344,7 @@ interface SceneTimeWindowsDialogProps {
 }
 
 function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: SceneTimeWindowsDialogProps) {
-  const timeWindowsQuery = useQuery({
+  const timeWindowsQuery = useSeedQuery({
     queryKey: queryKeys.userSceneTimeWindows(userId, sceneId),
     queryFn: () => apiClient.admin.getUserSceneTimeWindows(userId, sceneId),
     enabled: open,
@@ -355,6 +363,7 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
         localWindows.map((w) => ({ dayOfWeek: w.dayOfWeek, startTime: w.startTime, endTime: w.endTime })),
       ),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.userSceneTimeWindows(userId, sceneId))
       onClose()
     },
   })
@@ -369,7 +378,11 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
         <Typography variant="body2" color="textSecondary">{sceneName}</Typography>
       </DialogTitle>
       <DialogContent dividers>
-        {timeWindowsQuery.isLoading ? (
+        {timeWindowsQuery.isError ? (
+          <Alert severity="error" action={<RetryButton onRetry={timeWindowsQuery.refetch} />}>
+            {timeWindowsQuery.error?.message}
+          </Alert>
+        ) : timeWindowsQuery.isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
             <CircularProgress size={24} />
           </Box>
@@ -458,7 +471,7 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
         <Button
           variant="contained"
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending || timeWindowsQuery.isLoading}
+          disabled={saveMutation.isPending || !timeWindowsQuery.isSuccess}
         >
           {saveMutation.isPending ? 'Saving...' : 'Save'}
         </Button>
@@ -1132,7 +1145,7 @@ export function UserEditPage() {
   const usersOn = useIsCapabilityOn('userManagement')
   const currentUserId = useAuthStore((state) => state.user?.id)
 
-  const usersQuery = useQuery({ queryKey: queryKeys.users, queryFn: ({ signal }) => apiClient.admin.getUsers(signal) })
+  const usersQuery = useSeedQuery({ queryKey: queryKeys.users, queryFn: ({ signal }) => apiClient.admin.getUsers(signal) })
   const rolesQuery = useQuery({ queryKey: queryKeys.roles, queryFn: ({ signal }) => apiClient.admin.getRoles(signal) })
   const userDeviceAccessQuery = useQuery({
     queryKey: queryKeys.userDeviceAccess(userId ?? 'missing'),
@@ -1155,6 +1168,9 @@ export function UserEditPage() {
         email: payload.email || null,
         password: payload.password || null,
       }),
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.users, saved)
+    },
   })
 
   const updateUserRolesMutation = useMutation({
@@ -1301,6 +1317,16 @@ export function UserEditPage() {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
         <CircularProgress />
+      </Box>
+    )
+  }
+
+  if (usersQuery.isError) {
+    return (
+      <Box sx={{ p: 3 }}>
+        <Alert severity="error" action={<RetryButton onRetry={usersQuery.refetch} />}>
+          {usersQuery.error?.message}
+        </Alert>
       </Box>
     )
   }

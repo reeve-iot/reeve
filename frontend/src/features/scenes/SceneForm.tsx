@@ -29,6 +29,7 @@ import { CaptureCurrentStateDialog } from './CaptureCurrentStateDialog'
 import * as MuiIcons from '@mui/icons-material'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
 import type { Device } from '../devices/deviceStore'
+import { RetryButton } from '../../components/RetryButton'
 
 interface SceneFormProps {
   open: boolean
@@ -37,6 +38,7 @@ interface SceneFormProps {
   scene?: SceneResponse
   editing?: boolean
   loadFailed?: boolean
+  onReload?: () => unknown
   devices: Device[]
   isSaving: boolean
   saveError?: Error | null
@@ -96,7 +98,7 @@ function useSceneFormData(open: boolean, scene: SceneResponse | undefined, editi
   return [formData, setFormData] as const
 }
 
-export function SceneForm({ open, onClose, onSave, scene, editing = scene !== undefined, loadFailed = false, devices, isSaving, saveError }: SceneFormProps) {
+export function SceneForm({ open, onClose, onSave, scene, editing = scene !== undefined, loadFailed = false, onReload, devices, isSaving, saveError }: SceneFormProps) {
   const [formData, setFormData] = useSceneFormData(open, scene, editing)
   const [captureDialogOpen, setCaptureDialogOpen] = useState(false)
 
@@ -172,7 +174,9 @@ export function SceneForm({ open, onClose, onSave, scene, editing = scene !== un
           </Box>
 
           <Stack spacing={3} sx={{ flexGrow: 1, overflowY: 'auto', pr: 1, pb: 2 }}>
-            {loadFailed ? <Alert severity="error">The scene could not be loaded.</Alert> : null}
+            {loadFailed ? (
+              <Alert severity="error" action={onReload ? <RetryButton onRetry={onReload} /> : undefined}>The scene could not be loaded.</Alert>
+            ) : null}
             {scene && scene.modelFindingCount + scene.modelWarningCount > 0 && (
               <FindingList source={{ objectType: 'scene', objectId: scene.id }} headingLevel={4} />
             )}

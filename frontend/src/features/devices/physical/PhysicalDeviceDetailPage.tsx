@@ -51,6 +51,7 @@ import { DeviceCommandTargetProvider } from '../DeviceCommandTargetProvider'
 import { UnmappedPropertyList } from '../controls/UnmappedPropertiesPanel'
 import type { CapabilityAvailability } from '../../../contracts/capabilityAvailability'
 import { deviceQueryOptions } from '../joinedDeviceRead'
+import { useSeedQuery } from '../../../lib/useSeedQuery'
 
 const NO_CAPABILITIES: readonly CapabilityAvailability[] = []
 
@@ -106,7 +107,7 @@ function usePhysicalDevicePage() {
   const canManageDevices = permissions.includes('devices.manage')
   const showDiagnostics = useDiagnosticsVisible()
 
-  const detailQuery = useQuery({
+  const detailQuery = useSeedQuery({
     queryKey: queryKeys.physicalDevice(sourceId ?? ''),
     queryFn: ({ signal }) => apiClient.physicalDevices.get(sourceId ?? '', signal),
     enabled: Boolean(sourceId),
@@ -736,7 +737,7 @@ export function PhysicalDeviceDetailPage() {
 
   if (detailQuery.error) return renderDetailError(detailQuery.error, detailQuery.refetch)
 
-  if (detailQuery.isPending) return renderDetailLoading()
+  if (!detailQuery.data) return renderDetailLoading()
 
   const detail = detailQuery.data
   return renderPage({ ...context, ...buildPhysicalPageView(context, detail) })

@@ -54,6 +54,9 @@ import { TypedDeviceControls, TypedDeviceSections } from './TypedDeviceSections'
 import { Timestamp } from '../../../lib/Timestamp'
 import { pluralize } from '../../../lib/plural'
 import { useDebouncedSearchInput } from '../../admin/useDebouncedSearchInput'
+import { useSeedQuery, markForSeeding } from '../../../lib/useSeedQuery'
+import { queryClient } from '../../../lib/queryClient'
+import { RetryButton } from '../../../components/RetryButton'
 
 const healthColorMap: Record<SourceHealth, 'success' | 'warning' | 'error' | 'default'> = {
   Online: 'success',
@@ -146,7 +149,7 @@ function useLogicalDevicePage() {
     setMutationError(error.message || 'An unexpected error occurred')
   }, [])
 
-  const deviceQuery = useQuery({
+  const deviceQuery = useSeedQuery({
     queryKey: queryKeys.logicalDevices.detail(id!),
     queryFn: () => apiClient.logicalDevices.get(id!),
     enabled: !!id,
@@ -190,6 +193,7 @@ function useLogicalDevicePage() {
   const renameMutation = useMutation({
     mutationFn: (friendlyName: string) => apiClient.logicalDevices.rename(id!, { friendlyName }),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.logicalDevices.detail(id!))
       setRenameOpen(false)
     },
     onError: handleMutationError,
@@ -291,10 +295,10 @@ function useLogicalDevicePage() {
 type LogicalPage = ReturnType<typeof useLogicalDevicePage>
 type LogicalDevice = NonNullable<LogicalPage['device']>
 
-function renderLoadError(error: Error) {
+function renderLoadError(error: Error, refetch: () => unknown) {
   return (
     <Box sx={{ p: 3 }}>
-      <Alert severity="error">
+      <Alert severity="error" action={<RetryButton onRetry={refetch} />}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>Failed to load logical device</Typography>
         <Typography variant="body2" color="textSecondary">{error.message}</Typography>
       </Alert>
@@ -839,7 +843,7 @@ export function LogicalDeviceDetailPage() {
   const page = useLogicalDevicePage()
   const { deviceQuery, device } = page
 
-  if (deviceQuery.error) return renderLoadError(deviceQuery.error)
+  if (deviceQuery.error) return renderLoadError(deviceQuery.error, deviceQuery.refetch)
 
   if (!device) return renderLoading()
 

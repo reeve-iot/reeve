@@ -41,6 +41,9 @@ import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../.
 import { PageTabs } from '../layout/PageTabs'
 import { ACCESS_TABS } from '../layout/pageTabsConfig'
 import { pluralize } from '../../lib/plural'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 interface RoleFormData {
   id?: string
@@ -54,7 +57,7 @@ export function RolesPage() {
   const canManageRoles = permissions.includes('roles.manage')
   const usersOn = useIsCapabilityOn('userManagement')
 
-  const rolesQuery = useQuery({ queryKey: queryKeys.roles, queryFn: ({ signal }) => apiClient.admin.getRoles(signal) })
+  const rolesQuery = useSeedQuery({ queryKey: queryKeys.roles, queryFn: ({ signal }) => apiClient.admin.getRoles(signal) })
   const permissionsQuery = useQuery({ queryKey: queryKeys.permissions, queryFn: ({ signal }) => apiClient.admin.getPermissions(signal) })
 
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -116,7 +119,8 @@ export function RolesPage() {
       description: data.description,
       permissionCodes: data.permissionCodes,
     }),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.roles, saved)
       setIsDialogOpen(false)
       resetForm()
     },
@@ -205,6 +209,10 @@ export function RolesPage() {
         }
       />
       {usersOn ? null : <CapabilitySwitchedOffNotice />}
+
+      {rolesQuery.isError ? (
+        <Alert severity="error" action={<RetryButton onRetry={rolesQuery.refetch} />}>{rolesQuery.error?.message}</Alert>
+      ) : null}
 
       <TableContainer component={Card} elevation={1} sx={{ borderRadius: 2 }} data-testid="roles-table">
         <Table size="small">

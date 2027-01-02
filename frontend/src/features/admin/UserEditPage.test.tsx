@@ -352,6 +352,27 @@ describe('UserEditPage — device time windows', () => {
     await waitFor(() => expect(saved).toEqual([[{ dayOfWeek: 'Monday', startTime: '22:00', endTime: '06:00' }]]))
   })
 
+  it('shows the saved window when the dialog is opened again', async () => {
+    let stored: { id: string; dayOfWeek: string; startTime: string; endTime: string }[] = []
+    server.use(
+      http.get('/api/admin/users/:id/device-access/:deviceId/time-windows', () => HttpResponse.json(stored)),
+      http.put('/api/admin/users/:id/device-access/:deviceId/time-windows', async ({ request }) => {
+        const body = (await request.json()) as { timeWindows: Omit<(typeof stored)[number], 'id'>[] }
+        stored = body.timeWindows.map((w) => ({ id: crypto.randomUUID(), ...w }))
+        return HttpResponse.json(stored)
+      }),
+    )
+    const { user, dialog } = await openDialog()
+    fireEvent.change(within(dialog).getByLabelText('Start'), { target: { value: '07:15' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /configure time windows for kitchen light/i }))
+
+    expect(await within(await screen.findByRole('dialog')).findByText('07:15')).toBeInTheDocument()
+  })
+
   it('refuses a window whose start equals its end', async () => {
     const saved = captureSavedWindows()
     const { user, dialog } = await openDialog()

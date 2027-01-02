@@ -13,6 +13,8 @@ import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
 import Skeleton from '@mui/material/Skeleton'
 import IconButton from '@mui/material/IconButton'
+import CircularProgress from '@mui/material/CircularProgress'
+import { RetryButton } from '../../components/RetryButton'
 import ListItemText from '@mui/material/ListItemText'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
@@ -45,6 +47,8 @@ import { PageTabs } from '../layout/PageTabs'
 import { AUTOMATION_TABS } from '../layout/pageTabsConfig'
 import { Timestamp } from '../../lib/Timestamp'
 import { pluralize } from '../../lib/plural'
+import { useSeedQuery, type SeedQueryResult } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
 
 type FormMode =
   | { kind: 'create' }
@@ -99,6 +103,7 @@ export function AutomationsPage() {
     mutationFn: ({ id, payload }: { id: string; payload: UpdateAutomationRequest }) =>
       apiClient.automations.update(id, payload),
     onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.automation(updated.id), updated)
       setFormMode(null)
       setSavedNotice(`Automation "${updated.name}" saved.`)
     },
@@ -107,11 +112,17 @@ export function AutomationsPage() {
   const toggleEnabledMutation = useMutation({
     mutationFn: ({ id, isEnabled }: { id: string; isEnabled: boolean }) =>
       apiClient.automations.setEnabled(id, { isEnabled }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.automation(updated.id), updated)
+    },
   })
 
   const toggleDebugMutation = useMutation({
     mutationFn: ({ id, isDebugMode }: { id: string; isDebugMode: boolean }) =>
       apiClient.automations.setDebugMode(id, { isDebugMode }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.automation(updated.id), updated)
+    },
   })
 
   const deleteMutation = useMutation({
@@ -121,7 +132,7 @@ export function AutomationsPage() {
     },
   })
 
-  const editQuery = useQuery({
+  const editQuery = useSeedQuery({
     queryKey: queryKeys.automation(formMode?.kind === 'edit' ? formMode.automation.id : ''),
     queryFn: () => apiClient.automations.get(formMode?.kind === 'edit' ? formMode.automation.id : ''),
     enabled: formMode?.kind === 'edit',
@@ -247,7 +258,7 @@ interface FormPanelContext {
   setSelectedExecutionId: (id: string | null) => void
   setFormMode: (mode: FormMode) => void
   setSavedNotice: (notice: string | null) => void
-  editQuery: UseQueryResult<AutomationResponse, Error>
+  editQuery: SeedQueryResult<AutomationResponse>
   createMutation: UseMutationResult<AutomationResponse, Error, CreateAutomationRequest>
   updateMutation: UseMutationResult<AutomationResponse, Error, { id: string; payload: UpdateAutomationRequest }>
   toggleEnabledMutation: UseMutationResult<AutomationResponse, Error, { id: string; isEnabled: boolean }>
@@ -310,6 +321,17 @@ function renderFormPanel(formMode: NonNullable<FormMode>, context: FormPanelCont
             onSelectExecution={setSelectedExecutionId}
           />
         )}
+      </Box>
+    )
+  }
+  if (formMode.kind === 'edit' && !editQuery.data) {
+    return editQuery.isError ? (
+      <Alert severity="error" action={<RetryButton onRetry={editQuery.refetch} />}>
+        {editQuery.error?.message}
+      </Alert>
+    ) : (
+      <Box data-testid="automation-opening" sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+        <CircularProgress size={20} />
       </Box>
     )
   }

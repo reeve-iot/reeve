@@ -29,6 +29,9 @@ import { apiClient } from '../../../lib/api'
 import { DECIMAL_INVALID_MESSAGE } from '../../../lib/decimal'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
 import { componentTypeLabel } from '../tariffVariableKinds'
+import { markForSeeding } from '../../../lib/useSeedQuery'
+import { queryKeys } from '../../../lib/queryKeys'
+import { queryClient } from '../../../lib/queryClient'
 
 const baseFormSchema = upsertTariffComponentRequestSchema.extend({ fixedValue: z.union([z.number(), z.nan()]).nullable() })
 type ComponentForm = z.infer<typeof baseFormSchema>
@@ -120,6 +123,7 @@ export function TariffComponentDialog({ open, onClose, plan, initialData }: Tari
     mutationFn: (data: UpsertTariffComponentRequest) =>
       apiClient.utility.tariffs.upsertComponent(plan.id, initialData?.id ?? null, data),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.utility.tariff(plan.id))
       setSaveError(null)
       onClose()
       reset()

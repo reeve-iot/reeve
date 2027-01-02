@@ -32,6 +32,8 @@ import {
   variableKindDescription,
   variableKindLabel,
 } from '../tariffVariableKinds'
+import { markForSeeding } from '../../../lib/useSeedQuery'
+import { queryClient } from '../../../lib/queryClient'
 
 const KINDS_WITH_VALUE: ReadonlySet<string> = new Set(['Constant', 'ScheduledCoefficient'])
 
@@ -86,6 +88,7 @@ export function TariffVariableDialog({ open, onClose, planId, utilityType, initi
     mutationFn: (data: UpsertTariffVariableRequest) =>
       apiClient.utility.tariffs.upsertVariable(planId, initialData?.id ?? null, data),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.utility.tariff(planId))
       setSaveError(null)
       onClose()
       reset()

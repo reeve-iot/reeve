@@ -14,6 +14,9 @@ import {
   type UpsertTariffFormulaRequest,
   upsertTariffFormulaRequestSchema,
 } from '../../../contracts/generated/dashboards'
+import { markForSeeding } from '../../../lib/useSeedQuery'
+import { queryKeys } from '../../../lib/queryKeys'
+import { queryClient } from '../../../lib/queryClient'
 
 interface TariffFormulaEditorProps {
   plan: TariffPlanResponse
@@ -40,6 +43,7 @@ export function TariffFormulaEditor({ plan }: TariffFormulaEditorProps) {
     mutationFn: (data: UpsertTariffFormulaRequest) =>
       apiClient.utility.tariffs.upsertFormula(plan.id, data),
     onSuccess: () => {
+      markForSeeding(queryClient, queryKeys.utility.tariff(plan.id))
       setSaveError(null)
     },
     onError: (e) => setSaveError(e instanceof Error ? e.message : String(e)),

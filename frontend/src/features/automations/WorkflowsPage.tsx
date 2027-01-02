@@ -57,6 +57,8 @@ import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
 import type { WorkflowSaveBody } from './workflowRequest'
 import { Timestamp } from '../../lib/Timestamp'
 import { queryClient } from '../../lib/queryClient'
+import { useSeedQuery, markForSeeding } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 type ViewMode =
   | { kind: 'list' }
@@ -208,7 +210,7 @@ export function WorkflowsPage() {
     queryFn: ({ signal }) => apiClient.workflowBlocks.list(signal),
   })
 
-  const workflowQuery = useQuery({
+  const workflowQuery = useSeedQuery({
     queryKey: queryKeys.workflow(editingWorkflowId ?? ''),
     queryFn: () => apiClient.workflows.get(editingWorkflowId!),
     enabled: !!editingWorkflowId,
@@ -232,6 +234,9 @@ export function WorkflowsPage() {
   const enabledMutation = useMutation({
     mutationFn: ({ id, isEnabled }: { id: string; isEnabled: boolean }) =>
       apiClient.workflows.setEnabled(id, { isEnabled }),
+    onSuccess: (_result, { id }) => {
+      markForSeeding(queryClient, queryKeys.workflow(id))
+    },
   })
 
   function openCreatedWorkflow(workflowId: string) {
@@ -263,6 +268,9 @@ export function WorkflowsPage() {
     onSuccess: (data, variables) => {
       queryClient.setQueryData(queryKeys.workflow(variables.id), data.workflow)
       setCascadeResult(disablingCascadeOf(data.cascade))
+    },
+    onSettled: (_data, error, { id }) => {
+      if (error) markForSeeding(queryClient, queryKeys.workflow(id))
     }
   })
 
@@ -390,6 +398,9 @@ export function WorkflowsPage() {
           {openError instanceof ApiError && openError.status === 404
             ? 'This workflow does not exist. It may have been deleted. Pick another one below.'
             : `The workflow could not be opened: ${openError.message}`}
+          {openError instanceof ApiError && openError.status === 404 ? null : (
+            <RetryButton onRetry={() => Promise.all([workflowQuery.refetch(), blockTypesQuery.refetch()])} />
+          )}
         </Alert>
       )}
       {enabledMutation.error && (

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -21,6 +21,9 @@ import type {
   ApplicationUpdatePreviewResponse,
   ApplicationWorkload,
 } from '../../contracts/generated/applications'
+import { useSeedQuery, markForSeeding } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 export interface ApplicationLabels {
   subject: string
@@ -44,7 +47,7 @@ export function ApplicationWorkloadSettings({
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const [saved, setSaved] = useState(false)
 
-  const detailQuery = useQuery({
+  const detailQuery = useSeedQuery({
     queryKey: workloadQueryKeys.detail(workload.workloadInstanceId),
     queryFn: ({ signal }) => apiClient.workloads.detail(workload.workloadInstanceId, signal),
     retry: false,
@@ -54,6 +57,7 @@ export function ApplicationWorkloadSettings({
     mutationFn: (parameters: Record<string, string | null>) =>
       apiClient.workloads.updateParameters(workload.workloadInstanceId, { parameters }),
     onSuccess: () => {
+      markForSeeding(queryClient, workloadQueryKeys.detail(workload.workloadInstanceId))
       setSaved(true)
     },
     onError: () => setSaved(false),
@@ -62,7 +66,7 @@ export function ApplicationWorkloadSettings({
   if (detailQuery.isLoading) return <CircularProgress size={18} />
   if (!detailQuery.data) {
     return (
-      <Alert severity="error" role="alert">
+      <Alert severity="error" role="alert" action={<RetryButton onRetry={detailQuery.refetch} />}>
         {errorMessage(detailQuery.error, `The ${labels.subject} settings could not be read.`)}
       </Alert>
     )
@@ -267,7 +271,7 @@ function UpdateApplicationReview({
   const [chosen, setChosen] = useState<Record<string, string | null> | null>(null)
   const [review, setReview] = useState<UpdateReview | null>(null)
 
-  const detailQuery = useQuery({
+  const detailQuery = useSeedQuery({
     queryKey: workloadQueryKeys.detail(workload.workloadInstanceId),
     queryFn: ({ signal }) => apiClient.workloads.detail(workload.workloadInstanceId, signal),
     retry: false,
@@ -298,7 +302,7 @@ function UpdateApplicationReview({
   if (detailQuery.isLoading) return <CircularProgress size={18} />
   if (!detailQuery.data) {
     return (
-      <Alert severity="error" role="alert">
+      <Alert severity="error" role="alert" action={<RetryButton onRetry={detailQuery.refetch} />}>
         {errorMessage(detailQuery.error, `The ${labels.subject} settings could not be read.`)}
       </Alert>
     )

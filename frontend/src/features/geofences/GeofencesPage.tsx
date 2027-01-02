@@ -28,6 +28,8 @@ import { useAuthStore, useCanSeeHouseholdLocations } from '../auth/authStore'
 import { Dependents } from '../../components/Dependents'
 import { PageHeader } from '../../components/PageHeader'
 import { queryClient } from '../../lib/queryClient'
+import { useSeedQuery } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 type PageMode =
   | { kind: 'create' }
@@ -223,7 +225,7 @@ function startEditingPanel(mutationError: string | null, onCreate: () => void) {
 }
 
 export function GeofencesPage() {
-  const geofencesQuery = useQuery({
+  const geofencesQuery = useSeedQuery({
     queryKey: queryKeys.geofences,
     queryFn: ({ signal }) => apiClient.geofences.list(signal),
   })
@@ -330,7 +332,7 @@ export function GeofencesPage() {
         }
       />
 
-      {geofencesQuery.error ? <Alert severity="error">{geofencesQuery.error.message}</Alert> : null}
+      {geofencesQuery.error ? <Alert severity="error" action={<RetryButton onRetry={geofencesQuery.refetch} />}>{geofencesQuery.error.message}</Alert> : null}
 
       <Box
         sx={{
