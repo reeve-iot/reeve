@@ -933,7 +933,7 @@ public sealed class DeviceModelGateCollapseTests
         new(Guid.NewGuid(), device, "automation", automation, "input:lamp", "device.replaced", "replaced", FindingSeverity.Error, null, Now);
 
     [Fact]
-    public async Task A_scan_that_holds_the_revalidation_lock_and_inserts_a_finding_does_not_deadlock_with_the_collapse()
+    public async Task A_scan_that_holds_the_model_lock_and_inserts_a_finding_does_not_deadlock_with_the_collapse()
     {
         var name = $"collapse-scan-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
@@ -941,7 +941,7 @@ public sealed class DeviceModelGateCollapseTests
         var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(name);
         await using var scan = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         await using var scanTransaction = await scan.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireAsync(scan, [rig.PlugA], CancellationToken.None);
+        await DeviceModelLock.TakeAsync(scan, CancellationToken.None);
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
 
         var collapse = Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
@@ -958,7 +958,7 @@ public sealed class DeviceModelGateCollapseTests
     }
 
     [Fact]
-    public async Task The_rekey_holds_no_device_row_while_it_waits_for_the_revalidation_lock()
+    public async Task The_rekey_holds_no_device_row_while_it_waits_for_the_model_lock()
     {
         var name = $"collapse-dev-order-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
@@ -968,7 +968,7 @@ public sealed class DeviceModelGateCollapseTests
         await holder.OpenAsync();
         await using var hold = await holder.BeginTransactionAsync();
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        await HoldAsync(holder, hold, db, Held.RevalidationAdvisory, rig, sites);
+        await HoldAsync(holder, hold, db, Held.ModelLock, rig, sites);
 
         var collapse = Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
             CancellationToken.None);
@@ -1041,7 +1041,7 @@ public sealed class DeviceModelGateCollapseTests
             .Select(helper => helper.AttachedToLogicalDeviceId).ToListAsync()).Should().Equal(rig.StripDevice, rig.StripDevice);
     }
 
-    public enum Held { AutomationRow, WorkflowRow, WorkflowAdvisory, RevalidationAdvisory }
+    public enum Held { AutomationRow, WorkflowRow, ModelLock }
 
     private static async Task WaitUntilSomeoneWaitsOnALockAsync(string connectionString)
     {
@@ -1070,8 +1070,7 @@ public sealed class DeviceModelGateCollapseTests
         {
             Held.AutomationRow => $"SELECT 1 FROM automation.automations WHERE \"Id\" = '{sites.BoundAutomation}' FOR UPDATE",
             Held.WorkflowRow => $"SELECT 1 FROM {qualified} WHERE \"{workflowId}\" = '{sites.DraftedWorkflow}' FOR UPDATE",
-            Held.WorkflowAdvisory => $"SELECT pg_advisory_xact_lock(hashtextextended('device-model-workflow:{sites.DraftedWorkflow:D}', 0))",
-            _ => $"SELECT pg_advisory_xact_lock(hashtextextended('device-model-revalidation:{rig.PlugA:D}', 0))",
+            _ => "SELECT pg_advisory_xact_lock(hashtextextended('device-model-findings', 0))",
         };
         await using var command = new Npgsql.NpgsqlCommand(sql, connection, transaction);
         await command.ExecuteNonQueryAsync();
@@ -1080,8 +1079,7 @@ public sealed class DeviceModelGateCollapseTests
     [Theory]
     [InlineData(Held.AutomationRow)]
     [InlineData(Held.WorkflowRow)]
-    [InlineData(Held.WorkflowAdvisory)]
-    [InlineData(Held.RevalidationAdvisory)]
+    [InlineData(Held.ModelLock)]
     public async Task The_rekey_waits_for_every_lock_the_scan_and_the_operator_writes_take(Held held)
     {
         var name = $"collapse-lock-{(int)held}-{Guid.NewGuid():N}";
@@ -1131,16 +1129,13 @@ public sealed class DeviceModelGateCollapseTests
         await collapse.WaitAsync(Bound);
     }
 
-    private static bool LocksAutomationRows(DbCommand command) =>
-        command.CommandText.Contains("FROM automation.automations", StringComparison.Ordinal) && command.CommandText.Contains("FOR UPDATE", StringComparison.Ordinal);
-
     [Fact]
     public async Task An_automation_that_gains_a_reference_while_the_rekey_is_locking_is_reported_and_not_rewritten()
     {
         var name = $"collapse-late-auto-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
         var sites = await SeedCriticalSitesAsync(name, rig);
-        var park = new ParkOnCommand(LocksAutomationRows);
+        var park = new ParkOnCommand(ParkOnCommand.LocksAutomationRows);
         await using var db = TestDbContextFactory.Create(name, false, false, [park]);
         var collapse = Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
             CancellationToken.None);
@@ -1169,8 +1164,7 @@ public sealed class DeviceModelGateCollapseTests
         var name = $"collapse-late-draft-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
         var sites = await SeedCriticalSitesAsync(name, rig);
-        var workflowLock = DeviceModelAdvisoryLocks.WorkflowKey(sites.DraftedWorkflow);
-        using var park = new AdvisoryLockWatch(key => key.Equals(workflowLock));
+        using var park = new AdvisoryLockWatch(key => key.Equals(DeviceModelLock.Key));
         await using var db = TestDbContextFactory.Create(name, false, false, []);
         var collapse = park.RunAsync(() => Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
             CancellationToken.None));
@@ -1222,38 +1216,6 @@ public sealed class DeviceModelGateCollapseTests
         {
             if (matches(command) && command.Parameters.Count > 0 && command.Parameters[0].Value is Guid id) ids.Add(id);
             return new(result);
-        }
-    }
-
-    private sealed class ParkOnCommand(Func<DbCommand, bool> matches) : DbCommandInterceptor
-    {
-        private readonly TaskCompletionSource parked = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int seen;
-
-        public Task Parked => parked.Task;
-
-        public void Release() => released.TrySetResult();
-
-        private async Task ParkAsync(DbCommand command)
-        {
-            if (!matches(command) || Interlocked.Increment(ref seen) != 1) return;
-            parked.TrySetResult();
-            await released.Task.WaitAsync(Bound);
-        }
-
-        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData,
-            InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            await ParkAsync(command);
-            return result;
-        }
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
-            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            await ParkAsync(command);
-            return result;
         }
     }
 

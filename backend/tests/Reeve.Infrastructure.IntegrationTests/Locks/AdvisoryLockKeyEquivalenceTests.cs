@@ -54,14 +54,12 @@ public sealed class AdvisoryLockKeyEquivalenceTests
         await using var packageDb = await TestDbContextFactory.CreateAsync(dbName);
         await using var oldDb = await TestDbContextFactory.CreateAsync(dbName, ensureFresh: false, ensureCreated: false);
         var device = Guid.NewGuid();
-        var workflow = Guid.NewGuid();
         var instance = Guid.NewGuid();
         var source = Guid.NewGuid();
         var helper = Guid.NewGuid();
         var fingerprint = $"alert-{Guid.NewGuid():N}";
         await using var packageTx = await packageDb.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireAsync(packageDb, [device], CancellationToken.None);
-        await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(packageDb, [workflow], CancellationToken.None);
+        await DeviceModelLock.TakeAsync(packageDb, CancellationToken.None);
         await packageDb.Database.AdvisoryXactLockAsync(WorkloadTokenService.RotateLockKey(instance));
         await packageDb.Database.AdvisoryXactLockAsync(DeviceModelGate.SourceKey(source));
         await packageDb.Database.AdvisoryXactLockAsync(DeviceModelGate.DeviceKey(device));
@@ -70,8 +68,7 @@ public sealed class AdvisoryLockKeyEquivalenceTests
         await using var oldTx = await oldDb.Database.BeginTransactionAsync();
         var names = new[]
         {
-            $"device-model-revalidation:{device:D}",
-            $"device-model-workflow:{workflow:D}",
+            "device-model-findings",
             $"workload-token-rotate:{instance:N}",
             $"device-model-gate:{source:D}",
             $"device-model-gate-device:{device:D}",

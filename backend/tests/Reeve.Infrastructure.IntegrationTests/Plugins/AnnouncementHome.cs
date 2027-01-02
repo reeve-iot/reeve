@@ -163,7 +163,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
             NullLogger<LogicalDeviceService>.Instance,
             user,
             authorization,
-            Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
             new FakeLiveDeviceStates(),

@@ -43,7 +43,7 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
         var conditions = new TriggerStateConditionRegistry([new StateChangeStateCondition(Substitute.For<IServiceScopeFactory>())]);
         return new AutomationService(
             db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), protector, conditions,
-            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     private async Task SeedAutomationAsync()

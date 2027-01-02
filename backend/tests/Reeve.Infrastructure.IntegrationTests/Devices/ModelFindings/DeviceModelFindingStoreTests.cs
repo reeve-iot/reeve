@@ -35,7 +35,7 @@ public sealed class DeviceModelFindingStoreTests
         await db.SaveChangesAsync();
         var reference = new DeviceReference("automation", automation.Id, "trigger:one", device.Id, "light.isOn", null, null, DeviceReferenceKind.StateRead);
         var referenceKey = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        var store = new EfDeviceModelFindingStore(db);
+        var store = new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         var old = new DeviceModelFindingProposal(reference, "device.channel.renumbered", FindingSeverity.Error, "Channel moved.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
             new HashSet<DeviceModelReferenceKey> { referenceKey }, [old], ScanScope.References)), null, Now.AddMinutes(2), HoldSettling.PlaceAndLift, CancellationToken.None);
@@ -70,9 +70,9 @@ public sealed class DeviceModelFindingStoreTests
     }
 
     [Fact]
-    public async Task Alert_summary_of_a_retired_sourceless_device_carries_its_replaced_errors_and_replacement()
+    public async Task The_alert_of_a_retired_sourceless_device_names_its_replacement_and_replaced_errors()
     {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Alert_summary_of_a_retired_sourceless_device_carries_its_replaced_errors_and_replacement)}-{Guid.NewGuid():N}");
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(The_alert_of_a_retired_sourceless_device_names_its_replacement_and_replaced_errors)}-{Guid.NewGuid():N}");
         var device = MakeDevice(Guid.NewGuid());
         var source = device.Sources.Single();
         var rehome = LogicalDevice.RehomeSource(device, source.Id, "Switch", null, Guid.NewGuid(), Now.AddMinutes(1));
@@ -86,52 +86,17 @@ public sealed class DeviceModelFindingStoreTests
         db.Automations.Add(automation);
         await db.SaveChangesAsync();
         var reference = new DeviceReference("automation", automation.Id, "trigger:one", rehome.From.Id, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var store = new EfDeviceModelFindingStore(db);
+        var store = new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         var finding = new DeviceModelFindingProposal(reference, "device.replaced", FindingSeverity.Error, "Replaced by Switch.");
         await store.ReconcileDeviceAsync(rehome.From.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
             new HashSet<DeviceModelReferenceKey>(), [finding], ScanScope.Complete)), null, Now.AddMinutes(2), HoldSettling.PlaceAndLift, CancellationToken.None);
 
-        var summary = await store.ReadDeviceAlertSummaryAsync(rehome.From.Id, CancellationToken.None);
+        await RecordedEvents.Broken(db, Now.AddMinutes(3)).ReconcileAsync(CancellationToken.None);
 
-        summary.Should().NotBeNull();
-        summary!.IsRetired.Should().BeTrue();
-        summary.ReplacementName.Should().Be(rehome.Target.FriendlyName);
-        summary.OpenErrorObjectCount.Should().Be(1);
-        summary.Findings.Should().ContainSingle().Which.Code.Should().Be("device.replaced");
-        (await store.ReadAlertReconciliationDeviceIdsAsync(CancellationToken.None)).Should().Contain(rehome.From.Id);
-        (await store.ReadDeviceAlertSummaryAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
-    }
-
-    [Fact]
-    public async Task Stale_disabled_automation_alerts_are_those_of_a_deleted_or_unheld_automation_that_are_still_active()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Stale_disabled_automation_alerts_are_those_of_a_deleted_or_unheld_automation_that_are_still_active)}-{Guid.NewGuid():N}");
-        var creatorId = Guid.NewGuid();
-        await db.SeedUserAsync(creatorId);
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Alert workflow", null, "{}", null, null, true, creatorId, Now);
-        await db.SeedWorkflowAsync(workflow);
-        var reasonless = new Automation(Guid.NewGuid(), "Re-enabled", null, workflow.Id, null, true, true, creatorId, Now);
-        var stillDisabled = new Automation(Guid.NewGuid(), "Still disabled", null, workflow.Id, null, true, true, creatorId, Now);
-        var clearedAlertAutomation = new Automation(Guid.NewGuid(), "Cleared alert", null, workflow.Id, null, true, true, creatorId, Now);
-        db.Automations.AddRange(reasonless, stillDisabled, clearedAlertAutomation);
-        db.AutomationHolds.Add(new AutomationHold(stillDisabled.Id, AutomationDisabledReasons.WorkflowInputsChanged, null, Now));
-        await db.SaveChangesAsync();
-        var deleted = Guid.NewGuid();
-        var registry = new Reeve.Infrastructure.Alerts.EfAlertRegistry(db);
-        var kind = Reeve.Domain.Alerts.AlertKindCatalog.All["automation.disabled"];
-        foreach (var id in new[] { deleted, reasonless.Id, stillDisabled.Id, clearedAlertAutomation.Id })
-        {
-            var fingerprint = Reeve.Domain.Alerts.AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = id.ToString("D") });
-            await registry.RaiseAsync(new Reeve.Application.Alerts.AlertRaiseRequest(fingerprint, IssueSeverity.Error,
-                new Reeve.Domain.Alerts.AlertPayload("disabled", null, null, null, null), Now));
-        }
-        var cleared = Reeve.Domain.Alerts.AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = clearedAlertAutomation.Id.ToString("D") });
-        await registry.ClearAsync(cleared.Hash, Now.AddMinutes(1));
-        var store = new EfDeviceModelFindingStore(db);
-
-        var stale = await store.ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken.None);
-
-        stale.Should().BeEquivalentTo(new[] { deleted, reasonless.Id });
+        var alert = await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "device.dependencies_broken");
+        alert.Active.Should().BeTrue();
+        alert.Message.Should().Contain(rehome.Target.FriendlyName);
+        alert.MetadataJson.Should().Contain("device.replaced").And.Contain(automation.Id.ToString());
     }
 
     [Theory]
@@ -170,7 +135,7 @@ public sealed class DeviceModelFindingStoreTests
         var proposal = new DeviceModelFindingProposal(reference, "device.capability.missing", FindingSeverity.Error, "Missing.");
         var logger = Substitute.For<ILogger<EfDeviceModelFindingStore>>();
         IReadOnlyDictionary<ChannelRenumberKey, int?>? observedMap = null;
-        var store = new EfDeviceModelFindingStore(db, logger);
+        var store = new EfDeviceModelFindingStore(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), logger);
 
         await store.ReconcileDeviceAsync(device.Id, (input, _) =>
         {
@@ -220,7 +185,7 @@ public sealed class DeviceModelFindingStoreTests
         await db.SaveChangesAsync();
         var reference = new DeviceReference("automation", automation.Id, "trigger:one", device.Id, "light.isOn", null, null, DeviceReferenceKind.StateRead);
         var proposal = new DeviceModelFindingProposal(reference, "device.capability.missing", FindingSeverity.Error, "Missing");
-        var store = new EfDeviceModelFindingStore(db);
+        var store = new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
 
         var evaluatedReference = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(
@@ -259,7 +224,7 @@ public sealed class DeviceModelFindingStoreTests
         var reference = new DeviceReference("scene", Guid.NewGuid(), "action:one", device.Id,
             "switch.channels[2].isOn", null, null, DeviceReferenceKind.Write);
         var referenceKey = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        var store = new EfDeviceModelFindingStore(db);
+        var store = new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         var observedMap = new Dictionary<ChannelRenumberKey, int?>();
         await store.ReconcileDeviceAsync(device.Id, (input, _) =>
         {
@@ -291,7 +256,7 @@ public sealed class DeviceModelFindingStoreTests
         var reference = new DeviceReference("scene", Guid.NewGuid(), "action:one", device.Id,
             "switch.channels[2].isOn", null, null, DeviceReferenceKind.Write);
         var key = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        var store = new EfDeviceModelFindingStore(db);
+        var store = new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         var moved = new DeviceModelFindingProposal(reference, "device.channel.renumbered", FindingSeverity.Error, "Moved to 5.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
             new HashSet<DeviceModelReferenceKey> { key }, [moved], ScanScope.References)), null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
@@ -332,7 +297,7 @@ public sealed class DeviceModelFindingStoreTests
         var reference = new DeviceReference("automation", automation.Id, "trigger:one", device.Id,
             "switch.channels[2].isOn", 2, null, DeviceReferenceKind.Write);
         var key = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        var store = new EfDeviceModelFindingStore(db);
+        var store = new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         var renumbered = new DeviceModelFindingProposal(reference, "device.channel.renumbered", FindingSeverity.Warning, "Moved to 5.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { key }, [renumbered], ScanScope.References)),
             firstEventId, Now, HoldSettling.PlaceAndLift, CancellationToken.None);

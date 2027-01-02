@@ -152,7 +152,7 @@ public sealed class AutomationHoldsMigrationTests
         db.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), device, "automation", row.Id, "trigger:one",
             "device.capability.missing", "Missing feature.", FindingSeverity.Error, null, Updated));
         await db.SaveChangesAsync(cancellation);
-        var sweep = new AutomationHoldSweep(db, Substitute.For<IDeviceModelAlerts>(),
+        var sweep = new AutomationHoldSweep(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             new FakeConfigView<DeviceState>(DeviceState.Load([])), new TestClock(Updated.AddHours(1)));
 
         await sweep.RunAsync(cancellation);

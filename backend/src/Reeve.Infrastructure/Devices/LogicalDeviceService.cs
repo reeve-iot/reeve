@@ -42,7 +42,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         ILogger<LogicalDeviceService> logger,
         ICurrentUserAccessor currentUserAccessor,
         IAuthorizationService authorizationService,
-        IDeviceModelAlerts deviceAlerts,
         IBusinessEvents events,
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
@@ -64,7 +63,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.currentUserAccessor = currentUserAccessor;
         this.authorizationService = authorizationService;
         this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
-        this.deviceAlerts = deviceAlerts;
         this.events = events;
         this.sourceRemovals = sourceRemovals;
         this.drafts = drafts;
@@ -82,7 +80,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly ICurrentUserAccessor currentUserAccessor;
     private readonly IAuthorizationService authorizationService;
     private readonly AutomationFreshnessOptions freshness;
-    private readonly IDeviceModelAlerts deviceAlerts;
     private readonly IBusinessEvents events;
     private readonly ISourceRemovalNotifier sourceRemovals;
     private readonly IWorkflowDraftRewriter drafts;
@@ -342,8 +339,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         if (attachRecorded) modelJobSignal.Pulse();
         await AnnounceMergedAsync(target, previousActiveSourceId);
 
-        await deviceAlerts.SyncDevicesAsync([targetId], cancellationToken);
-
         return targetId;
     }
 
@@ -370,9 +365,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             {
                 var locked = await SourceIdsOfAsync(sourceLogicalDeviceId, cancellationToken);
                 await modelGate.LockForModelChangeAsync(locked, [targetId, sourceLogicalDeviceId], cancellationToken);
-                await DeviceModelAdvisoryLocks.AcquireAsync(dbContext, [targetId, sourceLogicalDeviceId], cancellationToken);
+                await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
                 var workflowIds = await drafts.CandidatesAsync([sourceLogicalDeviceId], cancellationToken);
-                await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(dbContext, workflowIds, cancellationToken);
                 foreach (var id in new[] { targetId, sourceLogicalDeviceId }.Order())
                 {
                     if (id == sourceLogicalDeviceId)

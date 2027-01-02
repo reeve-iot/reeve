@@ -27,6 +27,7 @@ public sealed partial class DemoContentBuilder(
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets workflowSecrets,
     Reeve.Application.Auditing.IAuditWriter auditWriter,
     IAutomationService automations,
+    Reeve.Infrastructure.BusinessEvents.IBusinessEvents businessEvents,
     ILogger<DemoContentBuilder> logger)
 {
     private const string AwayModeScene = "Away Mode";
@@ -1314,8 +1315,7 @@ public sealed partial class DemoContentBuilder(
         await using (transaction)
         {
             if (relational)
-                await DeviceModelAdvisoryLocks.AcquireClosureOfAsync(dbContext,
-                    toCreate.Select(item => item.WorkflowId).Distinct().ToArray(), cancellationToken);
+                await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
             var workflowIds = toCreate.Select(item => item.WorkflowId).Distinct().ToArray();
             var workflowOwners = await workflowDb.Workflows.Where(workflow => workflowIds.Contains(workflow.Id))
                 .ToDictionaryAsync(workflow => workflow.Id, workflow => workflow.CreatedByUserId, cancellationToken);
@@ -1331,7 +1331,7 @@ public sealed partial class DemoContentBuilder(
             await dbContext.SaveChangesAsync(cancellationToken);
             if (relational)
             {
-                await AutomationHoldSettlement.SettleAsync(dbContext, createdAutomationIds, HoldSettling.PlaceOnly, now, cancellationToken);
+                await AutomationHoldSettlement.SettleAsync(dbContext, businessEvents, createdAutomationIds, HoldSettling.PlaceOnly, now, cancellationToken);
                 if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             }
         }

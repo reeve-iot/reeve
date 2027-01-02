@@ -631,10 +631,16 @@ channel-less switch has the never-commandable default endpoint 0, and `Unknown` 
 ### Rewrite rules for contributors
 
 Re-home, collapse, renumber and redescribe run in one gate transaction under advisory and row locks in a fixed order:
-the revalidation and workflow advisory locks first, then device rows, then, in a collapse, the helper rows of the
-replaced devices, then automation rows, each ascending by id. Every path that records a source event takes the gate's
-locks before it locks a logical-device row. The gate never commits the transaction it was handed. A new writer of
-several workflow or automation rows must take them ascending.
+the gate's locks, the model lock where findings, references or holds are written, then device rows, then, in a
+collapse, the helper rows of the replaced devices, then object and automation rows, each ascending by id. Every path
+that records a source event takes the gate's locks before it locks a logical-device row. The gate never commits the
+transaction it was handed. A new writer of several workflow or automation rows must take them ascending.
+
+**The model lock** is one transaction-scoped advisory lock for the whole home. A write that changes findings, holds or
+the references they are judged from takes it, whatever it touches: a scan, a save that places holds, a label edit, a
+merge, a collapse and a renumber. Reports of state and health, unchanged discovery, triggers and run starts do not
+take it. Its holder does not take the gate's locks, and nobody takes it after locking a device, object or automation
+row that others can see. Nothing waits for a plugin, a device, another replica or a compilation while it is held.
 
 The gate's locks also lock every source row of the devices they cover, ascending by id, and are therefore taken before
 any device row. A health or discovery write saves its source row and then its device row without the gate; this order
@@ -650,6 +656,14 @@ deadlocking with it.
 - A re-home commits alone. Any collapse it rides on is queued in the same transaction as a job that later runs,
   idempotently, against whichever device then owns the source. A deferred collapse that keeps failing raises
   `device.collapse_stuck` per collapse row after five attempts.
+
+### Alerts follow the write
+
+The transaction that changes which Error findings are open stores the event `devices.findings-changed` with the ids of
+the devices. The transaction that stops or resumes an automation, changes its reasons or switches a held one on or off
+stores `automations.holds-changed`. The alerts domain then reads the present state of exactly these devices and
+automations and raises or clears their alerts ([business events](cluster.md#business-events)). An alert whose severity,
+message and detail are unchanged is not written.
 
 ### Model jobs and retention
 

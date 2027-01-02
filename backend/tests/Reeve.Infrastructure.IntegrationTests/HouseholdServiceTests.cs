@@ -528,9 +528,9 @@ public sealed class HouseholdServiceTests
     }
 
     [Fact]
-    public async Task UpdateDeviceMetadataAsync_label_save_waits_for_the_revalidation_lock_a_renumber_rewrite_holds()
+    public async Task UpdateDeviceMetadataAsync_label_save_waits_for_the_model_lock_a_renumber_rewrite_holds()
     {
-        var dbName = nameof(UpdateDeviceMetadataAsync_label_save_waits_for_the_revalidation_lock_a_renumber_rewrite_holds);
+        var dbName = nameof(UpdateDeviceMetadataAsync_label_save_waits_for_the_model_lock_a_renumber_rewrite_holds);
         using var dbContext = TestDbContextFactory.Create(dbName);
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var service = CreateService(dbContext, clock);
@@ -538,7 +538,7 @@ public sealed class HouseholdServiceTests
         await dbContext.SaveChangesAsync();
         using var rewrite = TestDbContextFactory.Create(dbName, ensureFresh: false);
         await using var rewriteTransaction = await rewrite.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireAsync(rewrite, [device.Id], CancellationToken.None);
+        await DeviceModelLock.TakeAsync(rewrite, CancellationToken.None);
 
         var save = service.UpdateDeviceMetadataAsync(Guid.NewGuid(), device.Id,
             new UpdateDeviceMetadataRequest("Gang Device", new Dictionary<string, string?> { ["outlet.channels[1].isOn"] = "Kitchen Left" }));

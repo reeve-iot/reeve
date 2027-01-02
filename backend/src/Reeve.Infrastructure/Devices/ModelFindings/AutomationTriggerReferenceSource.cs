@@ -23,9 +23,9 @@ public sealed class AutomationTriggerReferenceSource(ReeveDbContext db) : IDevic
     public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Guid>>([]);
 
-    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
-        var triggers = await db.AutomationTriggers.AsNoTracking().Where(trigger => trigger.AutomationId == objectId)
+        var triggers = await db.AutomationTriggers.AsNoTracking().Where(trigger => objectIds.Contains(trigger.AutomationId))
             .ToListAsync(cancellationToken);
         return Read(triggers, null);
     }

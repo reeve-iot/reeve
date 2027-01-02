@@ -108,14 +108,14 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
     {
         var kind = AlertKindCatalog.All["device.dependencies_broken"];
         await Main.GetRequiredService<IAlertRegistry>().RaiseAsync(new AlertRaiseRequest(
-            DeviceModelAlerts.FingerprintOfDevice(deviceId), IssueSeverity.Error,
+            BrokenDependencyAlerts.FingerprintOf(deviceId), IssueSeverity.Error,
             new AlertPayload("Broken.", null, null, kind.DocumentationPath, null), Now));
         await Changes.NextAsync();
     }
 
     public async Task<bool> AlertOpenAsync(Guid deviceId)
     {
-        var hash = DeviceModelAlerts.FingerprintOfDevice(deviceId).Hash;
+        var hash = BrokenDependencyAlerts.FingerprintOf(deviceId).Hash;
         await using var db = Open();
         return await db.AlertRows.AsNoTracking().AnyAsync(row => row.Fingerprint == hash && row.Active);
     }
@@ -166,7 +166,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
         return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            Substitute.For<IDeviceModelAlerts>(), scope.GetRequiredService<IBusinessEvents>(),
+            scope.GetRequiredService<IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(), new NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(),
             new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
@@ -249,6 +249,10 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();
+        services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");
+        services.AddFollower<AlertsDomainGrain, FindingsChanged, BrokenDependencyAlerts>();
+        services.AddBusinessEvent<AutomationHoldsChanged>("automations.holds-changed");
+        services.AddFollower<AlertsDomainGrain, AutomationHoldsChanged, DisabledAutomationAlerts>();
     }
 
     private sealed class FixedOptions(PluginsOptions value) : IOptionsMonitor<PluginsOptions>
@@ -324,7 +328,8 @@ internal sealed class FailingAlertWrite : DbCommandInterceptor
 
     private void Check(DbCommand command)
     {
-        if (command.CommandText.Contains("UPDATE core.alerts ", StringComparison.Ordinal)
+        if ((command.CommandText.Contains("UPDATE core.alerts ", StringComparison.Ordinal)
+                || command.CommandText.Contains("INSERT INTO core.alerts ", StringComparison.Ordinal))
             && Interlocked.Exchange(ref toFail, 0) == 1)
         {
             Interlocked.Increment(ref failed);

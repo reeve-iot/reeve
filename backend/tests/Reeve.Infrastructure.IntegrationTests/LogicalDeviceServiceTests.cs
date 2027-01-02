@@ -41,7 +41,6 @@ public sealed class LogicalDeviceServiceTests
     }
 
     private LogicalDeviceService CreateService(ReeveDbContext dbContext,
-        Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts? deviceAlerts = null,
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
         RecordingDefinitionAnnouncer? definitions = null,
         RecordingSourceSwitches? switches = null)
@@ -54,14 +53,14 @@ public sealed class LogicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), switches ?? new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), switches ?? new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
     }
 
     private async Task SweepHoldsAsync(string dbName)
     {
         using var db = TestDbContextFactory.Create(dbName, ensureFresh: false);
         await new Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSweep(db,
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
+            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             new FakeConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>(Reeve.Infrastructure.Devices.Reconciling.DeviceState.Load([])),
             _clock).RunAsync(CancellationToken.None);
     }

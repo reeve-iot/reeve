@@ -487,7 +487,7 @@ public sealed class SystemStatusApiTests : IDisposable
     private async Task ReconcileDeviceAlertsAsync()
     {
         using var scope = factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IDeviceModelAlerts>().ReconcileAsync(CancellationToken.None);
+        await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Devices.ModelFindings.BrokenDependencyAlerts>().ReconcileAsync(CancellationToken.None);
         await factory.Services.GetRequiredService<CoalescingAlertRegistry>().FlushAsync(CancellationToken.None);
     }
 }

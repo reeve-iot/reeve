@@ -68,8 +68,8 @@ public sealed class AutomationInputReferenceSourceTests
 
         var source = new AutomationInputReferenceSource(db, db.WorkflowStore());
 
-        (await source.ReadForObjectAsync(automation.Id, CancellationToken.None)).Should().ContainSingle().Which.Kind.Should().Be(DeviceReferenceKind.Device);
-        (await source.ReadForObjectAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+        (await source.ReadForObjectsAsync([automation.Id], CancellationToken.None)).Should().ContainSingle().Which.Kind.Should().Be(DeviceReferenceKind.Device);
+        (await source.ReadForObjectsAsync([Guid.NewGuid()], CancellationToken.None)).Should().BeEmpty();
     }
 
     private const string PropertyParameters = """[{"name":"light","displayName":"Light","type":"Property<Boolean>","isRequired":true}]""";
@@ -117,7 +117,7 @@ public sealed class AutomationInputReferenceSourceTests
         await using var db = await TestDbContextFactory.CreateAsync($"{nameof(A_property_binding_wired_into_a_set_property_target_is_a_write_of_its_key)}-{Guid.NewGuid():N}");
         var (lamp, automation) = await SeedPropertyBindingAsync(db, "light.isOn");
 
-        var references = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadForObjectAsync(automation.Id, CancellationToken.None);
+        var references = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadForObjectsAsync([automation.Id], CancellationToken.None);
 
         var reference = references.Should().ContainSingle().Subject;
         reference.DeviceId.Should().Be(lamp.Id);

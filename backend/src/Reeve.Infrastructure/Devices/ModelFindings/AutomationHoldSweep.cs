@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
@@ -9,7 +10,7 @@ namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 public sealed class AutomationHoldSweep(
     ReeveDbContext db,
-    IDeviceModelAlerts alerts,
+    IBusinessEvents events,
     IConfigView<DeviceState> devices,
     ISystemClock clock)
 {
@@ -20,10 +21,8 @@ public sealed class AutomationHoldSweep(
         var pending = (await AutomationHoldSettlement.PlanAsync(db, ids, HoldSettling.PlaceAndLift, cancellationToken, null, NameOf)
                 .ConfigureAwait(false))
             .Where(plan => plan.HasWork).Select(plan => plan.Automation.Id).ToArray();
-        var changes = await AutomationHoldSettlement
-            .SettleLockingClosureAsync(db, pending, HoldSettling.PlaceAndLift, clock.UtcNow, cancellationToken, NameOf).ConfigureAwait(false);
-        await alerts.AutomationHoldsChangedAsync(changes, null, cancellationToken).ConfigureAwait(false);
-        return changes;
+        return await AutomationHoldSettlement
+            .SettleLockedAsync(db, events, pending, HoldSettling.PlaceAndLift, clock.UtcNow, cancellationToken, NameOf).ConfigureAwait(false);
     }
 
     private string? NameOf(Guid deviceId) => devices.TryGet()?.LastNameOf(deviceId);

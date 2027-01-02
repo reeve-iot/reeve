@@ -100,6 +100,13 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IDeviceReferenceSource, Reeve.Infrastructure.Utility.UtilityMeterReferenceSource>();
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         services.AddScoped<IDeviceModelAlerts, DeviceModelAlerts>();
+        services.AddScoped<ObjectFindings>();
+        services.AddScoped<BrokenDependencyAlerts>();
+        services.AddScoped<DisabledAutomationAlerts>();
+        services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");
+        services.AddFollower<AlertsDomainGrain, FindingsChanged, BrokenDependencyAlerts>();
+        services.AddBusinessEvent<AutomationHoldsChanged>("automations.holds-changed");
+        services.AddFollower<AlertsDomainGrain, AutomationHoldsChanged, DisabledAutomationAlerts>();
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptionsValidator>();

@@ -8,5 +8,5 @@ internal sealed class RemovedDeviceAlerts(EfAlertRegistry alerts, ISystemClock c
 {
     public Task HandleAsync(DeviceRemoved happened, IEventContext context, CancellationToken ct) =>
         alerts.ClearWithinAsync(
-            [.. happened.DeviceIds.Select(id => DeviceModelAlerts.FingerprintOfDevice(id).Hash)], clock.UtcNow, ct);
+            [.. happened.DeviceIds.Select(id => BrokenDependencyAlerts.FingerprintOf(id).Hash)], clock.UtcNow, ct);
 }

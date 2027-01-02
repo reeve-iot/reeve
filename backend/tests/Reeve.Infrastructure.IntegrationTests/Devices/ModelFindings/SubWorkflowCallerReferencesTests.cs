@@ -78,12 +78,12 @@ public sealed class SubWorkflowCallerReferencesTests
         var source = new WorkflowReferenceSource(db, workflowDb);
 
         var forDevice = await source.ReadForDeviceAsync(seed.Lamp.Id, CancellationToken.None);
-        var forObject = await source.ReadForObjectAsync(caller, CancellationToken.None);
+        var forObject = await source.ReadForObjectsAsync([caller], CancellationToken.None);
 
         forDevice.Select(r => r.Reference).Should().BeEquivalentTo(["node:call:input:Lamp", $"node:call:input:Lamp:{Channel3}"]);
         forDevice.Should().NotBeEmpty().And.OnlyContain(r => r.ObjectId == caller);
         forObject.Select(r => r.Reference).Should().BeEquivalentTo(forDevice.Select(r => r.Reference));
-        (await source.ReadForObjectAsync(child, CancellationToken.None)).Should().BeEmpty();
+        (await source.ReadForObjectsAsync([child], CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class SubWorkflowCallerReferencesTests
         var child = await WorkflowAsync(seed, "Child", HandsOn(grandchild));
         var caller = await WorkflowAsync(seed, "Caller", Calls(child, new { Lamp = seed.Lamp.Id.ToString() }));
 
-        var references = await new WorkflowReferenceSource(db, db.WorkflowStore()).ReadForObjectAsync(caller, CancellationToken.None);
+        var references = await new WorkflowReferenceSource(db, db.WorkflowStore()).ReadForObjectsAsync([caller], CancellationToken.None);
 
         references.Select(r => r.Reference).Should().BeEquivalentTo(["node:call:input:Lamp", $"node:call:input:Lamp:{Channel3}"]);
     }
@@ -175,7 +175,7 @@ public sealed class SubWorkflowCallerReferencesTests
         db.Automations.Add(automation);
         await db.SaveChangesAsync();
 
-        var references = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadForObjectAsync(automation.Id, CancellationToken.None);
+        var references = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadForObjectsAsync([automation.Id], CancellationToken.None);
 
         references.Select(r => r.Reference).Should().BeEquivalentTo(["input:Lamp", $"input:Lamp:{Channel3}"]);
     }
@@ -224,7 +224,7 @@ public sealed class SubWorkflowCallerReferencesTests
         var source = new WorkflowReferenceSource(db, db.WorkflowStore());
 
         var forDevice = await source.ReadForDeviceAsync(seed.Lamp.Id, CancellationToken.None);
-        var forObject = await source.ReadForObjectAsync(caller, CancellationToken.None);
+        var forObject = await source.ReadForObjectsAsync([caller], CancellationToken.None);
 
         var reference = forDevice.Should().ContainSingle(item => item.ObjectId == caller).Subject;
         reference.Reference.Should().Be($"node:call:input:Channel:{Channel3}");
@@ -255,7 +255,7 @@ public sealed class SubWorkflowCallerReferencesTests
         var source = new AutomationInputReferenceSource(db, db.WorkflowStore());
 
         var forDevice = await source.ReadForDeviceAsync(seed.Lamp.Id, CancellationToken.None);
-        var forObject = await source.ReadForObjectAsync(automation.Id, CancellationToken.None);
+        var forObject = await source.ReadForObjectsAsync([automation.Id], CancellationToken.None);
 
         var reference = forDevice.Should().ContainSingle().Subject;
         reference.ObjectId.Should().Be(automation.Id);
@@ -298,7 +298,7 @@ public sealed class SubWorkflowCallerReferencesTests
         var source = new WorkflowReferenceSource(db, db.WorkflowStore());
 
         var forDevice = await source.ReadForDeviceAsync(seed.Lamp.Id, CancellationToken.None);
-        var forObject = await source.ReadForObjectAsync(caller, CancellationToken.None);
+        var forObject = await source.ReadForObjectsAsync([caller], CancellationToken.None);
 
         var reference = forDevice.Should().ContainSingle().Subject;
         reference.ObjectId.Should().Be(caller);
@@ -329,7 +329,7 @@ public sealed class SubWorkflowCallerReferencesTests
         db.Automations.Add(automation);
         await db.SaveChangesAsync();
 
-        var references = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadForObjectAsync(automation.Id, CancellationToken.None);
+        var references = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadForObjectsAsync([automation.Id], CancellationToken.None);
 
         var reference = references.Should().ContainSingle().Subject;
         reference.Reference.Should().Be($"input:Light:{Channel3}");

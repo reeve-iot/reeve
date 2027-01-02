@@ -162,7 +162,8 @@ describe a state, not a transition. Time windows are not `All` siblings.
   validation. A value that holds the mask together with other text is refused. An edit preserving an envelope the active key ring cannot decrypt is refused, and a value that cannot be
   decrypted at run time becomes a random string, so a webhook check refuses every caller. See
   [secrets and audit](security/secrets-and-audit.md).
-- Automation row writes take a transaction, lock the rows in ascending id order (after any device advisory lock),
+- Automation row writes take a transaction, lock the rows in ascending id order (after the
+  [model lock](device-model.md#rewrite-rules-for-contributors)),
   refresh the tracked copies, and only then decide and write. A writer that skips this can deadlock or overwrite.
 
 ## Triggers
@@ -533,7 +534,9 @@ reason in `automation.automation_holds` (device model, removed device, changed w
 the switch is on and it has no hold. `AutomationRun.Rule` is that rule, in one place, for entities and queries alike:
 every reader that asks whether an automation runs uses it, and queries start from the automations to do so.
 
-`AutomationHoldSettlement` is the only writer of holds. It locks the automation rows, judges all reasons together and
+`AutomationHoldSettlement` is the only writer of holds. In the transaction of the holds it writes the
+`automation.disabled` and `automation.resumed` audit rows and stores the event the
+[alerts follow](device-model.md#alerts-follow-the-write). It locks the automation rows, judges all reasons together and
 reads again under the lock, so two replicas or two mechanisms serialise and lifting one reason never starts an
 automation another one still stops. Placing is immediate. Lifting happens only in the closing step of an operation (the
 end of a save or publish, a device scan, the `automation holds` sweep), so the operation itself starts nothing before it

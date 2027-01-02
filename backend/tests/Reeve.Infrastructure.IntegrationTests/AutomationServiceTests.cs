@@ -17,6 +17,7 @@ using ReeveWorkflow.Core.Hosting;
 using System.Text.Json;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -25,10 +26,10 @@ public sealed class AutomationServiceTests
 {
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
 
-    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db) CreateService(string dbName, IDeviceModelAlerts? alerts = null, IMachineRunStore? machineRuns = null)
+    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db) CreateService(string dbName, RecordedEvents? events = null, IMachineRunStore? machineRuns = null)
     {
         var db = TestDbContextFactory.Create(dbName);
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts: alerts ?? Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), events: events ?? new RecordedEvents(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
         return (service, db);
     }
 
@@ -59,11 +60,11 @@ public sealed class AutomationServiceTests
         await db.SaveChangesAsync();
         var clock = Substitute.For<Reeve.Application.Abstractions.ISystemClock>();
         clock.UtcNow.Returns(_clock.UtcNow);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock, NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), [new AutomationTriggerReferenceSource(db)], clock);
         await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
         var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
-            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, alerts: Substitute.For<IDeviceModelAlerts>(),
+            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             auditWriter: Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: MachineRuns());
         await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflow.Id, null));
         var state = await db.DeviceCurrentStates.SingleAsync();
@@ -179,52 +180,44 @@ public sealed class AutomationServiceTests
         await action.Should().ThrowAsync<AutomationNotFoundException>();
     }
 
-    [Fact]
-    public async Task DeleteAutomationAsync_clears_the_automation_disabled_alert()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_an_automation_reports_its_holds_gone_only_when_it_was_held(bool held)
     {
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (service, db) = CreateService(nameof(DeleteAutomationAsync_clears_the_automation_disabled_alert), alerts: alerts);
+        var events = new RecordedEvents();
+        var (service, db) = CreateService(nameof(Deleting_an_automation_reports_its_holds_gone_only_when_it_was_held) + held, events);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
+        if (held) await HoldAsync(db, automation.Id);
 
         await service.DeleteAutomationAsync(userId, automation.Id);
 
-        await alerts.Received(1).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
+        events.Of<AutomationHoldsChanged>().SelectMany(happened => happened.AutomationIds).Should()
+            .Equal(held ? [automation.Id] : []);
     }
 
     [Fact]
-    public async Task SetEnabledAsync_switching_off_clears_the_automation_disabled_alert_and_so_does_switching_on_without_a_hold()
+    public async Task Switching_a_held_automation_reports_it_only_when_the_switch_changes()
     {
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (service, db) = CreateService(nameof(SetEnabledAsync_switching_off_clears_the_automation_disabled_alert_and_so_does_switching_on_without_a_hold), alerts: alerts);
+        var events = new RecordedEvents();
+        var (service, db) = CreateService(nameof(Switching_a_held_automation_reports_it_only_when_the_switch_changes), events);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
+        await HoldAsync(db, automation.Id);
 
+        await service.SetEnabledAsync(userId, automation.Id, true);
+        events.Of<AutomationHoldsChanged>().Should().BeEmpty();
         await service.SetEnabledAsync(userId, automation.Id, false);
-        await alerts.Received(1).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
         await service.SetEnabledAsync(userId, automation.Id, true);
 
-        await alerts.Received(2).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
+        events.Of<AutomationHoldsChanged>().Should().HaveCount(2);
     }
 
-    [Fact]
-    public async Task SetEnabledAsync_and_DeleteAutomationAsync_succeed_when_the_alert_store_is_down()
+    private async Task HoldAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId)
     {
-        var registry = Substitute.For<Reeve.Application.Alerts.IAlertRegistry>();
-        registry.ClearAsync(default!, default, default).ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("alert store down")));
-        var alerts = new Reeve.Infrastructure.Devices.ModelFindings.DeviceModelAlerts(Substitute.For<IDeviceModelFindingStore>(), registry,
-            Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), _clock,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelAlerts>.Instance);
-        var (service, db) = CreateService(nameof(SetEnabledAsync_and_DeleteAutomationAsync_succeed_when_the_alert_store_is_down), alerts: alerts);
-        var userId = Guid.NewGuid();
-        var (_, automation) = await SeedAutomationAsync(db, userId);
-        await service.SetEnabledAsync(userId, automation.Id, false);
-
-        var enabled = await service.SetEnabledAsync(userId, automation.Id, true);
-        await service.DeleteAutomationAsync(userId, automation.Id);
-
-        enabled.IsEnabled.Should().BeTrue();
-        db.Automations.Any(a => a.Id == automation.Id).Should().BeFalse();
+        db.AutomationHolds.Add(new AutomationHold(automationId, AutomationDisabledReasons.DeviceModel, "Missing", _clock.UtcNow));
+        await db.SaveChangesAsync();
     }
 
     [Fact]

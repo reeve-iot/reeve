@@ -10,25 +10,13 @@ public interface IDeviceModelFindingStore
     Task<DeviceModelReconcileResult> ReconcileDeviceAsync(Guid deviceId,
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
         Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken);
-    Task<IReadOnlyList<Guid>> ReadDeviceIdsForObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<HoldChange>> SettleObjectsAsync(IReadOnlyCollection<FindingObject> objects,
+        Func<CancellationToken, Task<IReadOnlyList<DeviceReference>>> read, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken);
-
-    Task<IAsyncDisposable> HoldDeviceAsync(Guid deviceId, CancellationToken cancellationToken);
-
-    Task<DeviceAlertSummary?> ReadDeviceAlertSummaryAsync(Guid deviceId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<Guid>> ReadAlertReconciliationDeviceIdsAsync(CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<Guid>> ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken cancellationToken);
 }
 
 public sealed record DeviceModelReconcileResult(IReadOnlyList<HoldChange> Changes);
-
-public sealed record DeviceAlertFinding(string ObjectType, Guid ObjectId, string Code);
-
-public sealed record DeviceAlertSummary(string DeviceName, bool IsRetired, string? ReplacementName,
-    int OpenErrorObjectCount, IReadOnlyList<DeviceAlertFinding> Findings);
 
 public sealed record DeviceModelScanInput(
     IReadOnlyList<DeviceSourceModel> Sources,

@@ -147,7 +147,7 @@ public sealed class HouseholdService(
 
         var editsLabels = request.CapabilityFriendlyNames?.Keys.Any(key => TryClassifyGangKey(key, out _, out _)) == true;
         await using var labelTransaction = editsLabels ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
-        if (editsLabels) await DeviceModelAdvisoryLocks.AcquireAsync(dbContext, [deviceId], cancellationToken);
+        if (editsLabels) await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
 
         var device = await dbContext.LogicalDevices
             .Include(entity => entity.Capabilities)

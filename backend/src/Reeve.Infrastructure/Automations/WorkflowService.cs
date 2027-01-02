@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.BusinessEvents;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +41,7 @@ public sealed class WorkflowService(
     WorkflowBlockRegistry blockRegistry,
     IAuditWriter auditWriter,
     IDeviceModelRevalidator modelRevalidator,
-    IDeviceModelAlerts alerts,
+    IBusinessEvents businessEvents,
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets secrets,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities,
     Seams.WorkflowWriteCompanionSlot companions) : IWorkflowService, Reeve.PluginAbstractions.Automations.IWorkflowService
@@ -70,7 +71,8 @@ public sealed class WorkflowService(
             request.Mode, request.MaxConcurrentRuns, request.MaxQueuedRuns, request.OverflowBehavior),
             cancellationToken)).ConfigureAwait(false);
 
-        await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, result.Workflow.Id, [], cancellationToken).ConfigureAwait(false);
+        if (result.VersionPublished)
+            await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, result.Workflow.Id, [], cancellationToken).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.created", WorkflowEntityType, result.Workflow.Id, new { result.Workflow.Name }), cancellationToken).ConfigureAwait(false);
         await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
@@ -134,7 +136,7 @@ public sealed class WorkflowService(
         var revisionBefore = request.AutoPublish ? 0 : await ReadRevisionAsync(workflowId, cancellationToken).ConfigureAwait(false);
         var calledPolicy = await JudgeCalledRunPolicyAsync(userId, workflowId, request, cancellationToken).ConfigureAwait(false);
 
-        var hold = new InputsHoldOfPublish(db, workflowDb, clock, workflowId, previousInputs);
+        var hold = new InputsHoldOfPublish(db, workflowDb, clock, businessEvents, workflowId, previousInputs);
         var result = await WriteAccompaniedAsync(hold, () => editor.UpdateAsync(userId, workflowId, new Editor.UpdateWorkflowRequest(
             request.Name, request.Description, request.DefinitionJson,
             request.InputParametersJson, request.OutputParametersJson, WorkflowFolderMetadata.Of(folderId),
@@ -155,26 +157,15 @@ public sealed class WorkflowService(
         var judged = !request.AutoPublish && !hosts && result.VersionId is { } written && result.Workflow.DraftVersionId == written
             && await ReadRevisionAsync(workflowId, CancellationToken.None).ConfigureAwait(false) == revisionBefore + 1;
         var outcome = WorkflowSaveOutcomes.Of(result, request.AutoPublish, judged);
-        CascadeValidationResult? cascade = null;
+        var cascade = result.VersionPublished ? hold.Cascade : null;
         try
         {
-            if (result.VersionPublished)
-            {
-                await AnnounceHoldsAsync(workflowId, hold).ConfigureAwait(false);
-                cascade = hold.Cascade;
-            }
+            await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
-            try
-            {
-                await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-            }
-            finally
-            {
-                if (result.VersionPublished)
-                    await WorkflowPublishModelRescanner.RescanDependentsAsync(db, modelRevalidator, workflowId, CancellationToken.None).ConfigureAwait(false);
-            }
+            if (result.VersionPublished)
+                await WorkflowPublishModelRescanner.RescanDependentsAsync(db, modelRevalidator, workflowId, CancellationToken.None).ConfigureAwait(false);
         }
         ThrowIfPublishUnfinished(result, outcome);
 
@@ -422,24 +413,6 @@ public sealed class WorkflowService(
             .FirstOrDefaultAsync(cancellationToken);
 #pragma warning restore CS8602
 
-    private async Task AnnounceHoldsAndRescanAsync(Guid workflowId, InputsHoldOfPublish hold,
-        IReadOnlyCollection<Guid> devicesBeforeWrite)
-    {
-        try
-        {
-            await AnnounceHoldsAsync(workflowId, hold).ConfigureAwait(false);
-        }
-        finally
-        {
-            await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-        }
-    }
-
-    private Task AnnounceHoldsAsync(Guid workflowId, InputsHoldOfPublish hold) =>
-        hold.Changes.Count == 0
-            ? Task.CompletedTask
-            : alerts.AutomationHoldsChangedAsync(hold.Changes, workflowId, CancellationToken.None);
-
     public async Task<WorkflowExportDto> ExportWorkflowAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken = default)
     {
         var workflow = await workflowDb.Workflows
@@ -584,9 +557,9 @@ public sealed class WorkflowService(
 
         var previousInputs = await ReadShownInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(workflowId, cancellationToken).ConfigureAwait(false);
-        var hold = new InputsHoldOfPublish(db, workflowDb, clock, workflowId, previousInputs);
+        var hold = new InputsHoldOfPublish(db, workflowDb, clock, businessEvents, workflowId, previousInputs);
         var result = await WriteAccompaniedAsync(hold, () => editor.PublishAsync(userId, workflowId, cancellationToken)).ConfigureAwait(false);
-        await AnnounceHoldsAndRescanAsync(workflowId, hold, devicesBeforeWrite).ConfigureAwait(false);
+        await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.published", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, result.VersionNumber }), CancellationToken.None).ConfigureAwait(false);
 
@@ -613,7 +586,7 @@ public sealed class WorkflowService(
         var previousInputs = await ReadShownInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(workflowId, cancellationToken).ConfigureAwait(false);
 
-        var hold = new InputsHoldOfPublish(db, workflowDb, clock, workflowId, previousInputs);
+        var hold = new InputsHoldOfPublish(db, workflowDb, clock, businessEvents, workflowId, previousInputs);
         var result = await WriteAccompaniedAsync(hold, () => editor.RollbackAsync(userId, workflowId, versionNumber, cancellationToken)).ConfigureAwait(false);
         if (!result.VersionPublished)
         {
@@ -621,7 +594,7 @@ public sealed class WorkflowService(
             throw new WorkflowDoesNotCompileException(result.Diagnostics);
         }
 
-        await AnnounceHoldsAndRescanAsync(workflowId, hold, devicesBeforeWrite).ConfigureAwait(false);
+        await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.rolledback", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, From = previousVersionNumber, To = versionNumber, NewVersion = result.VersionNumber }), CancellationToken.None).ConfigureAwait(false);
         await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, CancellationToken.None).ConfigureAwait(false);

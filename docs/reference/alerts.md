@@ -154,7 +154,7 @@ Plugins raise alerts through the plugin issue registry, which maps an issue code
 
 Derived from the device's open Error findings.
 
-- The host reads the findings again after every write that changes them (a model event, saving an automation, scene or workflow) and after every device removal.
+- Every write that changes which Error findings are open (a model event, saving an automation, scene or workflow) stores an event, as does every device removal. The host then reads the findings of these devices again. A failed delivery is repeated.
 - It raises one alert per device, or clears it. The count is the number of affected objects. The detail lists up to 50 findings with object type, id and code.
 - A retired device keeps its `device.replaced` findings, so the alert names the replacement. A device whose row is gone has no findings, so the alert clears.
 - The [device follow-ups](automation-and-workflows.md#device-follow-ups) repeat the check for every device with an open Error finding or an active alert whenever they run, and a run whose write failed is tried again after a minute.
@@ -163,14 +163,15 @@ Derived from the device's open Error findings.
 
 Raised when a switched-on automation stops running because it got a [hold](automation-and-workflows.md#switch-and-holds):
 a device it uses changed or was removed, or the inputs of its workflow changed. The host writes an
-`automation.disabled` audit row. A hold on a switched-off automation raises nothing.
+`automation.disabled` audit row in the transaction of the hold and raises the alert from the stored event that follows
+it. A hold on a switched-off automation raises nothing.
 
 - The alert message is "Automation '{name}' is on hold: {reason}." The reason is the detail of each hold, joined with "; ". A hold without a detail uses a plain sentence ("a device it uses changed", "a device it uses was removed", "its workflow's inputs changed").
 - A detail holds up to 1024 characters. For a device change it is the message of the oldest open Error finding that blocks the automation, directly or through its workflows, plus "(and N more)". It names the device and the missing capability or channel. For a removed device it names the device, and for an inputs change the changed parameters. The audit row keeps the stored reason constants and the details.
 - When a further hold is placed, one of several is lifted or a detail changes, the text of the open alert follows. This delivers nothing again and writes no audit row.
 - Switching the automation off, lifting its last hold or deleting it clears the alert. So do the [device follow-ups](automation-and-workflows.md#device-follow-ups) for an automation that is switched off or has no hold. The history stays in the `automation.disabled` and `automation.resumed` audit rows.
 - Switching a held automation on raises no alert: nothing stopped.
-- When the last hold of a switched-on automation is lifted, the host raises the Info event `automation.resumed`, marks it not active at once, and resolves the `automation.disabled` alert unless a newer stop raised it again.
+- When the last hold of a switched-on automation is lifted, the host raises the Info event `automation.resumed`, marks it not active at once, and resolves the `automation.disabled` alert unless the automation is held again.
 
 ### `device.rehomed`
 

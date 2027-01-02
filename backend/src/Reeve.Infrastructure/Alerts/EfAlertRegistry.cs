@@ -21,7 +21,7 @@ public sealed class EfAlertRegistry(ReeveDbContext db) : IAlertRegistry
         var hash = request.Fingerprint.Hash;
         try
         {
-            await LockedAsync(hash, () => ApplyRaiseAsync(request, countDelta, kind, hash, cancellationToken), cancellationToken);
+            await LockedAsync(hash, () => ApplyRaiseAsync(request, countDelta, kind, hash, false, cancellationToken), cancellationToken);
         }
         catch (DbUpdateException exception) when (request.Fingerprint.PluginInstanceId is not null &&
                                                   exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
@@ -29,11 +29,18 @@ public sealed class EfAlertRegistry(ReeveDbContext db) : IAlertRegistry
         }
     }
 
-    private async Task<bool> ApplyRaiseAsync(AlertRaiseRequest request, int countDelta, AlertKindDefinition kind, string hash, CancellationToken cancellationToken)
+    private static bool IsUnchanged(AlertRecord? current, AlertRaiseRequest request) =>
+        current is { State: AlertState.Open, Active: true }
+        && current.Severity == request.Severity
+        && current.Payload.Message == request.Payload.Message
+        && AlertRules.SameDocument(current.Payload.MetadataJson, request.Payload.MetadataJson);
+
+    private async Task<bool> ApplyRaiseAsync(AlertRaiseRequest request, int countDelta, AlertKindDefinition kind, string hash,
+        bool skipUnchanged, CancellationToken cancellationToken)
     {
         var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Fingerprint == hash, cancellationToken);
         var current = row?.ToRecord();
-        if (!AlertTransition.RaiseApplies(current, request.OnlyWhileOpen)) return false;
+        if (!AlertTransition.RaiseApplies(current, request.OnlyWhileOpen) || (skipUnchanged && IsUnchanged(current, request))) return false;
         var suppressions = await LoadSuppressionsAsync(hash, cancellationToken);
         var now = current is not null && current.LastSeenAtUtc > request.RaisedAtUtc ? current.LastSeenAtUtc : request.RaisedAtUtc;
         var next = AlertTransition.Raise(kind, request.Fingerprint, current, Guid.NewGuid(), request.Severity, request.Payload,
@@ -102,6 +109,41 @@ public sealed class EfAlertRegistry(ReeveDbContext db) : IAlertRegistry
 
         var ordered = known.Order(StringComparer.Ordinal).ToArray();
         await HeldAsync(ordered, () => ClearRowsAsync(ordered, now, null, cancellationToken), cancellationToken);
+    }
+
+    internal async Task SettleWithinAsync(IReadOnlyCollection<AlertRaiseRequest> raises, IReadOnlyCollection<string> clears,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Alerts are settled within a transaction of the caller only while it is open.");
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        var raised = raises.Select(request => request.Fingerprint.Hash).ToHashSet(StringComparer.Ordinal);
+        var wanted = clears.ToArray();
+        var known = wanted.Length == 0
+            ? []
+            : await db.AlertRows.Where(x => wanted.Contains(x.Fingerprint)).Select(x => x.Fingerprint).ToListAsync(cancellationToken);
+        var cleared = wanted.Where(fingerprint => known.Contains(fingerprint) || raised.Contains(fingerprint))
+            .Distinct().ToArray();
+        var locked = raised.Union(cleared).Order(StringComparer.Ordinal).ToArray();
+        if (locked.Length == 0)
+        {
+            return;
+        }
+
+        await HeldAsync(locked, async () =>
+        {
+            foreach (var request in raises)
+            {
+                var kind = AlertKindCatalog.All[request.Fingerprint.Kind];
+                await ApplyRaiseAsync(request, 1, kind, request.Fingerprint.Hash, true, cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            return cleared.Length == 0 ? 0 : await ClearRowsAsync(cleared, now, null, cancellationToken);
+        }, cancellationToken);
     }
 
     private async Task<int> ClearRowsAsync(string[] fingerprints, DateTimeOffset now, DateTimeOffset? unlessSeenAfter,

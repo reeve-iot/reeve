@@ -1,8 +1,6 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Alerts;
 using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -21,9 +19,9 @@ public sealed class DeviceModelRevalidatorCallersTests : RevalidatorScenario
         public Task<IReadOnlyList<DeviceReference>> ReadForDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<DeviceReference>>([]);
 
-        public Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
         {
-            Scanned.Add(objectId);
+            Scanned.AddRange(objectIds);
             return Task.FromResult<IReadOnlyList<DeviceReference>>([]);
         }
 
@@ -38,7 +36,7 @@ public sealed class DeviceModelRevalidatorCallersTests : RevalidatorScenario
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new DeviceModelRevalidator(new CapturingStore([]), sources, clock, NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        return new DeviceModelRevalidator(new CapturingStore([]), sources, clock);
     }
 
     [Fact]
@@ -59,24 +57,13 @@ public sealed class DeviceModelRevalidatorCallersTests : RevalidatorScenario
     }
 
     [Fact]
-    public async Task A_failed_lookup_is_logged_and_the_publish_goes_on()
+    public async Task A_failed_lookup_fails_the_publish()
     {
         var failing = new CallerSource("workflow", [], fails: true);
 
         var act = () => Revalidator(failing).RevalidateCallersOfWorkflowAsync(Guid.NewGuid(), CancellationToken.None);
 
-        await act.Should().NotThrowAsync();
-    }
-
-    [Fact]
-    public async Task A_source_whose_lookup_fails_does_not_stop_the_others()
-    {
-        var failing = new CallerSource("workflow", [], fails: true);
-        var automations = new CallerSource("automation", [Guid.NewGuid()]);
-
-        await Revalidator(failing, automations).RevalidateCallersOfWorkflowAsync(Guid.NewGuid(), CancellationToken.None);
-
-        automations.Scanned.Should().HaveCount(1);
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]

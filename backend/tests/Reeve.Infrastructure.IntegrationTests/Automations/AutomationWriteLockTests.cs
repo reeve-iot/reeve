@@ -41,7 +41,7 @@ public sealed class AutomationWriteLockTests
 
     private AutomationService ServiceOver(ReeveDbContext db)
     {
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     [Theory]
@@ -82,17 +82,17 @@ public sealed class AutomationWriteLockTests
     }
 
     [Fact]
-    public async Task A_save_takes_the_workflow_advisory_lock_before_the_automation_row()
+    public async Task A_save_takes_the_model_lock_before_the_automation_row()
     {
-        var s = await SeedAsync(nameof(A_save_takes_the_workflow_advisory_lock_before_the_automation_row));
+        var s = await SeedAsync(nameof(A_save_takes_the_model_lock_before_the_automation_row));
         await using var advisory = TestDbContextFactory.Create(s.DbName, ensureFresh: false);
         await using var advisoryTransaction = await advisory.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(advisory, [s.Workflow.Id], CancellationToken.None);
+        await DeviceModelLock.TakeAsync(advisory, CancellationToken.None);
 
         var save = s.Service.UpdateAutomationAsync(s.UserId, s.Automation.Id, new UpdateAutomationRequest("Renamed", null, s.Workflow.Id, null));
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, save);
 
-        save.IsCompleted.Should().BeFalse("the workflow advisory lock is held");
+        save.IsCompleted.Should().BeFalse("the model lock is held");
         (await AutomationLockProbe.RowIsFreeAsync(s.DbName, "automation.automations", s.Automation.Id))
             .Should().BeTrue("a writer waiting on an advisory lock that ranks above the row lock holds no row");
         await advisoryTransaction.CommitAsync();

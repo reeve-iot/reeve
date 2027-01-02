@@ -32,7 +32,7 @@ public sealed class AutomationServicesTests
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry), WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry), WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         var request = new CreateWorkflowRequest("Test WF", "Desc", SeededWorkflow.StartOnly, null, null);
 
         var response = (await service.CreateWorkflowAsync(userId, request)).Workflow;
@@ -48,7 +48,7 @@ public sealed class AutomationServicesTests
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry), WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry), WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         var now = DateTimeOffset.UtcNow;
         _clock.UtcNow.Returns(now);
 
@@ -82,7 +82,7 @@ public sealed class AutomationServicesTests
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
 
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
         var workflowId = Guid.NewGuid();
         await db.SeedWorkflowAsync(SeededWorkflow.New(workflowId, "WF", null, "{}", null, null, true, userId, DateTimeOffset.UtcNow, null));
 

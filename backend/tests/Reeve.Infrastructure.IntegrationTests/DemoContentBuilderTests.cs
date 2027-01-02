@@ -137,6 +137,7 @@ public sealed partial class DemoContentBuilderTests
             secrets ?? new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks ?? DemoBlocks(), null),
             audit ?? Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             automations ?? Substitute.For<Reeve.Application.Automations.IAutomationService>(),
+            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<ILogger<DemoContentBuilder>>());
 
     internal static WorkflowBlockRegistry DemoBlocks() => new(

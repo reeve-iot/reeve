@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Alerts;
-using Reeve.Application.Auditing;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
@@ -212,36 +211,6 @@ public sealed class DeviceRemovedEventTests : IAsyncLifetime
         await world.AllDeliveredAsync();
     }
 
-    [Fact]
-    public async Task A_sync_that_read_the_device_before_its_deletion_does_not_bring_the_alert_back()
-    {
-        var device = await world.AddDeviceAsync();
-        await using (var seed = world.Open())
-        {
-            seed.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), device.Id, "automation", Guid.NewGuid(),
-                "trigger:one", "device.capability.missing", "Missing.", FindingSeverity.Error, null, DeviceRemovedWorld.Now));
-            await seed.SaveChangesAsync();
-        }
-
-        var registry = new HeldRaises(world.Main.GetRequiredService<IAlertRegistry>());
-        await using var syncing = world.Open();
-        var sync = new DeviceModelAlerts(new EfDeviceModelFindingStore(syncing), registry, Substitute.For<IAuditWriter>(),
-                new TestClock(DeviceRemovedWorld.Now), NullLogger<DeviceModelAlerts>.Instance)
-            .SyncDevicesAsync([device.Id], CancellationToken.None);
-        await registry.EnteredAsync();
-        await using var scope = world.Main.CreateAsyncScope();
-        var removal = world.LogicalDevices(scope.ServiceProvider).RemoveAsync(device.Id);
-        await world.WaitsForALockOrEndedAsync(removal);
-
-        removal.IsCompleted.Should().BeFalse();
-        registry.Release();
-        await sync;
-        await removal;
-
-        await world.Changes.NextAsync();
-        await ClearedAsync(device.Id);
-    }
-
     private async Task ClearedAsync(Guid deviceId)
     {
         await world.Changes.NextAsync();
@@ -291,43 +260,5 @@ public sealed class DeviceRemovedEventTests : IAsyncLifetime
         {
             await transaction.RollbackAsync();
         }
-    }
-
-    private sealed class HeldRaises(IAlertRegistry inner) : IAlertRegistry
-    {
-        private static readonly TimeSpan HangBound = TimeSpan.FromSeconds(60);
-
-        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task EnteredAsync() => entered.Task.WaitAsync(HangBound);
-
-        public void Release() => released.SetResult();
-
-        public async Task RaiseAsync(AlertRaiseRequest request, int countDelta = 1, CancellationToken cancellationToken = default)
-        {
-            entered.TrySetResult();
-            await released.Task;
-            await inner.RaiseAsync(request, countDelta, cancellationToken);
-        }
-
-        public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
-            CancellationToken cancellationToken = default) =>
-            inner.ClearAsync(fingerprint, now, unlessSeenAfter, cancellationToken);
-
-        public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-            inner.AcknowledgeAsync(fingerprint, userId, now, cancellationToken);
-
-        public Task<bool> SnoozeAsync(string fingerprint, TimeSpan duration, Guid? userId, string? note, DateTimeOffset now,
-            CancellationToken cancellationToken = default) =>
-            inner.SnoozeAsync(fingerprint, duration, userId, note, now, cancellationToken);
-
-        public Task<bool> SilenceAsync(string fingerprint, Guid? userId, string? note, DateTimeOffset now,
-            CancellationToken cancellationToken = default) =>
-            inner.SilenceAsync(fingerprint, userId, note, now, cancellationToken);
-
-        public Task<bool> RemoveSuppressionAsync(string fingerprint, AlertSuppressionMode mode, DateTimeOffset now,
-            CancellationToken cancellationToken = default) =>
-            inner.RemoveSuppressionAsync(fingerprint, mode, now, cancellationToken);
     }
 }

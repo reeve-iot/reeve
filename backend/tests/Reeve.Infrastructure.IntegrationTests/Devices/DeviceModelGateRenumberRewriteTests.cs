@@ -98,6 +98,7 @@ public sealed class DeviceModelGateRenumberRewriteTests
         services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
         services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
         services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
+        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings.RecordedEvents());
         services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
         services.AddScoped<IDeviceReferenceSource, SceneActionReferenceSource>();
         services.AddScoped<IDeviceReferenceSource, ChannelLabelReferenceSource>();
@@ -222,13 +223,13 @@ public sealed class DeviceModelGateRenumberRewriteTests
         var rig = await SeedAsync(nameof(A_scan_in_flight_does_not_deadlock_with_the_rewrite));
         await using var scan = Open(rig);
         await using var scanTransaction = await scan.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireAsync(scan, [rig.DeviceId], CancellationToken.None);
+        await DeviceModelLock.TakeAsync(scan, CancellationToken.None);
         await using var db = Open(rig);
 
         var apply = RenumberAsync(db, rig);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(rig.Name, apply);
 
-        apply.IsCompleted.Should().BeFalse("the rewrite waits for the scan's revalidation lock");
+        apply.IsCompleted.Should().BeFalse("the rewrite waits for the scan's model lock");
         (await AutomationLockProbe.RowIsFreeAsync(rig.Name, "automation.automations", rig.AutomationId))
             .Should().BeTrue("the rewrite takes advisory locks before any automation row");
         (await AutomationLockProbe.RowIsFreeAsync(rig.Name, "core.logical_devices", rig.DeviceId))
@@ -304,19 +305,19 @@ public sealed class DeviceModelGateRenumberRewriteTests
     }
 
     [Fact]
-    public async Task A_report_that_assigns_the_type_and_renumbers_takes_the_revalidation_lock_before_the_device_row()
+    public async Task A_report_that_assigns_the_type_and_renumbers_takes_the_model_lock_before_the_device_row()
     {
-        var rig = await SeedAsync(nameof(A_report_that_assigns_the_type_and_renumbers_takes_the_revalidation_lock_before_the_device_row),
+        var rig = await SeedAsync(nameof(A_report_that_assigns_the_type_and_renumbers_takes_the_model_lock_before_the_device_row),
             DeviceType.Unknown);
         await using var scan = Open(rig);
         await using var scanTransaction = await scan.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireAsync(scan, [rig.DeviceId], CancellationToken.None);
+        await DeviceModelLock.TakeAsync(scan, CancellationToken.None);
         await using var db = Open(rig);
 
         var apply = Gate(db).ApplyAsync(rig.SourceId, ModelChangeOrigin.Discovery, Strip(4, DeviceType.Outlet), CancellationToken.None);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(rig.Name, apply);
 
-        apply.IsCompleted.Should().BeFalse("the gate waits for the scan's revalidation lock");
+        apply.IsCompleted.Should().BeFalse("the gate waits for the scan's model lock");
         (await AutomationLockProbe.RowIsFreeAsync(rig.Name, "core.logical_devices", rig.DeviceId))
             .Should().BeTrue("a scan inserting a finding needs the device row, so the type is not written before the lock");
         await scanTransaction.CommitAsync();

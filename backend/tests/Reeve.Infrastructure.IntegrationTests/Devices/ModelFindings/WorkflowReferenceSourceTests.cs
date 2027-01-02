@@ -58,8 +58,8 @@ public sealed class WorkflowReferenceSourceTests
             DateTimeOffset.UtcNow));
 
         var source = new WorkflowReferenceSource(db, db.WorkflowStore());
-        var first = await source.ReadForObjectAsync(workflowId, CancellationToken.None);
-        var again = await source.ReadForObjectAsync(workflowId, CancellationToken.None);
+        var first = await source.ReadForObjectsAsync([workflowId], CancellationToken.None);
+        var again = await source.ReadForObjectsAsync([workflowId], CancellationToken.None);
 
         first.Should().ContainSingle();
         first[0].Reference.Length.Should().BeLessThanOrEqualTo(256);
@@ -89,7 +89,7 @@ public sealed class WorkflowReferenceSourceTests
         await db.SeedWorkflowAsync(SeededWorkflow.New(workflowId, "Twin ids", null, definition, null, null, true, creatorId, DateTimeOffset.UtcNow));
 
         var source = new WorkflowReferenceSource(db, db.WorkflowStore());
-        var all = await source.ReadForObjectAsync(workflowId, CancellationToken.None);
+        var all = await source.ReadForObjectsAsync([workflowId], CancellationToken.None);
         var forWriter = await source.ReadForDeviceAsync(writer, CancellationToken.None);
 
         all.Select(reference => reference.DeviceId).Should().BeEquivalentTo([reader, writer]);
@@ -126,7 +126,7 @@ public sealed class WorkflowReferenceSourceTests
 
         var source = new WorkflowReferenceSource(db, db.WorkflowStore());
         var forDevice = await source.ReadForDeviceAsync(deviceId, CancellationToken.None);
-        var forObject = await source.ReadForObjectAsync(workflowId, CancellationToken.None);
+        var forObject = await source.ReadForObjectsAsync([workflowId], CancellationToken.None);
 
         var reference = forDevice.Should().ContainSingle().Subject;
         reference.ObjectId.Should().Be(workflowId);

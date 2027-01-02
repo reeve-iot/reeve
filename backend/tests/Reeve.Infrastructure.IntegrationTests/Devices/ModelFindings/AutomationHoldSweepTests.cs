@@ -160,7 +160,7 @@ public sealed class AutomationHoldSweepTests
     private async Task<IReadOnlyList<HoldChange>> SweepAsync(DeviceState devices, DateTimeOffset? at = null)
     {
         await using var db = TestDbContextFactory.Create(_database, ensureFresh: false);
-        var sut = new AutomationHoldSweep(db, Substitute.For<IDeviceModelAlerts>(), new FakeConfigView<DeviceState>(devices),
+        var sut = new AutomationHoldSweep(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new FakeConfigView<DeviceState>(devices),
             new TestClock(at ?? Now));
         return await sut.RunAsync(CancellationToken.None);
     }

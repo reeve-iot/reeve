@@ -1,92 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Reeve.Application.Devices.ModelFindings;
-using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Application.Devices.ModelChanges;
 using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Devices.ModelFindings;
 
-public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDeviceModelFindingStore>? logger = null) : IDeviceModelFindingStore
+public sealed class EfDeviceModelFindingStore(ReeveDbContext db, IBusinessEvents events, ILogger<EfDeviceModelFindingStore>? logger = null)
+    : IDeviceModelFindingStore
 {
     private const string WorkflowObjectType = "workflow";
-
-    private const int AlertFindingSample = 50;
-    private const int MaximumLabelLength = 256;
-
-    public async Task<IAsyncDisposable> HoldDeviceAsync(Guid deviceId, CancellationToken cancellationToken)
-    {
-        var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await db.Database.ExecuteSqlAsync(
-                $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR KEY SHARE", cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            await transaction.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-
-        return transaction;
-    }
-
-    public async Task<DeviceAlertSummary?> ReadDeviceAlertSummaryAsync(Guid deviceId, CancellationToken cancellationToken)
-    {
-        var device = await db.LogicalDevices.AsNoTracking().Where(item => item.Id == deviceId)
-            .Select(item => new { item.FriendlyName, IsRetired = item.RetiredAtUtc != null, item.ReplacedByDeviceId })
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (device is null) return null;
-        var open = db.DeviceModelFindings.AsNoTracking().Where(finding => finding.DeviceId == deviceId
-            && finding.ClearedAtUtc == null && finding.Severity == FindingSeverity.Error);
-        var objectCount = await open.Select(finding => new { finding.ObjectType, finding.ObjectId }).Distinct()
-            .CountAsync(cancellationToken).ConfigureAwait(false);
-        var findings = objectCount == 0 ? [] : await open.OrderBy(finding => finding.ObjectType).ThenBy(finding => finding.ObjectId)
-            .ThenBy(finding => finding.Reference).Take(AlertFindingSample)
-            .Select(finding => new DeviceAlertFinding(finding.ObjectType, finding.ObjectId, finding.Code))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var replacement = device.IsRetired && device.ReplacedByDeviceId is { } replacementId
-            ? await db.LogicalDevices.AsNoTracking().Where(item => item.Id == replacementId).Select(item => item.FriendlyName)
-                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
-            : null;
-        return new DeviceAlertSummary(device.FriendlyName, device.IsRetired, replacement, objectCount, findings);
-    }
-
-    public async Task<IReadOnlyList<Guid>> ReadAlertReconciliationDeviceIdsAsync(CancellationToken cancellationToken)
-    {
-        var withErrors = await db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null
-            && finding.Severity == FindingSeverity.Error).Select(finding => finding.DeviceId).Distinct()
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var parameters = await db.AlertRows.AsNoTracking().Where(row => row.Kind == "device.dependencies_broken" && row.Active)
-            .Select(row => row.ParametersJson).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var ids = new HashSet<Guid>(withErrors);
-        foreach (var json in parameters)
-        {
-            var values = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-            if (values is not null && values.TryGetValue("deviceId", out var raw) && Guid.TryParse(raw, out var id)) ids.Add(id);
-        }
-        return ids.Order().ToArray();
-    }
-
-    public async Task<IReadOnlyList<Guid>> ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken cancellationToken)
-    {
-        var parameters = await db.AlertRows.AsNoTracking().Where(row => row.Kind == "automation.disabled" && row.State == Reeve.Domain.Alerts.AlertState.Open)
-            .Select(row => row.ParametersJson).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var alerted = new HashSet<Guid>();
-        foreach (var json in parameters)
-        {
-            var values = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-            if (values is not null && values.TryGetValue("automationId", out var raw) && Guid.TryParse(raw, out var id)) alerted.Add(id);
-        }
-        if (alerted.Count == 0) return [];
-        var ids = alerted.ToArray();
-        var stillDisabled = await db.Automations.AsNoTracking()
-            .Where(item => ids.Contains(item.Id) && item.IsEnabled && item.Holds.Any())
-            .Select(item => item.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return ids.Except(stillDisabled).Order().ToArray();
-    }
 
     public async Task<DeviceModelReconcileResult> ReconcileDeviceAsync(Guid deviceId,
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
@@ -143,141 +69,57 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await DeviceModelAdvisoryLocks.AcquireAsync(db, [deviceId], cancellationToken);
+        await DeviceModelLock.TakeAsync(db, cancellationToken);
 
-        var device = await db.LogicalDevices.AsNoTracking().Include(item => item.Sources).ThenInclude(source => source.CurrentState)
-            .SingleOrDefaultAsync(item => item.Id == deviceId, cancellationToken);
         var active = await db.DeviceModelFindings.Where(finding => finding.DeviceId == deviceId && finding.ClearedAtUtc == null)
             .ToListAsync(cancellationToken);
-        if (device is null)
-            return await ClearFindingsOfRemovedDeviceAsync(active, now, settling, transaction, cancellationToken);
-        var scanInput = await BuildScanInputAsync(device, active, modelEventId, cancellationToken);
-        var evaluation = await evaluate(scanInput, cancellationToken);
-        var desired = evaluation.Findings;
-        await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db,
-            active.Where(finding => finding.ObjectType == WorkflowObjectType).Select(finding => finding.ObjectId)
-                .Concat(desired.Where(item => item.Reference.ObjectType == WorkflowObjectType)
-                    .Select(item => item.Reference.ObjectId)), cancellationToken);
-        var affected = active.Select(finding => (finding.ObjectType, finding.ObjectId))
-            .Concat(desired.Select(item => (item.Reference.ObjectType, item.Reference.ObjectId))).Distinct().ToArray();
-        var closures = await WorkflowClosureLookup.LoadAsync(db, cancellationToken);
-        ClearResolvedFindings(active, desired, evaluation, now);
+        var inputs = await ScanInputReader.ReadAsync(db, [deviceId], active,
+            await ReadModelEventAsync(deviceId, modelEventId, cancellationToken), cancellationToken);
+        var affected = active.Select(finding => (finding.ObjectType, finding.ObjectId)).ToList();
+        bool errorsChanged;
+        if (inputs.TryGetValue(deviceId, out var input))
+        {
+            var evaluation = await evaluate(input, cancellationToken);
+            affected.AddRange(evaluation.Findings.Select(item => (item.Reference.ObjectType, item.Reference.ObjectId)));
+            errorsChanged = FindingWriter.Apply(db, deviceId, active, evaluation, modelEventId, now);
+        }
+        else errorsChanged = FindingWriter.ClearAll(active, now);
 
-        foreach (var item in desired)
-            ApplyDesiredFinding(item, active, evaluation, deviceId, modelEventId, now);
-
+        if (errorsChanged) events.Raise(db, new FindingsChanged([deviceId]));
         await db.SaveChangesAsync(cancellationToken);
-        var changes = await SettleAffectedAsync(affected, settling, now, closures, cancellationToken);
+        var changes = await SettleAffectedAsync(affected.Distinct().ToArray(), settling, now,
+            await WorkflowClosureLookup.LoadAsync(db, cancellationToken), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new DeviceModelReconcileResult(changes);
     }
 
-    private async Task<DeviceModelReconcileResult> ClearFindingsOfRemovedDeviceAsync(List<DeviceModelFinding> active, DateTimeOffset now,
-        HoldSettling settling, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction, CancellationToken cancellationToken)
+    private async Task<ModelEventFacts> ReadModelEventAsync(Guid deviceId, Guid? modelEventId, CancellationToken cancellationToken)
     {
-        await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db,
-            active.Where(finding => finding.ObjectType == WorkflowObjectType).Select(finding => finding.ObjectId), cancellationToken);
-        foreach (var finding in active) finding.Clear(now);
-        await db.SaveChangesAsync(cancellationToken);
-        var affected = active.Select(finding => (finding.ObjectType, finding.ObjectId)).Distinct().ToArray();
-        var changes = await SettleAffectedAsync(affected, settling, now, await WorkflowClosureLookup.LoadAsync(db, cancellationToken), cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return new DeviceModelReconcileResult(changes);
-    }
-
-    private async Task<DeviceModelScanInput> BuildScanInputAsync(LogicalDevice device, List<DeviceModelFinding> active,
-        Guid? modelEventId, CancellationToken cancellationToken)
-    {
-        var sources = device.Sources.Select(source => DeviceSourceModels.Of(source,
-            CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(source.CurrentState?.CapabilityDescriptorJson))).ToArray();
-        var deltas = modelEventId is null ? null : await ReadEventDeltasAsync(device.Id, modelEventId.Value, cancellationToken);
-        IReadOnlyDictionary<ChannelRenumberKey, int?> renumbered = modelEventId is null
-            ? new Dictionary<ChannelRenumberKey, int?>()
-            : ChannelRenumberMapReader.Read(deltas, modelEventId.Value, logger);
-        var buttonListDropped = modelEventId is { } eventId && ChannelRenumberMapReader.ButtonListDropped(deltas, eventId, logger);
-        var openChannelMissing = active.Where(finding => finding.Code is "device.channel.missing" or "device.channel.renumbered")
-            .Select(finding => new DeviceModelReferenceKey(finding.ObjectType, finding.ObjectId, finding.Reference)).ToHashSet();
-        DeviceRetirement? retirement = null;
-        if (device.IsRetired)
-        {
-            var replacementExists = device.ReplacedByDeviceId is { } replacementId
-                && await db.LogicalDevices.AsNoTracking().AnyAsync(item => item.Id == replacementId, cancellationToken);
-            retirement = new DeviceRetirement(replacementExists);
-        }
-        var openLabels = new Dictionary<DeviceModelReferenceKey, string>();
-        foreach (var finding in active.Where(finding => !string.IsNullOrWhiteSpace(finding.ChannelLabel)))
-            openLabels.TryAdd(new DeviceModelReferenceKey(finding.ObjectType, finding.ObjectId, finding.Reference), finding.ChannelLabel!);
-        var operatorLabels = new Dictionary<ChannelRenumberKey, string>();
-        foreach (var label in await db.DeviceChannelLabels.AsNoTracking().Where(item => item.LogicalDeviceId == device.Id).ToListAsync(cancellationToken))
-            operatorLabels.TryAdd(new ChannelRenumberKey(label.CapabilityKey, label.ChannelIndex), label.FriendlyName);
-        return new DeviceModelScanInput(sources, renumbered, retirement, buttonListDropped, openChannelMissing,
-            device.FriendlyName, ChannelRenumberMapReader.ReadLabels(deltas), openLabels, operatorLabels);
-    }
-
-    private static void ClearResolvedFindings(List<DeviceModelFinding> active, IReadOnlyList<DeviceModelFindingProposal> desired,
-        DeviceModelFindingEvaluation evaluation, DateTimeOffset now)
-    {
-        var desiredKeys = desired.Select(item => (item.Reference.ObjectType, item.Reference.ObjectId, item.Reference.Reference)).ToHashSet();
-        var evaluatedKeys = EvaluatedKeys(active, evaluation);
-        foreach (var finding in active)
-        {
-            var key = new DeviceModelReferenceKey(finding.ObjectType, finding.ObjectId, finding.Reference);
-            if ((evaluation.Scope == ScanScope.Complete || evaluatedKeys.Contains(key))
-                && !desiredKeys.Contains((finding.ObjectType, finding.ObjectId, finding.Reference))) finding.Clear(now);
-        }
-    }
-
-    private static IReadOnlySet<DeviceModelReferenceKey> EvaluatedKeys(List<DeviceModelFinding> active, DeviceModelFindingEvaluation evaluation) =>
-        evaluation.Scope switch
-        {
-            ScanScope.Complete => active.Select(finding => new DeviceModelReferenceKey(finding.ObjectType, finding.ObjectId, finding.Reference)).ToHashSet(),
-            ScanScope.References => evaluation.EvaluatedReferences,
-            _ => evaluation.EvaluatedReferences.Concat(active.Where(finding => evaluation.ObjectType is null
-                    || (finding.ObjectType == evaluation.ObjectType && finding.ObjectId == evaluation.ObjectId))
-                .Select(finding => new DeviceModelReferenceKey(finding.ObjectType, finding.ObjectId, finding.Reference))).ToHashSet(),
-        };
-
-    private void ApplyDesiredFinding(DeviceModelFindingProposal item, List<DeviceModelFinding> active, DeviceModelFindingEvaluation evaluation,
-        Guid deviceId, Guid? modelEventId, DateTimeOffset now)
-    {
-        var existing = active.FirstOrDefault(finding => finding.ObjectType == item.Reference.ObjectType
-            && finding.ObjectId == item.Reference.ObjectId && finding.Reference == item.Reference.Reference);
-        var keepRenumbered = existing?.Code == "device.channel.renumbered"
-            && item.Code is "device.channel.missing" or "device.channel.renumbered";
-        var code = keepRenumbered ? existing!.Code : item.Code;
-        var message = keepRenumbered ? existing!.Message : item.Message;
-        var proposed = keepRenumbered ? existing!.ChannelLabel ?? item.ChannelLabel : item.ChannelLabel;
-        var channelLabel = proposed is { Length: > MaximumLabelLength } overlong ? overlong[..MaximumLabelLength] : proposed;
-        var severity = item.Severity;
-        if (existing is { Severity: FindingSeverity.Error } && item.Severity == FindingSeverity.Warning && existing.Code != item.Code) return;
-        if (existing is not null && existing.Code == code)
-        {
-            ReraiseExisting(existing, evaluation, severity, message, keepRenumbered ? null : modelEventId, channelLabel);
-            return;
-        }
-        if (existing is not null) existing.Clear(now);
-        db.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), deviceId, item.Reference.ObjectType,
-            item.Reference.ObjectId, item.Reference.Reference, code, message, severity, modelEventId, now, channelLabel));
-    }
-
-    private static void ReraiseExisting(DeviceModelFinding existing, DeviceModelFindingEvaluation evaluation, FindingSeverity severity,
-        string message, Guid? eventId, string? channelLabel)
-    {
-        var keep = evaluation.KeepExistingSeverity || existing.Severity == FindingSeverity.Error;
-        existing.Reraise(keep ? existing.Severity : severity, message, eventId, channelLabel);
-    }
-
-    private async Task<string?> ReadEventDeltasAsync(Guid deviceId, Guid modelEventId, CancellationToken cancellationToken) =>
-        await db.DeviceModelEvents.AsNoTracking().Where(item => item.Id == modelEventId && item.DeviceId == deviceId)
+        if (modelEventId is not { } eventId) return ModelEventFacts.None;
+        var deltas = await db.DeviceModelEvents.AsNoTracking().Where(item => item.Id == eventId && item.DeviceId == deviceId)
             .Select(item => item.Deltas).SingleOrDefaultAsync(cancellationToken);
+        return new ModelEventFacts(ChannelRenumberMapReader.Read(deltas, eventId, logger),
+            ChannelRenumberMapReader.ButtonListDropped(deltas, eventId, logger), ChannelRenumberMapReader.ReadLabels(deltas));
+    }
 
-    public async Task<IReadOnlyList<Guid>> ReadDeviceIdsForObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken) =>
-        await db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ObjectType == objectType
-            && finding.ObjectId == objectId && finding.ClearedAtUtc == null).Select(finding => finding.DeviceId)
-            .Distinct().ToListAsync(cancellationToken);
+    public async Task<IReadOnlyList<HoldChange>> SettleObjectsAsync(IReadOnlyCollection<FindingObject> objects,
+        Func<CancellationToken, Task<IReadOnlyList<DeviceReference>>> read, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var own = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        await DeviceModelLock.TakeAsync(db, cancellationToken);
+        var affected = await new ObjectFindings(db, events).SettleAsync(objects, await read(cancellationToken), now, cancellationToken);
+        var changes = affected.Count == 0
+            ? []
+            : await SettleAffectedAsync(affected.Select(item => (item.ObjectType, item.ObjectId)).ToArray(), HoldSettling.PlaceOnly, now,
+                await WorkflowClosureLookup.LoadAsync(db, cancellationToken), cancellationToken);
+        if (own is not null) await own.CommitAsync(cancellationToken);
+        return changes;
+    }
 
     public async Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await AutomationHoldSettlement.SettleLockingClosureAsync(db,
+        await AutomationHoldSettlement.SettleLockedAsync(db, events,
             await AutomationModelBlock.AutomationIdsOfWorkflowsAsync(db, [workflowId], null, cancellationToken),
             HoldSettling.PlaceAndLift, now, cancellationToken);
 
@@ -294,6 +136,6 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
 
     private async Task<IReadOnlyList<HoldChange>> SettleAffectedAsync(IReadOnlyCollection<(string ObjectType, Guid ObjectId)> affected,
         HoldSettling settling, DateTimeOffset now, WorkflowClosureLookup closures, CancellationToken cancellationToken) =>
-        await AutomationHoldSettlement.SettleAsync(db, await AutomationIdsOfAsync(affected, closures, cancellationToken), settling, now,
-            cancellationToken, closures);
+        await AutomationHoldSettlement.SettleAsync(db, events, await AutomationIdsOfAsync(affected, closures, cancellationToken), settling,
+            now, cancellationToken, closures);
 }

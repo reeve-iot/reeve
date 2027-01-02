@@ -21,11 +21,11 @@ public sealed class BabyMonitorProfileReferenceSource(ReeveDbContext db) : IDevi
     public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Guid>>([]);
 
-    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
-        var cameraId = await db.BabyMonitorProfiles.AsNoTracking().Where(profile => profile.Id == objectId)
-            .Select(profile => profile.CameraDeviceId).SingleOrDefaultAsync(cancellationToken);
-        return cameraId is { } camera ? [Camera(objectId, camera)] : [];
+        var cameras = await db.BabyMonitorProfiles.AsNoTracking().Where(profile => objectIds.Contains(profile.Id))
+            .Select(profile => new { profile.Id, profile.CameraDeviceId }).ToListAsync(cancellationToken);
+        return cameras.Where(item => item.CameraDeviceId.HasValue).Select(item => Camera(item.Id, item.CameraDeviceId!.Value)).ToArray();
     }
 
     private static DeviceReference Camera(Guid profileId, Guid deviceId) => new(ReferenceObjectType, profileId,

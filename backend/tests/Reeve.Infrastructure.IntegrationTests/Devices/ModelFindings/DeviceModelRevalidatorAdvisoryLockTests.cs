@@ -1,10 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
-using Reeve.Application.Auditing;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
@@ -17,24 +14,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 [Collection("InfrastructureIntegration")]
 public sealed class DeviceModelRevalidatorAdvisoryLockTests
 {
-    [Fact]
-    public async Task Enable_lock_is_the_same_transaction_lock_used_by_device_revalidation()
-    {
-        var dbName = $"{nameof(Enable_lock_is_the_same_transaction_lock_used_by_device_revalidation)}-{Guid.NewGuid():N}";
-        await using var firstDb = await TestDbContextFactory.CreateAsync(dbName);
-        await using var secondDb = await TestDbContextFactory.CreateAsync(dbName, ensureFresh: false, ensureCreated: false);
-        var deviceId = Guid.NewGuid();
-        await using var firstTransaction = await firstDb.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireAsync(firstDb, [deviceId], CancellationToken.None);
-        await using var secondTransaction = await secondDb.Database.BeginTransactionAsync();
-        var lockName = $"device-model-revalidation:{deviceId:D}";
-
-        var acquired = await secondDb.Database.SqlQuery<bool>(
-            $"SELECT pg_try_advisory_xact_lock(hashtextextended({lockName}, 0)) AS \"Value\"").SingleAsync();
-
-        acquired.Should().BeFalse();
-    }
-
     [Fact]
     public async Task Concurrent_scans_converge_on_one_active_finding()
     {
@@ -60,8 +39,8 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
         var evaluatedKey = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluator = (_, _) =>
             Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { evaluatedKey }, [proposal], ScanScope.References));
-        var first = new EfDeviceModelFindingStore(firstDb).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
-        var second = new EfDeviceModelFindingStore(secondDb).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
+        var first = new EfDeviceModelFindingStore(firstDb, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
+        var second = new EfDeviceModelFindingStore(secondDb, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
 
         await Task.WhenAll(first, second);
         (await firstDb.DeviceModelFindings.CountAsync(finding => finding.DeviceId == deviceId && finding.ClearedAtUtc == null)).Should().Be(1);
@@ -91,7 +70,7 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
     {
         var reference = new DeviceReference("automation", automationId, "trigger:one", device, "light.x", null, null, DeviceReferenceKind.StateRead);
         var key = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        return new EfDeviceModelFindingStore(db).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(broken
+        return new EfDeviceModelFindingStore(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(broken
             ? new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { key },
                 [new DeviceModelFindingProposal(reference, "device.capability.missing", severity, "Missing")], ScanScope.References)
             : new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.Complete)),
@@ -110,33 +89,34 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
         return await check.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed");
     }
 
-    private static async Task WaitingOnRowLockAsync(string dbName, int pid)
+    private static async Task WaitingOnLockAsync(string dbName, int pid)
     {
         await using var observer = ModelFindingSaveScanTests.GatedContext(dbName, null);
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {
             var waiting = await observer.Database.SqlQuery<int>(
-                $"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE pid = {pid} AND locktype IN ('transactionid', 'tuple') AND NOT granted").SingleAsync();
+                $"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE pid = {pid} AND locktype IN ('transactionid', 'tuple', 'advisory') AND NOT granted").SingleAsync();
             if (waiting > 0) return;
             await Task.Delay(10);
         }
-        throw new TimeoutException("backend never waited on a row lock");
+        throw new TimeoutException("backend never waited on a lock");
     }
 
     private static async Task<bool> RunsAsync(ResumeStage stage) => AutomationRun.RunsNow(await StoredAsync(stage));
 
-    private static (DeviceModelAlerts Alerts, EfAlertRegistry Registry, AlertFingerprint Fingerprint) AlertsOver(ReeveDbContext db,
-        Guid automationId, DateTimeOffset now)
+    private static async Task<(EfAlertRegistry Registry, AlertFingerprint Fingerprint)> RaisedDisabledAsync(ReeveDbContext db,
+        Guid automationId, DateTimeOffset at)
     {
         var registry = new EfAlertRegistry(db);
         var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All["automation.disabled"],
             new Dictionary<string, string?> { ["automationId"] = automationId.ToString("D") });
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(now);
-        return (new DeviceModelAlerts(new EfDeviceModelFindingStore(db), registry, Substitute.For<IAuditWriter>(), clock,
-            NullLogger<DeviceModelAlerts>.Instance), registry, fingerprint);
+        await registry.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Error, new AlertPayload("disabled", null, null, null, null), at));
+        return (registry, fingerprint);
     }
+
+    private static Task<bool> DisabledAlertActiveAsync(ReeveDbContext db) =>
+        db.AlertRows.AsNoTracking().Where(row => row.Kind == "automation.disabled").Select(row => row.Active).SingleAsync();
 
     [Fact]
     public async Task A_flap_holds_and_starts_the_automation_again_with_one_audit_row_and_one_resumed_report()
@@ -205,7 +185,7 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
         var raisePid = await ModelFindingSaveScanTests.PinnedPidAsync(raiseDb);
         var clear = Task.Run(() => ScanAsync(clearDb, stage.DeviceA, stage.Automation.Id, broken: false));
         var raise = Task.Run(() => ScanAsync(raiseDb, stage.DeviceB, stage.Automation.Id, broken: true));
-        await Task.WhenAll(WaitingOnRowLockAsync(stage.DbName, clearPid), WaitingOnRowLockAsync(stage.DbName, raisePid));
+        await Task.WhenAll(WaitingOnLockAsync(stage.DbName, clearPid), WaitingOnLockAsync(stage.DbName, raisePid));
 
         await holder.CommitAsync();
         await Task.WhenAll(clear, raise);
@@ -232,7 +212,7 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
         await using var scanDb = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
         var scanPid = await ModelFindingSaveScanTests.PinnedPidAsync(scanDb);
         var scan = Task.Run(() => ScanAsync(scanDb, stage.DeviceA, stage.Automation.Id, broken: false));
-        await WaitingOnRowLockAsync(stage.DbName, scanPid);
+        await WaitingOnLockAsync(stage.DbName, scanPid);
 
         await write.CommitAsync(CancellationToken.None);
         var result = await scan;
@@ -262,7 +242,7 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
             await operatorDb.SaveChangesAsync();
             await write.CommitAsync(CancellationToken.None);
         });
-        await WaitingOnRowLockAsync(stage.DbName, operatorPid);
+        await WaitingOnLockAsync(stage.DbName, operatorPid);
 
         gate.Release.TrySetResult();
         var result = await scan;
@@ -275,50 +255,29 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
     }
 
     [Fact]
-    public async Task A_lost_alert_write_of_a_resumed_automation_is_repaired_by_the_stale_disabled_reconciliation()
+    public async Task A_lost_alert_write_of_a_resumed_automation_is_repaired_by_the_reconciliation()
     {
-        await using var stage = await ArrangeAsync(nameof(A_lost_alert_write_of_a_resumed_automation_is_repaired_by_the_stale_disabled_reconciliation));
+        await using var stage = await ArrangeAsync(nameof(A_lost_alert_write_of_a_resumed_automation_is_repaired_by_the_reconciliation));
         await using var db = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
-        var (alerts, registry, fingerprint) = AlertsOver(db, stage.Automation.Id, ResumeNow.AddMinutes(1));
         await ScanAsync(db, stage.DeviceA, stage.Automation.Id, broken: true);
-        await registry.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Error, new AlertPayload("disabled", null, null, null, null), ResumeNow));
-        var store = new EfDeviceModelFindingStore(db);
-        (await store.ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken.None)).Should().BeEmpty();
+        await RaisedDisabledAsync(db, stage.Automation.Id, ResumeNow);
         await ScanAsync(db, stage.DeviceA, stage.Automation.Id, broken: false);
-        (await store.ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken.None)).Should().ContainSingle().Which.Should().Be(stage.Automation.Id);
 
-        await alerts.ReconcileAsync(CancellationToken.None);
+        await RecordedEvents.Disabled(db, ResumeNow.AddMinutes(1)).ReconcileAsync(CancellationToken.None);
 
-        (await store.ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken.None)).Should().BeEmpty();
-        (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeFalse();
+        (await DisabledAlertActiveAsync(db)).Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_late_clear_from_a_resume_leaves_the_alert_of_a_newer_disable_active()
+    public async Task A_resume_delivered_after_a_newer_hold_leaves_the_alert_open()
     {
-        await using var stage = await ArrangeAsync(nameof(A_late_clear_from_a_resume_leaves_the_alert_of_a_newer_disable_active));
+        await using var stage = await ArrangeAsync(nameof(A_resume_delivered_after_a_newer_hold_leaves_the_alert_open));
         await using var db = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
-        var (alerts, registry, fingerprint) = AlertsOver(db, stage.Automation.Id, ResumeNow.AddMinutes(2));
-        await registry.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Error, new AlertPayload("disabled again", null, null, null, null), ResumeNow.AddMinutes(1)));
-
-        await alerts.AutomationHoldsChangedAsync([new HoldChange.Resumed(stage.Automation.Id, "Porch", ResumeNow, [AutomationDisabledReasons.DeviceModel])],
-            null, CancellationToken.None);
-
-        (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_resume_reports_the_scan_time_so_the_alert_seen_before_it_is_cleared()
-    {
-        await using var stage = await ArrangeAsync(nameof(A_resume_reports_the_scan_time_so_the_alert_seen_before_it_is_cleared));
-        await using var db = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
-        var (alerts, registry, fingerprint) = AlertsOver(db, stage.Automation.Id, ResumeNow.AddMinutes(1));
         await ScanAsync(db, stage.DeviceA, stage.Automation.Id, broken: true);
-        await registry.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Error, new AlertPayload("disabled", null, null, null, null), ResumeNow.AddMinutes(-1)));
 
-        var result = await ScanAsync(db, stage.DeviceA, stage.Automation.Id, broken: false);
-        await alerts.AutomationHoldsChangedAsync(result.Changes, null, CancellationToken.None);
+        await RecordedEvents.DeliverAsync(db,
+            [new AutomationHoldsChanged([stage.Automation.Id], [stage.Automation.Id], ResumeNow.AddMinutes(-1))], ResumeNow);
 
-        (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeFalse();
+        (await DisabledAlertActiveAsync(db)).Should().BeTrue();
     }
 }

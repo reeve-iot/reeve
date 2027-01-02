@@ -23,9 +23,9 @@ public sealed class SceneActionReferenceSource(ReeveDbContext db) : IDeviceRefer
     public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Guid>>([]);
 
-    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
-        var actions = await db.SceneDeviceActions.AsNoTracking().Where(action => action.SceneId == objectId)
+        var actions = await db.SceneDeviceActions.AsNoTracking().Where(action => objectIds.Contains(action.SceneId))
             .ToListAsync(cancellationToken);
         return await ToReferencesAsync(actions, cancellationToken);
     }

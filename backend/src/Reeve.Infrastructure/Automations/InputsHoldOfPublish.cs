@@ -1,9 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Editor;
@@ -15,11 +15,10 @@ internal sealed class InputsHoldOfPublish(
     ReeveDbContext db,
     WorkflowDbContext workflowDb,
     ISystemClock clock,
+    IBusinessEvents events,
     Guid workflowId,
     string? previousInputs) : IWorkflowWriteCompanion
 {
-    public IReadOnlyList<HoldChange> Changes { get; private set; } = [];
-
     public CascadeValidationResult? Cascade { get; private set; }
 
     public bool TakesPartIn(WorkflowWriteIntent? intent) => intent is null;
@@ -33,7 +32,7 @@ internal sealed class InputsHoldOfPublish(
         if (draft is null || WorkflowInputSignatureChange.Between(previousInputs, draft.InputParametersJson).IsEmpty)
             return _ => Task.CompletedTask;
 
-        await DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, [workflowId], cancellationToken).ConfigureAwait(false);
+        await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         return token => PlaceWhenCurrentAsync(draft.Id, token);
     }
 
@@ -44,9 +43,8 @@ internal sealed class InputsHoldOfPublish(
                 .ConfigureAwait(false))
             return;
 
-        var (changes, held) = await AutomationHoldSettlement
-            .PlaceWorkflowInputsAsync(db, workflowId, previousInputs, clock.UtcNow, cancellationToken).ConfigureAwait(false);
-        Changes = changes;
+        var held = await AutomationHoldSettlement
+            .PlaceWorkflowInputsAsync(db, events, workflowId, previousInputs, clock.UtcNow, cancellationToken).ConfigureAwait(false);
         Cascade = held.Count == 0 ? null : new CascadeValidationResult(true, held);
     }
 }

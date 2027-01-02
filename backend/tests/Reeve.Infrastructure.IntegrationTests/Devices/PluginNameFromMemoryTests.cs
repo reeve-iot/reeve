@@ -51,7 +51,7 @@ public sealed class PluginNameFromMemoryTests(LiveDeviceWorld world) : IClassFix
                 NullLogger<LogicalDeviceService>.Instance,
                 accessor,
                 authorization,
-                Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+                NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
                 Substitute.For<ISourceRemovalNotifier>(),
                 new NoWorkflowDraftRewrites(),
                 world.States,

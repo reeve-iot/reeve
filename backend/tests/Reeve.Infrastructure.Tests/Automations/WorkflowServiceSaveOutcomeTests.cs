@@ -34,7 +34,7 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
     private readonly ReeveDbContext db;
     private readonly Editor.IWorkflowEditor editor = Substitute.For<Editor.IWorkflowEditor>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
-    private readonly IDeviceModelAlerts alerts = Substitute.For<IDeviceModelAlerts>();
+    private readonly Reeve.Infrastructure.BusinessEvents.IBusinessEvents events = Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>();
     private readonly IDeviceModelRevalidator modelRevalidator = Substitute.For<IDeviceModelRevalidator>();
     private readonly WorkflowService sut;
 
@@ -50,7 +50,7 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(now);
         var blocks = new WorkflowBlockRegistry([], [], true);
-        sut = new WorkflowService(db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, audit, modelRevalidator, alerts, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        sut = new WorkflowService(db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, audit, modelRevalidator, events, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     public void Dispose() => db.Dispose();

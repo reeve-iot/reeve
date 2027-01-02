@@ -19,16 +19,16 @@ public sealed class WorkflowReferenceSource(ReeveDbContext db, WorkflowDbContext
         return references.Where(reference => reference.DeviceId == deviceId).DistinctBy(Identity).ToArray();
     }
 
-    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
-        var workflow = await workflowDb.Workflows.AsNoTracking().SingleOrDefaultAsync(item => item.Id == objectId, cancellationToken);
-        if (workflow is null) return [];
-        var currentVersionId = workflow.CurrentVersionId;
-        if (currentVersionId is null) return [];
-        var json = await workflowDb.WorkflowVersions.AsNoTracking().Where(version => version.Id == currentVersionId)
-            .Select(version => version.DefinitionJson).SingleOrDefaultAsync(cancellationToken);
-        var references = WorkflowReferenceDefinitionReader.Read(objectId, json).ToList();
-        references.AddRange(await ReadArgumentsAsync([WorkflowVersionView.Read(objectId, json)], cancellationToken));
+        var versions = await (from workflow in workflowDb.Workflows.AsNoTracking()
+                join version in workflowDb.WorkflowVersions.AsNoTracking() on workflow.CurrentVersionId equals (Guid?)version.Id
+                where objectIds.Contains(workflow.Id)
+                select new { workflow.Id, version.DefinitionJson })
+            .ToListAsync(cancellationToken);
+        var references = versions.SelectMany(version => WorkflowReferenceDefinitionReader.Read(version.Id, version.DefinitionJson)).ToList();
+        references.AddRange(await ReadArgumentsAsync(versions.Select(version => WorkflowVersionView.Read(version.Id, version.DefinitionJson)),
+            cancellationToken));
         return references.DistinctBy(Identity).ToArray();
     }
 

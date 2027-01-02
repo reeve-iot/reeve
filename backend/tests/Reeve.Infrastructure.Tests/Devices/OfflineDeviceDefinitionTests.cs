@@ -218,8 +218,7 @@ public sealed class OfflineDeviceDefinitionTests : IDisposable
         clock.UtcNow.Returns(Now);
         return new LogicalDeviceService(
             db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
-            NullLogger<LogicalDeviceService>.Instance, accessor, authz, Substitute.For<IDeviceModelAlerts>(),
-            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(),
+            NullLogger<LogicalDeviceService>.Instance, accessor, authz, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(),
             Substitute.For<IWorkflowDraftRewriter>(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
             definitions, PluginViews.Over(db));
     }

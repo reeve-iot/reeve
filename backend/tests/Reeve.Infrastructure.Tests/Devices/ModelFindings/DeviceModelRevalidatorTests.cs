@@ -1,13 +1,10 @@
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Alerts;
-using Reeve.Application.Auditing;
 using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
-using Reeve.Domain.Alerts;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Xunit;
 
@@ -22,13 +19,13 @@ public abstract class RevalidatorScenario
         isEnabled, false, Guid.NewGuid(), Now);
 
     protected static (DeviceModelRevalidator Revalidator, CapturingStore Store) Build(
-        DeviceReference reference, IReadOnlyList<CapabilityAvailabilityDescriptor?>? descriptors = null, IDeviceModelAlerts? alerts = null,
+        DeviceReference reference, IReadOnlyList<CapabilityAvailabilityDescriptor?>? descriptors = null,
         IReadOnlyList<DeviceSourceModel>? sources = null)
     {
         var store = new CapturingStore(descriptors ?? [], sources);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var revalidator = new DeviceModelRevalidator(store, [new FakeReferenceSource(reference.ObjectType, [reference])], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, alerts ?? Substitute.For<IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(store, [new FakeReferenceSource(reference.ObjectType, [reference])], clock);
         return (revalidator, store);
     }
 
@@ -37,17 +34,17 @@ public abstract class RevalidatorScenario
         public List<DeviceModelFinding> Findings { get; } = [];
         public List<Automation> Automations { get; } = [];
         public List<DeviceModelFindingProposal> LastProposals { get; private set; } = [];
-        public List<Guid> ScannedDevices { get; } = [];
-        public DeviceModelFindingEvaluation? LastEvaluation { get; private set; }
-        public List<HoldSettling> Settlings { get; } = [];
-        public List<HoldChange> Changes { get; } = [];
 
         public DeviceRetirement? Retired { get; set; }
 
         public string? DeviceName { get; set; }
 
-        public Task<IAsyncDisposable> HoldDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
-            Task.FromResult<IAsyncDisposable>(new MemoryStream());
+        public async Task<IReadOnlyList<HoldChange>> SettleObjectsAsync(IReadOnlyCollection<FindingObject> objects,
+            Func<CancellationToken, Task<IReadOnlyList<DeviceReference>>> read, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            await read(cancellationToken);
+            return [];
+        }
 
         public Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<HoldChange>>([]);
@@ -56,10 +53,7 @@ public abstract class RevalidatorScenario
             Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
             Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken)
         {
-            Settlings.Add(settling);
             var evaluation = evaluate(new DeviceModelScanInput(sources ?? ScanSources.From(descriptors), new Dictionary<ChannelRenumberKey, int?>(), Retired, DeviceName: DeviceName), cancellationToken).GetAwaiter().GetResult();
-            ScannedDevices.Add(deviceId);
-            LastEvaluation = evaluation;
             LastProposals = evaluation.Findings.ToList();
             var keys = LastProposals.Select(item => (item.Reference.ObjectType, item.Reference.ObjectId, item.Reference.Reference)).ToHashSet();
             foreach (var finding in Findings.Where(finding => finding.DeviceId == deviceId && finding.ClearedAtUtc == null))
@@ -87,32 +81,8 @@ public abstract class RevalidatorScenario
                 .Select(item => (HoldChange)new HoldChange.Stopped(item.Id, item.Name, now, [new AutomationHoldFact(AutomationDisabledReasons.DeviceModel,
                     Findings.Where(finding => finding.ObjectId == item.Id && finding.ClearedAtUtc == null && finding.Severity == FindingSeverity.Error)
                         .Select(finding => finding.Message).FirstOrDefault())])).ToArray();
-            return Task.FromResult(new DeviceModelReconcileResult([.. stopped, .. Changes]));
+            return Task.FromResult(new DeviceModelReconcileResult(stopped));
         }
-
-        public Task<IReadOnlyList<Guid>> ReadDeviceIdsForObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Guid>>(Findings.Where(item => item.ObjectType == objectType && item.ObjectId == objectId && item.ClearedAtUtc is null)
-                .Select(item => item.DeviceId).Distinct().ToArray());
-
-        public bool DeviceRemoved { get; set; }
-
-        public string? ReplacementName { get; set; }
-
-        public Task<DeviceAlertSummary?> ReadDeviceAlertSummaryAsync(Guid deviceId, CancellationToken cancellationToken)
-        {
-            if (DeviceRemoved) return Task.FromResult<DeviceAlertSummary?>(null);
-            var open = Findings.Where(item => item.DeviceId == deviceId && item.ClearedAtUtc is null && item.Severity == FindingSeverity.Error).ToArray();
-            return Task.FromResult<DeviceAlertSummary?>(new DeviceAlertSummary("Test device", Retired is not null, ReplacementName,
-                open.Select(item => (item.ObjectType, item.ObjectId)).Distinct().Count(),
-                open.Select(item => new DeviceAlertFinding(item.ObjectType, item.ObjectId, item.Code)).ToArray()));
-        }
-
-        public Task<IReadOnlyList<Guid>> ReadAlertReconciliationDeviceIdsAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Guid>>(Findings.Where(item => item.ClearedAtUtc is null && item.Severity == FindingSeverity.Error)
-                .Select(item => item.DeviceId).Distinct().ToArray());
-
-        public Task<IReadOnlyList<Guid>> ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Guid>>([]);
     }
 
     protected sealed class FakeReferenceSource(string objectType, IReadOnlyList<DeviceReference> references) : IDeviceReferenceSource
@@ -120,8 +90,8 @@ public abstract class RevalidatorScenario
         public string ObjectType => objectType;
         public Task<IReadOnlyList<DeviceReference>> ReadForDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<DeviceReference>>(references.Where(reference => reference.DeviceId == deviceId).ToArray());
-        public Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<DeviceReference>>(references.Where(reference => reference.ObjectId == objectId).ToArray());
+        public Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DeviceReference>>(references.Where(reference => objectIds.Contains(reference.ObjectId)).ToArray());
         public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);
     }
@@ -130,124 +100,11 @@ public abstract class RevalidatorScenario
 public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
 {
     [Fact]
-    public async Task Revalidating_a_device_syncs_its_alert_after_the_notification()
-    {
-        var reference = new DeviceReference("automation", ObjectId, "trigger:key", DeviceId, "light.brightness", null, null, DeviceReferenceKind.StateRead);
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (revalidator, _) = Build(reference, alerts: alerts);
-
-        await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
-
-        await alerts.Received(1).SyncDevicesAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.Single() == DeviceId), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Saving_an_object_syncs_the_alert_of_every_device_it_touches()
-    {
-        var reference = new DeviceReference("automation", ObjectId, "trigger:key", DeviceId, "light.brightness", null, null, DeviceReferenceKind.StateRead);
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (revalidator, _) = Build(reference, alerts: alerts);
-        var before = Guid.NewGuid();
-
-        await revalidator.RevalidateObjectAsync("automation", ObjectId, [before], CancellationToken.None);
-
-        var synced = alerts.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IDeviceModelAlerts.SyncDevicesAsync))
-            .SelectMany(call => (IEnumerable<Guid>)call.GetArguments()[0]!).ToArray();
-        synced.Should().BeEquivalentTo([DeviceId, before]);
-    }
-
-    [Fact]
-    public async Task An_automation_the_reconcile_disabled_is_reported_with_the_device_model_reason()
-    {
-        var automation = MakeAutomation(isEnabled: true);
-        var reference = new DeviceReference("automation", automation.Id, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (revalidator, store) = Build(reference, alerts: alerts);
-        store.Retired = new DeviceRetirement(true);
-        store.Automations.Add(automation);
-
-        await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
-
-        await alerts.Received(1).AutomationHoldsChangedAsync(
-            Arg.Is<IReadOnlyCollection<HoldChange>>(items => items.Single().AutomationId == automation.Id), null, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_scan_that_disables_an_automation_raises_an_alert_naming_the_device_and_the_channel_it_lost()
-    {
-        var automation = MakeAutomation(isEnabled: true);
-        var reference = new DeviceReference("automation", automation.Id, "trigger:channel", DeviceId, "switch.channels[3].isOn", 3, null, DeviceReferenceKind.StateRead);
-        var registry = Substitute.For<IAlertRegistry>();
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(Now);
-        var alerts = new DeviceModelAlerts(Substitute.For<IDeviceModelFindingStore>(), registry, Substitute.For<IAuditWriter>(), clock,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelAlerts>.Instance);
-        var (revalidator, store) = Build(reference, [new CapabilityAvailabilityDescriptor(DeviceType.Switch,
-            [new CapabilityAvailability("switch.channels", CapabilityKind.Channel, true, "Channels")
-            {
-                Channels = [new ChannelDeclaration(1, "one", "One", Controllable: true)],
-            }])], alerts);
-        store.DeviceName = "Hallway";
-        store.Automations.Add(automation);
-
-        await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
-
-        await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Fingerprint.Kind == "automation.disabled"
-            && request.Payload.Message == "Automation 'Test' is on hold: Channel 3 of device 'Hallway' is no longer declared."), Arg.Any<int>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_device_scan_places_and_lifts_holds_and_an_object_scan_only_places_them()
-    {
-        var reference = new DeviceReference("automation", ObjectId, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var (revalidator, store) = Build(reference);
-
-        await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Passthrough, null, null, CancellationToken.None);
-        await revalidator.RevalidateObjectAsync("automation", ObjectId, [], CancellationToken.None);
-
-        store.Settlings.Should().Equal(HoldSettling.PlaceAndLift, HoldSettling.PlaceOnly);
-    }
-
-    [Fact]
-    public async Task An_automation_the_reconcile_resumed_is_reported_to_the_alerts()
-    {
-        var reference = new DeviceReference("automation", ObjectId, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (revalidator, store) = Build(reference, alerts: alerts);
-        store.Changes.Add(new HoldChange.Resumed(ObjectId, "Porch", Now, [AutomationDisabledReasons.DeviceModel]));
-
-        await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Passthrough, null, null, CancellationToken.None);
-
-        await alerts.Received(1).AutomationHoldsChangedAsync(Arg.Is<IReadOnlyCollection<HoldChange>>(items => items.Single().AutomationId == ObjectId), null, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_failing_alert_store_leaves_the_revalidation_done()
-    {
-        var reference = new DeviceReference("automation", ObjectId, "trigger:key", DeviceId, "light.brightness", null, null, DeviceReferenceKind.StateRead);
-        var registry = Substitute.For<IAlertRegistry>();
-        registry.RaiseAsync(default!, default, default).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("alert store down")));
-        registry.ClearAsync(default!, default, default).ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("alert store down")));
-        var store = new CapturingStore([]);
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(Now);
-        var alerts = new DeviceModelAlerts(store, registry, Substitute.For<IAuditWriter>(), clock,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelAlerts>.Instance);
-        var revalidator = new DeviceModelRevalidator(store, [new FakeReferenceSource("automation", [reference])], clock,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, alerts);
-
-        await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
-
-        store.Findings.Should().ContainSingle();
-    }
-
-    [Fact]
     public async Task Retired_device_blocks_references_without_naming_the_replacement()
     {
         var automation = MakeAutomation(isEnabled: true);
         var reference = new DeviceReference("automation", automation.Id, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (revalidator, store) = Build(reference, alerts: alerts);
+        var (revalidator, store) = Build(reference);
         store.Retired = new DeviceRetirement(true);
         store.Automations.Add(automation);
 
@@ -256,8 +113,6 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
         store.LastProposals.Should().ContainSingle().Which.Code.Should().Be("device.replaced");
         store.LastProposals.Single().Severity.Should().Be(FindingSeverity.Error);
         store.LastProposals.Single().Message.Should().Contain("replaced").And.NotContain("removed");
-        await alerts.Received(1).AutomationHoldsChangedAsync(Arg.Is<IReadOnlyCollection<HoldChange>>(items =>
-            items.OfType<HoldChange.Stopped>().Single().AutomationId == automation.Id), null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -272,23 +127,6 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
         await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
 
         store.LastProposals.Should().ContainSingle().Which.Message.Should().Contain("removed");
-    }
-
-    [Fact]
-    public async Task Saving_an_object_that_points_at_a_retired_device_raises_the_replaced_finding()
-    {
-        var automation = MakeAutomation(isEnabled: true);
-        var reference = new DeviceReference("automation", automation.Id, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (revalidator, store) = Build(reference, alerts: alerts);
-        store.Retired = new DeviceRetirement(true);
-        store.Automations.Add(automation);
-
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, [], CancellationToken.None);
-
-        store.LastProposals.Should().ContainSingle().Which.Code.Should().Be("device.replaced");
-        await alerts.Received(1).AutomationHoldsChangedAsync(Arg.Is<IReadOnlyCollection<HoldChange>>(items =>
-            items.OfType<HoldChange.Stopped>().Single().AutomationId == automation.Id), null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -362,7 +200,7 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
     }
 
     [Fact]
-    public async Task Revalidation_keeps_an_operator_disabled_automation_disabled_after_the_finding_is_cleared()
+    public async Task A_device_scan_keeps_an_operator_disabled_automation_disabled()
     {
         var automation = MakeAutomation(isEnabled: false);
         var reference = new DeviceReference("automation", automation.Id, "trigger:key", DeviceId, "light.brightness", null, null, DeviceReferenceKind.StateRead);
@@ -370,8 +208,6 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
         store.Automations.Add(automation);
 
         await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
-        automation.IsEnabled.Should().BeFalse();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, [], CancellationToken.None);
         automation.IsEnabled.Should().BeFalse();
     }
 }
@@ -430,7 +266,7 @@ public sealed class ModelFindingReplaceSetTests : RevalidatorScenario
     }
 
     [Fact]
-    public async Task Revalidation_clears_stale_pairs_and_clear_object_clears_remaining_findings()
+    public async Task Revalidation_clears_stale_pairs()
     {
         var reference = new DeviceReference("scene", ObjectId, "action:old", DeviceId, "light.brightness", null, null, DeviceReferenceKind.Write);
         var (revalidator, store) = Build(reference, [new CapabilityAvailabilityDescriptor(DeviceType.Light,
@@ -442,83 +278,11 @@ public sealed class ModelFindingReplaceSetTests : RevalidatorScenario
 
         store.Findings.Should().ContainSingle(finding => finding.Reference == "stale" && finding.ClearedAtUtc.HasValue);
         store.Findings.Should().NotContain(finding => finding.Reference == "action:old" && finding.ClearedAtUtc == null);
-        var open = new DeviceModelFinding(Guid.NewGuid(), DeviceId, "scene", ObjectId, "action:current", "device.capability.missing",
-            "missing", FindingSeverity.Error, null, Now);
-        store.Findings.Add(open);
-        await revalidator.RevalidateObjectAsync("scene", ObjectId, [], CancellationToken.None);
-        open.ClearedAtUtc.Should().Be(Now);
-    
     }
-
 }
 
 public sealed class ObjectSaveScanTests : RevalidatorScenario
 {
-    [Fact]
-    public async Task A_save_scans_the_devices_before_the_write_after_it_and_those_with_open_findings()
-    {
-        var after = Guid.NewGuid();
-        var before = Guid.NewGuid();
-        var withFinding = Guid.NewGuid();
-        var (revalidator, store) = Build(new("automation", ObjectId, "trigger:key", after, "light.isOn", null, null, DeviceReferenceKind.StateRead));
-        store.Findings.Add(new DeviceModelFinding(Guid.NewGuid(), withFinding, "automation", ObjectId, "trigger:stale",
-            "device.capability.missing", "Missing", FindingSeverity.Error, null, Now));
-
-        await revalidator.RevalidateObjectAsync("automation", ObjectId, [before], CancellationToken.None);
-
-        store.ScannedDevices.Should().BeEquivalentTo([after, before, withFinding]);
-    }
-
-    [Fact]
-    public async Task A_save_with_no_references_still_scans_the_devices_it_leaves_and_closes_the_findings_there()
-    {
-        var left = Guid.NewGuid();
-        var (revalidator, store) = Build(new("scene", Guid.NewGuid(), "action:other", Guid.NewGuid(), "light.isOn", null, null, DeviceReferenceKind.Write));
-        var stale = new DeviceModelFinding(Guid.NewGuid(), left, "scene", ObjectId, "action:gone", "device.capability.missing", "Missing",
-            FindingSeverity.Error, null, Now);
-        store.Findings.Add(stale);
-
-        await revalidator.RevalidateObjectAsync("scene", ObjectId, [left], CancellationToken.None);
-
-        stale.ClearedAtUtc.Should().Be(Now);
-        store.ScannedDevices.Should().Contain(left);
-    }
-
-    [Fact]
-    public async Task A_save_evaluates_its_own_object_and_keeps_the_severity_of_existing_findings()
-    {
-        var (revalidator, store) = Build(new("automation", ObjectId, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead));
-
-        await revalidator.RevalidateObjectAsync("automation", ObjectId, [], CancellationToken.None);
-
-        store.LastEvaluation.Should().NotBeNull();
-        store.LastEvaluation!.Scope.Should().Be(ScanScope.ReferencesAndOpenFindings);
-        store.LastEvaluation.ObjectId.Should().Be(ObjectId);
-        store.LastEvaluation.KeepExistingSeverity.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_device_scan_may_raise_a_warning_but_a_save_may_not()
-    {
-        var undescribed = new CapabilityAvailabilityDescriptor?[] { null };
-        var reference = new DeviceReference("scene", ObjectId, "action:key", DeviceId, "light.brightness", null, null, DeviceReferenceKind.Write);
-        var (revalidator, store) = Build(reference, undescribed);
-        await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
-        var finding = store.Findings.Single();
-        finding.Severity.Should().Be(FindingSeverity.Warning);
-        var described = new CapturingStore([new CapabilityAvailabilityDescriptor(DeviceType.Light, [])]);
-        described.Findings.Add(finding);
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(Now);
-        var onDescribed = new DeviceModelRevalidator(described, [new FakeReferenceSource("scene", [reference])], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
-
-        await onDescribed.RevalidateObjectAsync("scene", ObjectId, [], CancellationToken.None);
-        finding.Severity.Should().Be(FindingSeverity.Warning);
-
-        await onDescribed.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
-        finding.Severity.Should().Be(FindingSeverity.Error);
-    }
-
     [Fact]
     public async Task The_devices_an_object_references_are_read_from_its_own_sources_only()
     {
@@ -541,7 +305,7 @@ public sealed class ChangedCapabilityModelFindingsTests : RevalidatorScenario
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var source = new FakeReferenceSource("scene", [changed, untouched]);
-        var revalidator = new DeviceModelRevalidator(store, [source], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(store, [source], clock);
         var existing = new DeviceModelFinding(Guid.NewGuid(), DeviceId, "scene", ObjectId, untouched.Reference,
             "device.capability.missing", "Existing", FindingSeverity.Error, null, Now);
         store.Findings.Add(existing);
@@ -557,7 +321,7 @@ public sealed class ChangedCapabilityModelFindingsTests : RevalidatorScenario
 public sealed class DeviceModelFindingsAcceptanceTests : RevalidatorScenario
 {
     [Fact]
-    public async Task Dropping_a_channel_finds_each_reference_and_disables_the_automation_before_a_run()
+    public async Task Dropping_a_channel_finds_each_reference()
     {
         var automation = MakeAutomation(isEnabled: true);
         var sceneId = Guid.NewGuid();
@@ -577,8 +341,7 @@ public sealed class DeviceModelFindingsAcceptanceTests : RevalidatorScenario
         store.Automations.Add(automation);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var revalidator = new DeviceModelRevalidator(store, refs, clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, alerts);
+        var revalidator = new DeviceModelRevalidator(store, refs, clock);
 
         await revalidator.RevalidateDeviceAsync(deviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
 
@@ -589,7 +352,5 @@ public sealed class DeviceModelFindingsAcceptanceTests : RevalidatorScenario
                 ("scene", "device.channel.missing"),
                 ("workflow", "device.channel.missing"),
             });
-        await alerts.Received(1).AutomationHoldsChangedAsync(
-            Arg.Is<IReadOnlyCollection<HoldChange>>(items => items.Single().AutomationId == automation.Id), null, Arg.Any<CancellationToken>());
     }
 }

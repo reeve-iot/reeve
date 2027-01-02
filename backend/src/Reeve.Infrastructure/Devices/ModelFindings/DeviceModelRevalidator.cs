@@ -2,31 +2,27 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
-using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 public sealed class DeviceModelRevalidator(
     IDeviceModelFindingStore store,
     IEnumerable<IDeviceReferenceSource> referenceSources,
-    ISystemClock clock,
-    ILogger<DeviceModelRevalidator> logger,
-    IDeviceModelAlerts alerts) : IDeviceModelRevalidator
+    ISystemClock clock) : IDeviceModelRevalidator
 {
     private readonly IDeviceReferenceSource[] sources = referenceSources.ToArray();
 
     public async Task<IReadOnlyList<Guid>> ReadReferencedDeviceIdsAsync(string objectType, Guid objectId, CancellationToken cancellationToken)
     {
         var deviceIds = new HashSet<Guid>();
-        foreach (var source in sources.Where(source => source.ObjectType == objectType))
-            foreach (var reference in await source.ReadForObjectAsync(objectId, cancellationToken)) deviceIds.Add(reference.DeviceId);
+        foreach (var reference in await ReadReferencesAsync(objectType, objectId, cancellationToken)) deviceIds.Add(reference.DeviceId);
         return deviceIds.ToArray();
     }
 
     public async Task RevalidateDeviceAsync(Guid deviceId, RevalidationMode mode, Guid? modelEventId,
         IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken)
     {
-        var result = await store.ReconcileDeviceAsync(deviceId,
+        await store.ReconcileDeviceAsync(deviceId,
             async (input, ct) =>
             {
                 var references = new List<DeviceReference>();
@@ -35,13 +31,6 @@ public sealed class DeviceModelRevalidator(
                 else if (changedKeys is { Count: 0 }) references.Clear();
                 return EvaluateReferences(input, references, mode, changedKeys is null ? ScanScope.Complete : ScanScope.References);
             }, modelEventId, clock.UtcNow, HoldSettling.PlaceAndLift, cancellationToken);
-        await PublishAlertsAsync(deviceId, result, cancellationToken);
-    }
-
-    private async Task PublishAlertsAsync(Guid deviceId, DeviceModelReconcileResult result, CancellationToken cancellationToken)
-    {
-        await alerts.AutomationHoldsChangedAsync(result.Changes, null, cancellationToken);
-        await alerts.SyncDevicesAsync([deviceId], cancellationToken);
     }
 
     internal static DeviceModelFindingEvaluation EvaluateReferences(
@@ -108,66 +97,27 @@ public sealed class DeviceModelRevalidator(
         return reference.ButtonIndex.HasValue && changedKeys.Any(key => key.EndsWith(".channels", StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task RevalidateObjectAsync(string objectType, Guid objectId, IReadOnlyCollection<Guid> deviceIdsBeforeWrite, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RevalidateObjectCoreAsync(objectType, objectId, deviceIdsBeforeWrite, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogError(exception, "Device model revalidation failed after saving {ObjectType} {ObjectId}; no automatic retry is scheduled, but a later object save or device model event can retry reconciliation.", objectType, objectId);
-        }
-    }
+    public async Task RevalidateObjectAsync(string objectType, Guid objectId, IReadOnlyCollection<Guid> deviceIdsBeforeWrite,
+        CancellationToken cancellationToken) =>
+        await store.SettleObjectsAsync([new FindingObject(objectType, objectId)],
+            token => ReadReferencesAsync(objectType, objectId, token), clock.UtcNow, cancellationToken);
 
     public async Task RevalidateCallersOfWorkflowAsync(Guid workflowId, CancellationToken cancellationToken)
     {
         foreach (var source in sources)
-        {
-            try
-            {
-                foreach (var objectId in await source.ReadCallersOfWorkflowAsync(workflowId, cancellationToken))
-                    await RevalidateObjectAsync(source.ObjectType, objectId, [], cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogError(exception, "Device model revalidation of the {ObjectType} callers of workflow {WorkflowId} failed; no automatic retry is scheduled, but a later save of a caller can retry reconciliation.", source.ObjectType, workflowId);
-            }
-        }
+            foreach (var objectId in await source.ReadCallersOfWorkflowAsync(workflowId, cancellationToken))
+                await RevalidateObjectAsync(source.ObjectType, objectId, [], cancellationToken);
     }
 
-    public async Task ReapplyBlockingAsync(Guid workflowId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var changes = await store.ReapplyBlockingAsync(workflowId, clock.UtcNow, cancellationToken);
-            await alerts.AutomationHoldsChangedAsync(changes, null, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogError(exception, "Re-applying the blocking predicate after workflow {WorkflowId} changed failed; a later scan of a device it uses can retry.", workflowId);
-        }
-    }
+    public async Task ReapplyBlockingAsync(Guid workflowId, CancellationToken cancellationToken) =>
+        await store.ReapplyBlockingAsync(workflowId, clock.UtcNow, cancellationToken);
 
-    private async Task RevalidateObjectCoreAsync(string objectType, Guid objectId, IReadOnlyCollection<Guid> deviceIdsBeforeWrite, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<DeviceReference>> ReadReferencesAsync(string objectType, Guid objectId,
+        CancellationToken cancellationToken)
     {
-        var sourcesForObject = sources.Where(source => source.ObjectType == objectType).ToArray();
         var references = new List<DeviceReference>();
-        foreach (var source in sourcesForObject) references.AddRange(await source.ReadForObjectAsync(objectId, cancellationToken));
-        var deviceIds = references.Select(reference => reference.DeviceId).Concat(deviceIdsBeforeWrite)
-            .Concat(await store.ReadDeviceIdsForObjectAsync(objectType, objectId, cancellationToken)).Distinct().Order();
-        foreach (var deviceId in deviceIds)
-        {
-            var result = await store.ReconcileDeviceAsync(deviceId, async (input, ct) =>
-            {
-                var current = new List<DeviceReference>();
-                foreach (var source in sourcesForObject) current.AddRange(await source.ReadForObjectAsync(objectId, ct));
-                current = current.Where(reference => reference.DeviceId == deviceId).ToList();
-                return EvaluateReferences(input, current, RevalidationMode.Structural, ScanScope.ReferencesAndOpenFindings)
-                    with { ObjectType = objectType, ObjectId = objectId, KeepExistingSeverity = true };
-            }, null, clock.UtcNow, HoldSettling.PlaceOnly, cancellationToken);
-            await PublishAlertsAsync(deviceId, result, cancellationToken);
-        }
+        foreach (var source in sources.Where(source => source.ObjectType == objectType))
+            references.AddRange(await source.ReadForObjectsAsync([objectId], cancellationToken));
+        return references;
     }
-
 }

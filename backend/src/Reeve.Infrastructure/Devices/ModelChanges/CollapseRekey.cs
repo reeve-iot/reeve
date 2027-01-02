@@ -64,11 +64,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         var draftCandidates = await drafts.CandidatesAsync(carried, cancellationToken).ConfigureAwait(false);
         await using var automationWrite = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken, async () =>
         {
-            if (carried.Count > 0)
-            {
-                await DeviceModelAdvisoryLocks.AcquireAsync(db, carried.Append(newDeviceId), cancellationToken).ConfigureAwait(false);
-                await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db, draftCandidates, cancellationToken).ConfigureAwait(false);
-            }
+            if (carried.Count > 0) await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
             foreach (var id in plan.Devices.Select(device => device.OldDeviceId).Append(newDeviceId).Distinct().Order())
                 await db.Database.ExecuteSqlAsync($"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {id} FOR NO KEY UPDATE", cancellationToken)
                     .ConfigureAwait(false);

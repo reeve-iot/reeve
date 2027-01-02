@@ -630,7 +630,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
     {
         indexes ??= Substitute.For<IFeatureConfig<IndexesConfig>>();
         var clock = new TestClock(DateTimeOffset.UtcNow);
-        var contentBuilder = new DemoContentBuilder(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), clock, WorkflowContextForTests.DraftPublisherFor(dbContext, DemoContentBuilderTests.DemoBlocks()), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoContentBuilderTests.DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance);
+        var contentBuilder = new DemoContentBuilder(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), clock, WorkflowContextForTests.DraftPublisherFor(dbContext, DemoContentBuilderTests.DemoBlocks()), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoContentBuilderTests.DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), NullLogger<DemoContentBuilder>.Instance);
         return new VirtualDevicesDemoContentSeeder(
             dbContext,
             WorkloadsTestContext.For(dbContext),

@@ -46,7 +46,7 @@ public sealed class AutomationTriggerReferenceSourceTests
         db.AutomationTriggers.Add(trigger);
         await db.SaveChangesAsync();
 
-        var references = await new AutomationTriggerReferenceSource(db).ReadForObjectAsync(automation.Id, CancellationToken.None);
+        var references = await new AutomationTriggerReferenceSource(db).ReadForObjectsAsync([automation.Id], CancellationToken.None);
 
         references.Should().ContainSingle();
         references[0].Reference.Should().HaveLength(256);

@@ -24,7 +24,7 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!renumbered.Values.Any(number => number is not null)) return [];
-        await DeviceModelAdvisoryLocks.AcquireAsync(db, [deviceId], cancellationToken).ConfigureAwait(false);
+        await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         var candidates = ChannelRenumberRewritePlanner.Plan(deviceId, renumbered, perSource,
             await ReadReferencesAsync(deviceId, cancellationToken).ConfigureAwait(false));
         var draftCandidates = await drafts.CandidatesAsync([deviceId], cancellationToken).ConfigureAwait(false);
@@ -34,7 +34,6 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
             .Distinct().Order().ToList();
         await using var automationWrite = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken, async () =>
         {
-            await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db, draftCandidates, cancellationToken).ConfigureAwait(false);
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR NO KEY UPDATE",
                 cancellationToken).ConfigureAwait(false);
         }).ConfigureAwait(false);

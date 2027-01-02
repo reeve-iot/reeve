@@ -35,7 +35,7 @@ public sealed class WorkflowServiceImportValidationTests : IDisposable
         clock.UtcNow.Returns(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         var blocks = new WorkflowBlockRegistry([], [], true);
-        _sut = new WorkflowService(_db, _db.WorkflowStore(), WorkflowContextForTests.EditorFor(_db, blocks), WorkflowContextForTests.CatalogOver(_db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(_db));
+        _sut = new WorkflowService(_db, _db.WorkflowStore(), WorkflowContextForTests.EditorFor(_db, blocks), WorkflowContextForTests.CatalogOver(_db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(_db));
     }
 
     public void Dispose() => _db.Dispose();

@@ -1,12 +1,14 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
+using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Devices.ModelFindings;
 
@@ -52,49 +54,42 @@ public static class AutomationHoldSettlement
             Automation.Holds.Any(hold => hold.Reason == reason) ? null : Place.SingleOrDefault(hold => hold.Reason == reason)?.Fact;
     }
 
-    internal static async Task<IReadOnlyList<HoldChange>> SettleLockingClosureAsync(ReeveDbContext db,
+    internal static async Task<IReadOnlyList<HoldChange>> SettleLockedAsync(ReeveDbContext db, IBusinessEvents events,
         IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
-        Func<Guid, string?>? nameOf = null) =>
-        (await SettleLockedAsync(db, automationIds, settling, now, cancellationToken, nameOf, null).ConfigureAwait(false)).Changes;
+        Func<Guid, string?>? nameOf = null)
+    {
+        if (automationIds.Count == 0) return [];
+        await using var write = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken,
+            () => DeviceModelLock.TakeAsync(db, cancellationToken)).ConfigureAwait(false);
+        var settlement = await SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, null, nameOf, null)
+            .ConfigureAwait(false);
+        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return settlement.Changes;
+    }
 
-    internal static async Task<IReadOnlyList<HoldChange>> SettleAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
-        HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
+    internal static async Task<IReadOnlyList<HoldChange>> SettleAsync(ReeveDbContext db, IBusinessEvents events,
+        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
         WorkflowClosureLookup? closures = null, Func<Guid, string?>? nameOf = null) =>
-        (await SettleRowsAsync(db, automationIds, settling, now, cancellationToken, closures, nameOf, null).ConfigureAwait(false)).Changes;
+        (await SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, closures, nameOf, null).ConfigureAwait(false))
+        .Changes;
 
-    internal static async Task<(IReadOnlyList<HoldChange> Changes, IReadOnlyList<DisabledAutomationInfo> Held)> PlaceWorkflowInputsAsync(
-        ReeveDbContext db, Guid workflowId, string? previousInputs, DateTimeOffset now, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<DisabledAutomationInfo>> PlaceWorkflowInputsAsync(ReeveDbContext db, IBusinessEvents events,
+        Guid workflowId, string? previousInputs, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var automationIds = await db.Automations.AsNoTracking().Where(automation => automation.WorkflowId == workflowId)
             .Select(automation => automation.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var settlement = await SettleLockedAsync(db, automationIds, HoldSettling.PlaceOnly, now, cancellationToken, null,
+        var settlement = await SettleRowsAsync(db, events, automationIds, HoldSettling.PlaceOnly, now, cancellationToken, null, null,
             new InputsPublish(workflowId, previousInputs)).ConfigureAwait(false);
-        var held = settlement.Plans
+        return settlement.Plans
             .Where(plan => plan.Automation.IsEnabled)
             .Select(plan => plan.NewHoldOf(AutomationDisabledReasons.WorkflowInputsChanged) is { } hold
                 ? new DisabledAutomationInfo(plan.Automation.Id, plan.Automation.Name, hold.Detail!)
                 : null)
             .OfType<DisabledAutomationInfo>().ToArray();
-        return (settlement.Changes, held);
     }
 
-    private static async Task<Settlement> SettleLockedAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
-        HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken, Func<Guid, string?>? nameOf,
-        InputsPublish? publish)
-    {
-        if (automationIds.Count == 0) return new Settlement([], []);
-        var roots = await db.Automations.AsNoTracking().Where(automation => automationIds.Contains(automation.Id))
-            .Select(automation => automation.WorkflowId).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
-        await using var write = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken,
-            () => DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, roots, cancellationToken)).ConfigureAwait(false);
-        var settlement = await SettleRowsAsync(db, automationIds, settling, now, cancellationToken, null, nameOf, publish)
-            .ConfigureAwait(false);
-        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return settlement;
-    }
-
-    private static async Task<Settlement> SettleRowsAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
-        HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
+    private static async Task<Settlement> SettleRowsAsync(ReeveDbContext db, IBusinessEvents events,
+        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
         WorkflowClosureLookup? closures, Func<Guid, string?>? nameOf, InputsPublish? publish)
     {
         if (automationIds.Count == 0) return new Settlement([], []);
@@ -106,7 +101,7 @@ public static class AutomationHoldSettlement
             await WriteAsync(db, plan, now, cancellationToken).ConfigureAwait(false);
         var runningAfter = await RunningAsync(db, automationIds, cancellationToken).ConfigureAwait(false);
         var changes = plans.Select(plan => ChangeOf(plan, runningBefore, runningAfter, now)).OfType<HoldChange>().ToArray();
-        await NoteRunChangesAsync(db, changes, now, cancellationToken).ConfigureAwait(false);
+        await NoteChangesAsync(db, events, changes, publish?.WorkflowId, now, cancellationToken).ConfigureAwait(false);
         await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new Settlement(plans, changes);
     }
@@ -242,6 +237,22 @@ public static class AutomationHoldSettlement
         };
     }
 
+    private static async Task NoteChangesAsync(ReeveDbContext db, IBusinessEvents events, IReadOnlyCollection<HoldChange> changes,
+        Guid? publishedWorkflowId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (changes.Count == 0) return;
+        await NoteRunChangesAsync(db, changes, now, cancellationToken).ConfigureAwait(false);
+        foreach (var change in changes)
+        {
+            if (AuditOf(change, publishedWorkflowId) is { } entry)
+                db.AuditEntries.Add(AuditWriter.Entity(entry, now));
+        }
+
+        events.Raise(db, new AutomationHoldsChanged([.. changes.Select(change => change.AutomationId)],
+            [.. changes.OfType<HoldChange.Resumed>().Select(change => change.AutomationId)], now));
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task NoteRunChangesAsync(ReeveDbContext db, IReadOnlyCollection<HoldChange> changes, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -249,10 +260,28 @@ public static class AutomationHoldSettlement
         if (changed.Length == 0) return;
         foreach (var automation in await db.Automations.Where(item => changed.Contains(item.Id)).ToListAsync(cancellationToken).ConfigureAwait(false))
             automation.NoteRunChange(now);
-        foreach (var resumed in changes.OfType<HoldChange.Resumed>())
-            db.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), null, "automation.resumed", "Automation",
-                $"automation.resumed on Automation ({resumed.AutomationId})",
-                JsonSerializer.Serialize(new { Reason = string.Join(", ", resumed.LiftedReasons) }), now));
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static AuditEntry? AuditOf(HoldChange change, Guid? publishedWorkflowId) => change switch
+    {
+        HoldChange.Stopped stopped => new AuditEntry(null, "automation.disabled", "Automation", stopped.AutomationId,
+            DisabledDetails(stopped.Holds, publishedWorkflowId)),
+        HoldChange.Resumed resumed => new AuditEntry(null, "automation.resumed", "Automation", resumed.AutomationId,
+            new { Reason = string.Join(", ", resumed.LiftedReasons) }),
+        HoldChange.Reworded => null,
+        _ => throw new InvalidOperationException($"The hold change {change.GetType().Name} has no audit rule."),
+    };
+
+    private static object DisabledDetails(IReadOnlyList<AutomationHoldFact> holds, Guid? workflowId)
+    {
+        var reason = string.Join(", ", holds.Select(hold => hold.Reason));
+        var detail = string.Join("; ", holds.Select(hold => hold.Detail).OfType<string>());
+        return (workflowId, detail) switch
+        {
+            ({ } workflow, not "") => new { Reason = reason, WorkflowId = workflow, Detail = detail },
+            ({ } workflow, _) => new { Reason = reason, WorkflowId = workflow },
+            (null, not "") => new { Reason = reason, Detail = detail },
+            _ => new { Reason = reason },
+        };
     }
 }

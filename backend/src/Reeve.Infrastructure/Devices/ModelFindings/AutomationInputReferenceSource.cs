@@ -22,9 +22,9 @@ public sealed class AutomationInputReferenceSource(ReeveDbContext db, WorkflowDb
         return (await ReadAsync(automations, cancellationToken)).Where(reference => reference.DeviceId == deviceId).ToArray();
     }
 
-    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
-        var automations = await db.Automations.AsNoTracking().Where(automation => automation.Id == objectId)
+        var automations = await db.Automations.AsNoTracking().Where(automation => objectIds.Contains(automation.Id))
             .Select(automation => new BoundAutomation(automation.Id, automation.WorkflowId, automation.InputParametersJson)).ToListAsync(cancellationToken);
         return await ReadAsync(automations, cancellationToken);
     }

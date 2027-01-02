@@ -47,7 +47,7 @@ public sealed class WorkflowScriptingSwitchServiceTests
             db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks),
             clock, blocks, Substitute.For<IAuditWriter>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
+            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
             capabilities, WorkflowContextForTests.CompanionsFor(db));
     }

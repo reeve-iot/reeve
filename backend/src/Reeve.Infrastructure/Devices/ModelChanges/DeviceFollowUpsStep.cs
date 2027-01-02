@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Devices.ModelChanges;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Devices.MissingReferences;
@@ -19,7 +18,9 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
         ("automation holds", (services, stop) =>
             services.GetRequiredService<AutomationHoldSweep>().RunAsync(stop)),
         ("device alerts", (services, stop) =>
-            services.GetRequiredService<IDeviceModelAlerts>().ReconcileAsync(stop)),
+            services.GetRequiredService<BrokenDependencyAlerts>().ReconcileAsync(stop)),
+        ("disabled-automation alerts", (services, stop) =>
+            services.GetRequiredService<DisabledAutomationAlerts>().ReconcileAsync(stop)),
         ("stuck-collapse alerts", (services, stop) =>
             services.GetRequiredService<ICollapseStuckAlerts>().ReconcileAsync(stop)),
         ("removed-device reference alerts", (services, stop) =>

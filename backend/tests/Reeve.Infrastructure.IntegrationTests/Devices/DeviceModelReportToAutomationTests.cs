@@ -160,6 +160,7 @@ public sealed class DeviceModelReportToAutomationTests
         services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
         services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
         services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
+        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings.RecordedEvents());
         services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
         services.AddSingleton(clock);
         services.AddSingleton(TimeProvider.System);

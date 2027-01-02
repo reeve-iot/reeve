@@ -28,14 +28,14 @@ public sealed class BabyMonitorProfileReferenceSourceTests
         var source = new BabyMonitorProfileReferenceSource(db);
 
         var byDevice = await source.ReadForDeviceAsync(camera.Id, CancellationToken.None);
-        var byObject = await source.ReadForObjectAsync(named.Id, CancellationToken.None);
+        var byObject = await source.ReadForObjectsAsync([named.Id], CancellationToken.None);
 
         byDevice.Should().ContainSingle().Which.Should().Be(
             new DeviceReference("babymonitor", named.Id, "camera", camera.Id, null, null, null, DeviceReferenceKind.Device));
         byObject.Should().Equal(byDevice);
         (await source.ReadForDeviceAsync(other.Id, CancellationToken.None)).Single().ObjectId.Should().Be(elsewhere.Id);
-        (await source.ReadForObjectAsync(orphan.Id, CancellationToken.None)).Should().BeEmpty("a deleted camera leaves nothing to report");
-        (await source.ReadForObjectAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+        (await source.ReadForObjectsAsync([orphan.Id], CancellationToken.None)).Should().BeEmpty("a deleted camera leaves nothing to report");
+        (await source.ReadForObjectsAsync([Guid.NewGuid()], CancellationToken.None)).Should().BeEmpty();
     }
 
     private static BabyMonitorProfile Profile(Guid creator, Guid camera, string name, DateTimeOffset now)

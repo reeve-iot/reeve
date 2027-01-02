@@ -1,9 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Alerts;
 using Reeve.Application.Auditing;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
@@ -60,18 +58,16 @@ public sealed class AutomationHoldSettlementTests
     public async Task The_alert_of_a_second_hold_names_both_causes_in_one_fixed_order()
     {
         var stage = await SeedAsync();
-        var registry = Substitute.For<IAlertRegistry>();
+        var events = new RecordedEvents();
         await AddErrorAsync(stage);
-        await SweepAsync(stage, registry);
+        await SweepAsync(stage, events);
         await RemoveTriggerDeviceAsync(stage);
 
-        await SweepAsync(stage, registry);
+        await SweepAsync(stage, events);
 
-        var raised = registry.ReceivedCalls().Select(call => call.GetArguments()[0]).OfType<AlertRaiseRequest>().ToList();
-        raised.Should().HaveCount(2);
-        raised[0].OnlyWhileOpen.Should().BeFalse();
-        raised[1].OnlyWhileOpen.Should().BeTrue("a further cause does not report the stop again");
-        var message = raised[1].Payload.Message;
+        await using var db = Open(stage);
+        await events.DeliverAsync(db, Now);
+        var message = (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Message;
         message.Should().Contain("Hall lamp").And.Contain("Missing feature");
         message.IndexOf("Hall lamp", StringComparison.Ordinal).Should().BeLessThan(message.IndexOf("Missing feature", StringComparison.Ordinal));
     }
@@ -91,13 +87,10 @@ public sealed class AutomationHoldSettlementTests
                 ranDuringTheScan = await RunsAsync(stage);
                 await AddErrorAsync(stage);
             });
-        var alerts = Substitute.For<IDeviceModelAlerts>();
-        var reported = new List<HoldChange>();
-        alerts.AutomationHoldsChangedAsync(Arg.Do<IReadOnlyCollection<HoldChange>>(reported.AddRange), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        var events = new RecordedEvents();
         await using var db = Open(stage);
 
-        await ServiceOver(db, revalidator, alerts).UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+        await ServiceOver(db, revalidator, events).UpdateAutomationAsync(stage.UserId, stage.AutomationId,
             new UpdateAutomationRequest("Auto", null, stage.WorkflowId, null, Triggers:
             [
                 new UpdateAutomationTriggerItem(null, BuiltInTriggerTypes.StateChange,
@@ -105,7 +98,7 @@ public sealed class AutomationHoldSettlementTests
             ]));
 
         ranDuringTheScan.Should().BeFalse();
-        reported.Should().NotContain(change => change is HoldChange.Resumed);
+        events.Of<AutomationHoldsChanged>().SelectMany(happened => happened.Resumed).Should().BeEmpty();
         (await ResumedAuditRowsAsync(stage)).Should().Be(0);
         await using var check = Open(stage);
         (await check.StoredAutomationAsync(stage.AutomationId)).HeldFor().Should().Equal(Model);
@@ -120,7 +113,7 @@ public sealed class AutomationHoldSettlementTests
         (await RunsAsync(stage)).Should().BeFalse();
         await using var db = Open(stage);
 
-        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>())
+        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>())
             .DeleteTriggerAsync(stage.UserId, stage.AutomationId, stage.TriggerId);
 
         (await RunsAsync(stage)).Should().BeTrue();
@@ -139,7 +132,7 @@ public sealed class AutomationHoldSettlementTests
             .Do(_ => caller.Cancel());
         await using var db = Open(stage);
 
-        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), auditWriter)
+        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter)
             .DeleteTriggerAsync(stage.UserId, stage.AutomationId, stage.TriggerId, caller.Token);
 
         caller.IsCancellationRequested.Should().BeTrue();
@@ -264,16 +257,13 @@ public sealed class AutomationHoldSettlementTests
         await db.SaveChangesAsync();
     }
 
-    private static async Task<IReadOnlyList<HoldChange>> SweepAsync(Stage stage, IAlertRegistry? registry = null)
+    private static async Task<IReadOnlyList<HoldChange>> SweepAsync(Stage stage, RecordedEvents? events = null)
     {
         await using var db = Open(stage);
         var clock = new TestClock(Now);
-        IDeviceModelAlerts alerts = registry is null
-            ? Substitute.For<IDeviceModelAlerts>()
-            : new DeviceModelAlerts(new EfDeviceModelFindingStore(db), registry, Substitute.For<IAuditWriter>(), clock,
-                NullLogger<DeviceModelAlerts>.Instance);
         var devices = DeviceState.Load([], DeviceState.Load([new DeviceRow(stage.TriggerDevice, "Hall lamp", "Light", null, [])]));
-        return await new AutomationHoldSweep(db, alerts, new FakeConfigView<DeviceState>(devices), clock).RunAsync(CancellationToken.None);
+        return await new AutomationHoldSweep(db, events ?? new RecordedEvents(), new FakeConfigView<DeviceState>(devices), clock)
+            .RunAsync(CancellationToken.None);
     }
 
     private static Task<DeviceModelReconcileResult> ScanBrokenAsync(ReeveDbContext db, Stage stage)
@@ -281,20 +271,21 @@ public sealed class AutomationHoldSettlementTests
         var reference = new DeviceReference("automation", stage.AutomationId, "trigger:one", stage.OtherDevice, "light.x", null, null,
             DeviceReferenceKind.StateRead);
         var key = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        return new EfDeviceModelFindingStore(db).ReconcileDeviceAsync(stage.OtherDevice, (_, _) => Task.FromResult(
+        return new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(stage.OtherDevice, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { key },
                 [new DeviceModelFindingProposal(reference, "device.capability.missing", FindingSeverity.Error, "Missing feature.")],
                 ScanScope.References)), null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
     }
 
     private static async Task SwitchOffAsync(ReeveDbContext db, Stage stage) =>
-        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>())
+        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>())
             .SetEnabledAsync(stage.UserId, stage.AutomationId, false);
 
-    private static AutomationService ServiceOver(ReeveDbContext db, IDeviceModelRevalidator revalidator, IDeviceModelAlerts alerts,
+    private static AutomationService ServiceOver(ReeveDbContext db, IDeviceModelRevalidator revalidator,
+        Reeve.Infrastructure.BusinessEvents.IBusinessEvents events,
         IAuditWriter? auditWriter = null) =>
         new(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
-            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, alerts: alerts,
+            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, events: events,
             auditWriter: auditWriter ?? Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
 
     private static async Task<bool> RunsAsync(Stage stage)

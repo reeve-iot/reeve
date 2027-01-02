@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts;
@@ -79,21 +78,21 @@ public sealed class AutomationClosureBlockingTests
         RaiseOnAsync(stage.Db, stage.Device, workflowId, settling);
 
     private static Task<DeviceModelReconcileResult> RaiseOnAsync(ReeveDbContext db, Guid device, Guid workflowId, HoldSettling settling = HoldSettling.PlaceAndLift) =>
-        new EfDeviceModelFindingStore(db).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
+        new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(),
                 [new DeviceModelFindingProposal(new DeviceReference("workflow", workflowId, "node:n1:light.x", device, "light.x", null, null,
                     DeviceReferenceKind.StateRead), "device.capability.missing", FindingSeverity.Error, "Missing")],
                 ScanScope.References)), null, Now, settling, CancellationToken.None);
 
     private static Task<DeviceModelReconcileResult> RaiseWithAsync(ReeveDbContext db, Guid device, Guid workflowId, string message, DateTimeOffset at) =>
-        new EfDeviceModelFindingStore(db).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
+        new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(),
                 [new DeviceModelFindingProposal(new DeviceReference("workflow", workflowId, "node:n1:light.x", device, "light.x", null, null,
                     DeviceReferenceKind.StateRead), "device.capability.missing", FindingSeverity.Error, message)],
                 ScanScope.References)), null, at, HoldSettling.PlaceAndLift, CancellationToken.None);
 
     private static Task<DeviceModelReconcileResult> ClearAsync(Stage stage, HoldSettling settling = HoldSettling.PlaceAndLift) =>
-        new EfDeviceModelFindingStore(stage.Db).ReconcileDeviceAsync(stage.Device, (_, _) => Task.FromResult(
+        new EfDeviceModelFindingStore(stage.Db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(stage.Device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.Complete)),
             null, Now, settling, CancellationToken.None);
 
@@ -105,7 +104,7 @@ public sealed class AutomationClosureBlockingTests
 
     private static AutomationService ServiceOver(ReeveDbContext db)
     {
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     [Fact]
@@ -207,7 +206,7 @@ public sealed class AutomationClosureBlockingTests
 
         var placed = await ClearAsync(stage, HoldSettling.PlaceOnly);
         var held = await StoredAsync(stage, chain.OfParent);
-        await RevalidatorOver(stage.Db, Substitute.For<IDeviceModelAlerts>()).ReapplyBlockingAsync(chain.Grandchild, CancellationToken.None);
+        await RevalidatorOver(stage.Db).ReapplyBlockingAsync(chain.Grandchild, CancellationToken.None);
 
         placed.Changes.Should().BeEmpty();
         held.Holds.Should().ContainSingle();
@@ -273,11 +272,11 @@ public sealed class AutomationClosureBlockingTests
         AutomationRun.RunsNow(await StoredAsync(stage, automation)).Should().Be(!blocks);
     }
 
-    private static DeviceModelRevalidator RevalidatorOver(ReeveDbContext db, IDeviceModelAlerts alerts)
+    private static DeviceModelRevalidator RevalidatorOver(ReeveDbContext db, RecordedEvents? events = null)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [], clock, NullLogger<DeviceModelRevalidator>.Instance, alerts);
+        return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events ?? new RecordedEvents()), [], clock);
     }
 
     private static Task PublishTextAsync(ReeveDbContext db, Guid workflowId, string definition) =>
@@ -305,17 +304,15 @@ public sealed class AutomationClosureBlockingTests
         var automation = await AutomationAsync(stage, await WorkflowAsync(stage, Calls(middle)));
         await RaiseAsync(stage, grandchild);
         AutomationRun.RunsNow(await StoredAsync(stage, automation)).Should().BeTrue("the error is not in its closure yet");
-        var alerts = Substitute.For<IDeviceModelAlerts>();
+        var events = new RecordedEvents();
 
         await PublishTextAsync(stage.Db, middle, Calls(grandchild));
-        await WorkflowPublishModelRescanner.RescanDependentsAsync(stage.Db, RevalidatorOver(stage.Db, alerts), middle, CancellationToken.None);
+        await WorkflowPublishModelRescanner.RescanDependentsAsync(stage.Db, RevalidatorOver(stage.Db, events), middle, CancellationToken.None);
 
         var stored = await StoredAsync(stage, automation);
         stored.Holds.Select(hold => hold.Reason).Should().Equal(AutomationDisabledReasons.DeviceModel);
         (await AutomationModelBlock.CountAsync(stage.Db, [automation.Id], CancellationToken.None)).Should().NotBeEmpty();
-        await alerts.Received(1).AutomationHoldsChangedAsync(
-            Arg.Is<IReadOnlyCollection<HoldChange>>(list => list.OfType<HoldChange.Stopped>().Select(item => item.AutomationId).SequenceEqual(new[] { automation.Id })),
-            null, Arg.Any<CancellationToken>());
+        events.Of<AutomationHoldsChanged>().Should().ContainSingle().Which.AutomationIds.Should().Equal(automation.Id);
     }
 
     [Fact]
@@ -327,7 +324,7 @@ public sealed class AutomationClosureBlockingTests
         AutomationRun.RunsNow(await StoredAsync(stage, chain.OfParent)).Should().BeFalse();
 
         await PublishTextAsync(stage.Db, chain.Child, "{}");
-        await WorkflowPublishModelRescanner.RescanDependentsAsync(stage.Db, RevalidatorOver(stage.Db, Substitute.For<IDeviceModelAlerts>()), chain.Child, CancellationToken.None);
+        await WorkflowPublishModelRescanner.RescanDependentsAsync(stage.Db, RevalidatorOver(stage.Db), chain.Child, CancellationToken.None);
 
         foreach (var automation in new[] { chain.OfParent, chain.OfChild })
         {
@@ -352,7 +349,7 @@ public sealed class AutomationClosureBlockingTests
         AutomationRun.RunsNow(await StoredAsync(stage, automation)).Should().BeFalse();
 
         await DeleteWorkflowRowsAsync(stage.Db, middle);
-        await RevalidatorOver(stage.Db, Substitute.For<IDeviceModelAlerts>()).ReapplyBlockingAsync(middle, CancellationToken.None);
+        await RevalidatorOver(stage.Db).ReapplyBlockingAsync(middle, CancellationToken.None);
 
         var stored = await StoredAsync(stage, automation);
         (AutomationRun.RunsNow(stored), stored.Holds.Count).Should().Be((true, 0));
@@ -366,7 +363,7 @@ public sealed class AutomationClosureBlockingTests
         var chain = await ChainAsync(stage);
         var before = (await StoredAsync(stage, chain.Unrelated)).UpdatedAtUtc;
 
-        await RevalidatorOver(stage.Db, Substitute.For<IDeviceModelAlerts>()).ReapplyBlockingAsync(chain.Grandchild, CancellationToken.None);
+        await RevalidatorOver(stage.Db).ReapplyBlockingAsync(chain.Grandchild, CancellationToken.None);
 
         var stored = await StoredAsync(stage, chain.Unrelated);
         (AutomationRun.RunsNow(stored), stored.UpdatedAtUtc).Should().Be((true, before));
@@ -452,7 +449,7 @@ public sealed class AutomationClosureBlockingTests
 
         await using var applyDb = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
         var pid = await ModelFindingSaveScanTests.PinnedPidAsync(applyDb);
-        var apply = Task.Run(() => new EfDeviceModelFindingStore(applyDb).ReapplyBlockingAsync(caller, Now, CancellationToken.None));
+        var apply = Task.Run(() => new EfDeviceModelFindingStore(applyDb, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReapplyBlockingAsync(caller, Now, CancellationToken.None));
         var first = await Task.WhenAny(apply, ModelFindingSaveScanTests.WaitingOnAdvisoryLockAsync(stage.DbName, pid));
         scanGate.Release.TrySetResult();
         await scan;
@@ -460,39 +457,5 @@ public sealed class AutomationClosureBlockingTests
 
         first.Should().NotBeSameAs(apply, "the re-apply must wait for the new callee's lock");
         AutomationRun.RunsNow(await StoredAsync(stage, automation)).Should().BeFalse("the new callee has an open Error");
-    }
-
-    [Fact]
-    public async Task The_closure_is_locked_in_one_ascending_batch_even_when_a_publish_adds_a_lower_callee_meanwhile()
-    {
-        await using var stage = await ArrangeAsync(nameof(The_closure_is_locked_in_one_ascending_batch_even_when_a_publish_adds_a_lower_callee_meanwhile));
-        var ids = new[] { Guid.NewGuid(), Guid.NewGuid() }.Order().ToArray();
-        var lower = await WorkflowAsync(stage, id: ids[0]);
-        var higher = await WorkflowAsync(stage, id: ids[1]);
-        using var recorder = new AdvisoryLockWatch(afterFirstAcquired: () => PublishTextAsync(stage.Db, higher, Calls(lower)));
-        await using var db = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
-        await using var transaction = await db.Database.BeginTransactionAsync();
-
-        await recorder.RunAsync(() => DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, [higher], CancellationToken.None));
-
-        var locked = recorder.Acquired.Select(key => new[] { lower, higher }.Single(id => DeviceModelAdvisoryLocks.WorkflowKey(id).Equals(key))).ToList();
-        locked.Should().Contain(higher);
-        locked.Should().BeInAscendingOrder("a second pass for the callee the publish added would take a lower id while a higher one is held");
-    }
-
-    [Fact]
-    public async Task A_closure_whose_callee_has_the_lower_id_is_locked_callee_first()
-    {
-        await using var stage = await ArrangeAsync(nameof(A_closure_whose_callee_has_the_lower_id_is_locked_callee_first));
-        var ids = new[] { Guid.NewGuid(), Guid.NewGuid() }.Order().ToArray();
-        var lower = await WorkflowAsync(stage, id: ids[0]);
-        var higher = await WorkflowAsync(stage, Calls(lower), ids[1]);
-        using var recorder = new AdvisoryLockWatch();
-        await using var db = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
-        await using var transaction = await db.Database.BeginTransactionAsync();
-
-        await recorder.RunAsync(() => DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, [higher], CancellationToken.None));
-
-        recorder.Acquired.Should().Equal(DeviceModelAdvisoryLocks.WorkflowKey(lower), DeviceModelAdvisoryLocks.WorkflowKey(higher));
     }
 }

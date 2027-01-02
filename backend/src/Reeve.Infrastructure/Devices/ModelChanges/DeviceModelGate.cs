@@ -202,7 +202,7 @@ public sealed class DeviceModelGate(
         var renumbered = deltas is null || replacedCount > 0 ? new Dictionary<ChannelRenumberKey, int?>()
             : ChannelRenumberMapReader.Read(deltas, eventId!.Value, null);
         if (renumbered.Values.Any(number => number is not null))
-            await DeviceModelAdvisoryLocks.AcquireAsync(db, [snapshot.Device], cancellationToken).ConfigureAwait(false);
+            await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         return (eventId, deltas, renumbered);
     }
 

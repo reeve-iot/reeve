@@ -41,7 +41,7 @@ public sealed class UtilityMeterFindingScanTests
 
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new UtilityMeterReferenceSource(db)], clock, NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), [new UtilityMeterReferenceSource(db)], clock);
         var meters = new UtilityMeterService(db, clock, TestAccessContexts.Create(db), revalidator,
             new PluginDeletionMeterSourceGuard(db), Substitute.For<Reeve.Application.Devices.IDeviceService>());
         return new Stage(db, revalidator, meters, device.Id, source.Id);

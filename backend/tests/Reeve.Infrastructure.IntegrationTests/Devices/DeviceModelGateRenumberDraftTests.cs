@@ -143,6 +143,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
         services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
         services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
+        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings.RecordedEvents());
         services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
         services.AddScoped<IDeviceReferenceSource, SceneActionReferenceSource>();
         services.AddScoped<IDeviceReferenceSource, ChannelLabelReferenceSource>();
@@ -440,18 +441,18 @@ public sealed class DeviceModelGateRenumberDraftTests
     }
 
     [Fact]
-    public async Task The_gate_holds_no_device_row_while_it_waits_for_a_workflow_advisory_lock()
+    public async Task The_gate_holds_no_device_row_while_it_waits_for_the_model_lock()
     {
-        var rig = await SeedAsync(nameof(The_gate_holds_no_device_row_while_it_waits_for_a_workflow_advisory_lock));
+        var rig = await SeedAsync(nameof(The_gate_holds_no_device_row_while_it_waits_for_the_model_lock));
         await using var holder = Open(rig);
         await using var hold = await holder.Database.BeginTransactionAsync();
-        await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(holder, [rig.Drafted], CancellationToken.None);
+        await DeviceModelLock.TakeAsync(holder, CancellationToken.None);
         await using var db = Open(rig);
 
         var apply = RenumberAsync(db, rig);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(rig.Name, apply);
 
-        apply.IsCompleted.Should().BeFalse("a scan or an operator write holds the workflow advisory lock");
+        apply.IsCompleted.Should().BeFalse("a scan or an operator write holds the model lock");
         (await AutomationLockProbe.RowIsFreeAsync(rig.Name, "core.logical_devices", rig.DeviceId))
             .Should().BeTrue("advisory locks rank above the device row");
         (await AutomationLockProbe.RowIsFreeAsync(rig.Name, "automation.automations", rig.Automation))
@@ -465,10 +466,9 @@ public sealed class DeviceModelGateRenumberDraftTests
     public async Task A_draft_that_gains_the_device_while_the_gate_is_locking_is_left_for_the_operator()
     {
         var rig = await SeedAsync(nameof(A_draft_that_gains_the_device_while_the_gate_is_locking_is_left_for_the_operator));
-        var workflowLock = DeviceModelAdvisoryLocks.WorkflowKey(rig.Drafted);
-        using var park = new AdvisoryLockWatch(key => key.Equals(workflowLock));
-        await using var db = Open(rig);
-        var apply = park.RunAsync(() => RenumberAsync(db, rig));
+        var park = new ParkOnCommand(ParkOnCommand.LocksAutomationRows);
+        await using var db = Open(rig, park);
+        var apply = RenumberAsync(db, rig);
         await park.Parked.WaitAsync(Bound);
         Guid late;
         await using (var other = Open(rig))

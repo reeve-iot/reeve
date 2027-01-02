@@ -22,8 +22,8 @@ public sealed class UtilityMeterReferenceSource(ReeveDbContext db) : IDeviceRefe
     public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Guid>>([]);
 
-    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken) =>
-        await ToReferencesAsync(await db.UtilityMeters.AsNoTracking().Where(meter => meter.Id == objectId)
+    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken) =>
+        await ToReferencesAsync(await db.UtilityMeters.AsNoTracking().Where(meter => objectIds.Contains(meter.Id))
             .ToListAsync(cancellationToken), cancellationToken);
 
     private async Task<IReadOnlyList<DeviceReference>> ToReferencesAsync(IReadOnlyList<UtilityMeter> meters, CancellationToken cancellationToken)
