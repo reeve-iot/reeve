@@ -31,7 +31,6 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
         .Options);
-    private readonly ILogicalDeviceRealtimeNotifier notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
     private readonly Guid managerId = Guid.NewGuid();
     private readonly Guid switchId = Guid.NewGuid();
     private readonly Guid vacuumId = Guid.NewGuid();
@@ -57,9 +56,9 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
         authz.GetEffectiveDeviceAccessAsync(managerId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => new EffectiveDeviceAccessResponse(call.ArgAt<Guid>(1), true, true, "RolePermissions", null));
         service = new LogicalDeviceService(
-            db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now), notifier,
+            db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
             NullLogger<LogicalDeviceService>.Instance, accessor, authz,
-            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
+            Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
 
     public void Dispose() => db.Dispose();
@@ -87,7 +86,7 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_quick_action_the_device_declares_is_stored_and_announced()
+    public async Task A_quick_action_the_device_declares_is_stored_and_audited()
     {
         await service.SetBasicTilePreferencesAsync(switchId, Preferences("switch.channels[1].isOn", BasicTileStateLineDto.FromKeys(["switch.channels[0].isOn"])));
 
@@ -95,8 +94,23 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
         stored.Should().NotBeNull();
         stored!.QuickAction.Should().Be("switch.channels[1].isOn");
         stored.StateLine.Should().Equal("switch.channels[0].isOn");
-        await notifier.Received(1).NotifyLogicalDeviceChangedAsync(Arg.Any<LogicalDeviceChangedEvent>(), Arg.Any<CancellationToken>());
         db.AuditEntries.Should().ContainSingle(entry => entry.EventType == "devices.basic_tile_preferences.updated");
+    }
+
+    [Fact]
+    public async Task An_offline_device_still_accepts_what_it_declared_and_refuses_the_rest()
+    {
+        var device = await db.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == switchId);
+        device.RecordSourceHealth(device.Sources.Single().Id, Reeve.Domain.Entities.SourceHealth.Offline, Now);
+        await db.SaveChangesAsync();
+
+        await service.SetBasicTilePreferencesAsync(
+            switchId, Preferences("switch.channels[1].isOn", BasicTileStateLineDto.FromKeys(["switch.channels[0].isOn"])));
+        var undeclared = () => service.SetBasicTilePreferencesAsync(switchId, Preferences("switch.channels[7].isOn"));
+
+        await undeclared.Should().ThrowAsync<BasicTilePreferencesRejectedException>();
+        (await db.LogicalDevices.SingleAsync(found => found.Id == switchId)).BasicTilePreferences!.QuickAction
+            .Should().Be("switch.channels[1].isOn");
     }
 
     [Fact]

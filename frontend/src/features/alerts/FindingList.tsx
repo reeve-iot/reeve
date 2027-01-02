@@ -3,10 +3,10 @@ import { Link as RouterLink } from 'react-router-dom'
 import { Alert as MuiAlert, Link, Stack, Typography } from '@mui/material'
 import type { DeviceModelFinding, FindingObjectType } from '../../contracts/alertContracts'
 import { FINDING_OBJECT_LABELS, findingEditorRoute } from './findingLinks'
-import type { FindingSource } from './findingPush'
+import type { FindingSource } from './useModelFindings'
 import { useCanViewModelFindings, useModelFindings } from './useModelFindings'
 
-export type { FindingSource } from './findingPush'
+export type { FindingSource } from './useModelFindings'
 
 const TOUCH_TARGET = 44
 const TOUCH_AREA = { content: '""', position: 'absolute', left: 0, right: 0, top: '50%', height: '100%', minHeight: TOUCH_TARGET, transform: 'translateY(-50%)' } as const

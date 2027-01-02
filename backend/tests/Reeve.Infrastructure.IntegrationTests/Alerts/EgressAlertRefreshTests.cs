@@ -27,7 +27,7 @@ public sealed class EgressAlertRefreshTests
     public async Task A_refresh_replaces_the_set_with_the_active_egress_alerts_in_the_table()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var store = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var store = new EfAlertRegistry(db);
         var active = Denial("open.example");
         var cleared = Denial("cleared.example");
         await store.RaiseAsync(active);

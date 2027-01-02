@@ -39,7 +39,8 @@ internal sealed class LinkedClusterBuses
             throw new NotSupportedException("The linked buses have no replica ids to publish to.");
 
         public IDisposable Subscribe<T>(
-            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null)
+            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null,
+            Func<CancellationToken, Task>? onMessagesLost = null)
         {
             var messages = new SerialQueue<string>(
                 (json, ended) => handler(JsonSerializer.Deserialize<T>(json, ClusterBus.JsonOptions)!, ended), (_, _) => { });

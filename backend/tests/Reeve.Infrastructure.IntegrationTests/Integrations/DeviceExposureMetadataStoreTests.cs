@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -106,7 +107,7 @@ public sealed class DeviceExposureMetadataStoreTests
 
         var services = new ServiceCollection();
         var connection = TestDbContextFactory.ConnectionStringForTestDatabase(database);
-        services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connection));
+        services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connection).UseTimescaleDb());
         services.AddSingleton<ISystemClock>(new TestClock(At));
         services.AddScoped<IDeviceExposureMetadataStore, SqlDeviceExposureMetadataStore>();
         return new World(services.BuildServiceProvider(), deviceId, instanceId);

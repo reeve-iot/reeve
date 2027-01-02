@@ -1,3 +1,4 @@
+import { workloadQueryKeys } from '../queryKeys'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -28,7 +29,7 @@ export function WorkloadOrphansCard() {
   const [pendingForeign, setPendingForeign] = useState<WorkloadOrphan | null>(null)
 
   const orphansQuery = useQuery({
-    queryKey: ['workloads', 'orphans'],
+    queryKey: workloadQueryKeys.orphans,
     queryFn: ({ signal }) => apiClient.workloads.orphans(signal),
     retry: false,
   })

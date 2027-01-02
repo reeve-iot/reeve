@@ -1,10 +1,7 @@
-import { useEffect } from 'react'
-import { replaceEqualDeep, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { replaceEqualDeep, type QueryClient } from '@tanstack/react-query'
 import { helperValueChangedEventSchema } from '../../contracts/generated/automations'
 import { helperEvaluationStatusSchema, type Helper } from '../../contracts/helperContracts'
-import { subscribeToAdminHub } from '../../lib/adminHub'
 import { queryKeys } from '../../lib/queryKeys'
-import { useHasAnyPermission } from '../auth/authStore'
 import { latestHelperChanges } from './latestHelperChanges'
 
 type HelperData = Helper | Helper[] | undefined
@@ -34,7 +31,7 @@ export const helperQueryOptions = {
   structuralSharing: (previous: unknown, next: unknown) => replaceEqualDeep(previous, overlay(next as HelperData)),
 }
 
-function receive(queryClient: QueryClient, payload: unknown) {
+export function receiveHelperValue(queryClient: QueryClient, payload: unknown): void {
   const parsed = helperValueChangedEventSchema.safeParse(payload)
   if (!parsed.success) return
   const change = parsed.data
@@ -46,44 +43,13 @@ function receive(queryClient: QueryClient, payload: unknown) {
   }
 }
 
-function listen(queryClient: QueryClient): () => void {
-  const subscribedAt = Date.now()
-  return subscribeToAdminHub(
-    ['HelperValueChanged'],
-    (payload) => receive(queryClient, payload),
-    ({ firstStart }) => {
-      latestHelperChanges.clear()
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.helpersAll,
-        predicate: (query) => !firstStart || query.state.dataUpdatedAt < subscribedAt,
-      })
-    },
-  )
+export function forgetHelperValues(): void {
+  latestHelperChanges.clear()
 }
 
-type Shared = { readers: number; release: () => void }
-const sharedByClient = new WeakMap<QueryClient, Shared>()
-
-export function subscribe(queryClient: QueryClient): () => void {
-  const shared = sharedByClient.get(queryClient)
-  const entry = shared ?? { readers: 0, release: listen(queryClient) }
-  entry.readers += 1
-  sharedByClient.set(queryClient, entry)
-  return () => {
-    entry.readers -= 1
-    if (entry.readers > 0) return
-    sharedByClient.delete(queryClient)
-    latestHelperChanges.clear()
-    entry.release()
-  }
-}
-
-export function useHelperRealtime(): void {
-  const queryClient = useQueryClient()
-  const mayRead = useHasAnyPermission('helpers.manage', 'dashboards.view')
-
-  useEffect(() => {
-    if (!mayRead) return undefined
-    return subscribe(queryClient)
-  }, [mayRead, queryClient])
+export function refreshHelpersReadBefore(queryClient: QueryClient, moment: number): void {
+  void queryClient.invalidateQueries({
+    queryKey: queryKeys.helpersAll,
+    predicate: (query) => query.state.dataUpdatedAt < moment,
+  })
 }

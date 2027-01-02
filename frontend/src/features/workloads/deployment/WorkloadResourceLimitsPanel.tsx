@@ -30,6 +30,7 @@ export function WorkloadResourceLimitsPanel({ id, canManage }: { id: string; can
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: workloadQueryKeys.resources(id),
+    gcTime: 0,
     queryFn: ({ signal }) => apiClient.workloads.resources(id, signal),
   })
 
@@ -40,16 +41,16 @@ export function WorkloadResourceLimitsPanel({ id, canManage }: { id: string; can
   const overrides = query.data?.overrides
   useEffect(() => {
     if (!overrides) return
-    const signature = JSON.stringify(overrides)
-    if (seededFrom.current === signature) return
-    seededFrom.current = signature
+    if (seededFrom.current === id) return
+    seededFrom.current = id
     setDraft(draftFrom(overrides))
-  }, [overrides])
+  }, [id, overrides])
 
   const mutation = useMutation({
     mutationFn: (body: Record<ResourceAxis, string | null>) => apiClient.workloads.setResources(id, body),
     onSuccess: () => {
       setError(null)
+      seededFrom.current = null
       void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.resources(id) })
       void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
     },

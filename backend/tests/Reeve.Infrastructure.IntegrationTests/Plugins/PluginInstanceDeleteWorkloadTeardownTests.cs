@@ -13,8 +13,9 @@ using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -491,7 +492,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     [Fact]
     public async Task Enabling_and_disabling_a_row_each_announce_the_plugins()
     {
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
         var (_, dbContext, instanceId, _) = await ArrangeAsync(
             nameof(Enabling_and_disabling_a_row_each_announce_the_plugins), lifecycle: null, seedWorkloadRow: false,
             changes: changes);
@@ -503,7 +504,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         await writer.EnableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
         (await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == instanceId)).IsEnabled.Should().BeTrue();
 
-        await changes.Received(2).PublishAsync(ConfigGroup.Plugins, Arg.Any<CancellationToken>());
+        await changes.Received(2).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Plugins)), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -790,7 +791,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         IEnumerable<IInterceptor>? interceptors = null,
         IPluginInstanceLifecycleWriter? lifecycleWriter = null,
         bool enabled = true,
-        IConfigChanges? changes = null)
+        IChangeChannel? changes = null)
     {
         var dbContext = changes is null
             ? TestDbContextFactory.Create(testName, interceptors: interceptors)
@@ -829,7 +830,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
+            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), businessEvents: NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),

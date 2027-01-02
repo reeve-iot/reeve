@@ -127,7 +127,7 @@ export function WorkloadLogsPanel({
   const tailLines = LOG_TAIL_LINES
 
   const logsQuery = useQuery({
-    queryKey: [...workloadQueryKeys.logs(id), previous ? 'previous' : 'current', replica ?? null],
+    queryKey: workloadQueryKeys.logs(id, previous ? 'previous' : 'current', replica ?? null),
     queryFn: ({ signal }) => apiClient.workloads.logs(id, { previous, tailLines, replica }, signal),
   })
 

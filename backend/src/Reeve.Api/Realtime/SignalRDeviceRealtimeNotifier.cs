@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
 using Reeve.Api.Hubs;
 using Reeve.Application.Devices;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 
@@ -12,7 +11,6 @@ public sealed class SignalRDeviceRealtimeNotifier(
     IDeviceViewerSnapshotProvider snapshotProvider,
     DomainMetrics domainMetrics) : IDeviceRealtimeNotifier
 {
-    public Task NotifyDeviceModelFindingsChangedAsync(DeviceModelFindingsChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     public async Task NotifyDeviceStateChangedAsync(DeviceStateChangedEvent payload, CancellationToken cancellationToken = default)
     {
         await NotifyAuthorizedUsersAsync(payload.DeviceId, DeviceUpdatesHub.DeviceStateChangedMethod, payload, cancellationToken);

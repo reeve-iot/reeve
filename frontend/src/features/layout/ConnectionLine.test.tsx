@@ -6,7 +6,7 @@ import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
 import { render } from '../../test/render'
 import { useAuthStore } from '../auth/authStore'
-import { useDeviceRealtimeSync } from '../devices/useDeviceRealtimeSync'
+import { useDataHub } from '../realtime/useDataHub'
 import { ConnectionLine } from './ConnectionLine'
 
 type MockConn = {
@@ -23,7 +23,7 @@ function hub(): MockConn {
 }
 
 function Screen() {
-  useDeviceRealtimeSync()
+  useDataHub()
   return <ConnectionLine />
 }
 

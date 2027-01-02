@@ -265,6 +265,61 @@ public sealed class DeviceDetailViewModelTests
         IAppNotices? notices = null) =>
         new(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient), favourites, changeStrip, timeProvider, notices: notices);
 
+    [Fact]
+    public async Task A_device_that_goes_offline_on_an_open_sheet_offers_nothing_to_press_until_it_is_back()
+    {
+        var updates = new FakeDeviceUpdatesClient();
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(TestData.CreateSwitchDeviceDetail(
+                id, gangCount: 2, labels: ["Left", "Right"], onGangs: new HashSet<int> { 0 })),
+        };
+        var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        var deviceId = Guid.NewGuid();
+        await sut.LoadAsync(deviceId);
+        var definition = sut.Device!.AvailabilityDescriptor!;
+
+        updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(deviceId, "Offline", DateTimeOffset.UtcNow));
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(deviceId, sut.Device!.DeviceType, definition, []));
+
+        sut.ControlRows.Should().BeEmpty();
+        sut.CapabilityOptions.Should().BeEmpty();
+
+        updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UtcNow));
+
+        sut.ControlRows.Should().ContainSingle();
+        sut.CapabilityOptions.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_vacuum_that_goes_offline_on_an_open_sheet_offers_no_verbs_until_it_is_back()
+    {
+        var updates = new FakeDeviceUpdatesClient();
+        var descriptor = new CapabilityAvailabilityDescriptor(
+            DeviceType.Vacuum,
+            [new CapabilityAvailability(VacuumSheet.CommandKey, CapabilityKind.Enum, Controllable: true, "Command", AllowedTokens: [VacuumCommandTokens.Start])]);
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(TestData.CreateDeviceDetail(id, canControl: true) with
+            {
+                DeviceType = "Vacuum",
+                AvailabilityDescriptor = descriptor,
+            }),
+        };
+        var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        var deviceId = Guid.NewGuid();
+        await sut.LoadAsync(deviceId);
+        sut.Vacuum.Sheet.CanAct.Should().BeTrue();
+
+        updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(deviceId, "Offline", DateTimeOffset.UtcNow));
+
+        sut.Vacuum.Sheet.CanAct.Should().BeFalse();
+
+        updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UtcNow));
+
+        sut.Vacuum.Sheet.CanAct.Should().BeTrue();
+    }
+
     private static TypedDeviceDetailResponse CreateReadingDeviceDetail(Guid id)
     {
         var descriptor = new CapabilityAvailabilityDescriptor(

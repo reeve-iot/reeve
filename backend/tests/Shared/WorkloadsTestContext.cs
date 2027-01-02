@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using Reeve.Workloads.EntityFrameworkCore.PostgreSql;
@@ -102,7 +103,12 @@ internal static partial class WorkloadsTestContext
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         var storeOptions = new WorkloadsStoreOptions();
-        var builder = new DbContextOptionsBuilder<WorkloadsDbContext>();
+        var interceptors = InterceptorsOf(dbContext).ToArray();
+        var builder = new DbContextOptionsBuilder<WorkloadsDbContext>().AddInterceptors(interceptors);
+        if (interceptors.Contains(BulkWriteTagger.Shared))
+        {
+            builder.UseChangeUpsertRunner();
+        }
 
         builder.UseNpgsql(
             dbContext.Database.GetDbConnection(),
@@ -112,8 +118,6 @@ internal static partial class WorkloadsTestContext
                     typeof(WorkloadsPostgreSqlConventions).Assembly.GetName().Name);
                 npgsql.MigrationsHistoryTable(storeOptions.MigrationsHistoryTable, storeOptions.Schema);
             });
-
-        builder.AddInterceptors(InterceptorsOf(dbContext));
 
         return new WorkloadsDbContext(builder.Options, storeOptions);
     }

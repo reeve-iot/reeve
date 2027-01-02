@@ -33,7 +33,7 @@ import {
 import { errorMessage } from '../workloads/deployment/deploymentErrors'
 import { workloadQueryKeys } from '../workloads/queryKeys'
 import { ApplicationUpdate, ApplicationWorkloadSettings, type ApplicationLabels } from './ApplicationParts'
-import { manifestJsonOf, useApplicationsRealtimeSync, useSingletonApplication } from './applicationQueries'
+import { manifestJsonOf, useSingletonApplication } from './applicationQueries'
 import type {
   Application,
   ApplicationPreviewResponse,
@@ -63,7 +63,6 @@ function useInvalidateApplications(statusKey: readonly unknown[]) {
 
 export function SingletonApplicationDeploymentCard({ app }: { app: SingletonApplication }) {
   const { type, application, isLoading, error } = useSingletonApplication(app.typeId)
-  useApplicationsRealtimeSync()
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const canManage = useCanManageIntegrations()
   const subject = app.labels.subject

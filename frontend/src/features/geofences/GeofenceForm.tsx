@@ -71,7 +71,6 @@ export function GeofenceForm({
   const {
     register,
     control,
-    reset,
     setValue,
     handleSubmit,
     formState: { errors },
@@ -79,10 +78,6 @@ export function GeofenceForm({
     resolver: zodResolver(geofenceFormSchema),
     defaultValues: toFormValues(geofence),
   })
-
-  useEffect(() => {
-    reset(toFormValues(geofence))
-  }, [geofence, reset])
 
   useEffect(() => {
     if (!pickedLocation) {

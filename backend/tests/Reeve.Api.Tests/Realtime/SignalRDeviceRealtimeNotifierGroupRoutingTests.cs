@@ -1,12 +1,10 @@
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
 using Reeve.Application.Devices;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 
@@ -178,65 +176,6 @@ public sealed class SignalRDeviceRealtimeNotifierGroupRoutingTests : IDisposable
         groupSends.Should().BeEmpty();
         clients.DidNotReceive().Group(Arg.Any<string>());
         await proxy.DidNotReceiveWithAnyArgs().SendCoreAsync(default!, default!, default);
-    }
-
-    [Fact]
-    public async Task Model_finding_delta_only_includes_objects_visible_to_each_device_viewer()
-    {
-        var deviceId = Guid.NewGuid();
-        var automationId = Guid.NewGuid();
-        var alice = Guid.NewGuid();
-        var bob = Guid.NewGuid();
-        var visibility = Substitute.For<IDeviceModelFindingVisibility>();
-        visibility.CanSeeObjectAsync(alice, "automation", automationId, Arg.Any<CancellationToken>()).Returns(true);
-        visibility.CanSeeObjectAsync(bob, "automation", automationId, Arg.Any<CancellationToken>()).Returns(false);
-        var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
-        hubContext.Clients.Returns(clients);
-        var snapshotProvider = ViewersProvider(new Dictionary<Guid, DeviceViewers> { [deviceId] = DeviceViewers.From([alice, bob]) });
-        var notifier = new DeviceModelFindingDeltaNotifier(hubContext, snapshotProvider, visibility, metrics);
-
-        await notifier.NotifyDeviceModelFindingsChangedAsync(new DeviceModelFindingsChangedEvent(deviceId,
-            [new DeviceModelFindingObject("automation", automationId)]), CancellationToken.None);
-
-        clients.Received(1).Group(DeviceViewers.GroupName(alice));
-        clients.Received(1).Group(DeviceViewers.GroupName(bob));
-        var delivered = sent.Select(item => item.Arguments[0]).OfType<DeviceModelFindingsChangedEvent>().ToArray();
-        delivered.Should().HaveCount(2);
-        delivered.SelectMany(item => item.Objects).Should().ContainSingle().Which.ObjectId.Should().Be(automationId);
-    }
-
-    [Fact]
-    public void SignalR_singleton_and_scoped_finding_notifier_resolve_with_scope_validation()
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(Substitute.For<IHubContext<DeviceUpdatesHub>>());
-        services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
-        services.AddSingleton(metrics);
-        services.AddScoped<IDeviceModelFindingVisibility>(_ => Substitute.For<IDeviceModelFindingVisibility>());
-        services.AddSingleton<IDeviceRealtimeNotifier, SignalRDeviceRealtimeNotifier>();
-        services.AddScoped<IDeviceModelFindingDeltaNotifier, DeviceModelFindingDeltaNotifier>();
-
-        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
-        provider.GetRequiredService<IDeviceRealtimeNotifier>().Should().NotBeNull();
-        using var scope = provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<IDeviceModelFindingDeltaNotifier>().Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task A_replica_that_does_not_serve_sends_no_model_finding_delta()
-    {
-        var deviceId = Guid.NewGuid();
-        var visibility = Substitute.For<IDeviceModelFindingVisibility>();
-        var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
-        hubContext.Clients.Returns(clients);
-        var notifier = new DeviceModelFindingDeltaNotifier(hubContext, ViewersProvider(new Dictionary<Guid, DeviceViewers>()), visibility, metrics);
-
-        await notifier.NotifyDeviceModelFindingsChangedAsync(new DeviceModelFindingsChangedEvent(deviceId,
-            [new DeviceModelFindingObject("automation", Guid.NewGuid())]), CancellationToken.None);
-
-        sent.Should().BeEmpty();
-        clients.DidNotReceive().Group(Arg.Any<string>());
-        await visibility.DidNotReceiveWithAnyArgs().CanSeeObjectAsync(default, default!, default, default);
     }
 
     [Fact]

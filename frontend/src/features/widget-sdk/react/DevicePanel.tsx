@@ -10,9 +10,10 @@ interface DevicePanelProps {
   showExtraInfo?: boolean
   collapsiblePreview?: boolean
   liveOnDemand?: boolean
+  showOfflineBadge?: boolean
 }
 
-export function DevicePanel({ view, compact, showExtraInfo, collapsiblePreview, liveOnDemand }: DevicePanelProps) {
+export function DevicePanel({ view, compact, showExtraInfo, collapsiblePreview, liveOnDemand, showOfflineBadge }: DevicePanelProps) {
   const host = useWidgetHost()
   const commandTarget = useMemo<DeviceCommandTarget>(
     () => ({
@@ -34,6 +35,7 @@ export function DevicePanel({ view, compact, showExtraInfo, collapsiblePreview, 
       showExtraInfo={showExtraInfo}
       collapsiblePreview={collapsiblePreview}
       liveOnDemand={liveOnDemand}
+      showOfflineBadge={showOfflineBadge}
       commandTarget={commandTarget}
     />
   )

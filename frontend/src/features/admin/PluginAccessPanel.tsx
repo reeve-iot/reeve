@@ -301,6 +301,7 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
   const canManage = hasManagePermission && pluginInstallOn
   const query = useQuery({
     queryKey: queryKeys.pluginPermissions(pluginTypeId),
+    gcTime: 0,
     queryFn: ({ signal }) => apiClient.pluginPermissions.get(pluginTypeId, signal),
   })
 
@@ -313,9 +314,8 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
   const data = query.data
   const grantedCodesOf = (d: PluginPermissionsResponse) => d.permissions.filter((p) => p.granted).map((p) => p.code)
   if (data) {
-    const key = pluginTypeId + JSON.stringify([grantedCodesOf(data), data.deviceTypesGranted, data.hostsGranted ?? [], data.allHostsGranted])
-    if (seededKey !== key) {
-      setSeededKey(key)
+    if (seededKey !== pluginTypeId) {
+      setSeededKey(pluginTypeId)
       setDraftCodes(grantedCodesOf(data))
       setDraftTypes(data.deviceTypesGranted)
       setRestrictingTypes(data.deviceTypesRequested.length === 0 && data.deviceTypesGranted.length > 0)
@@ -326,9 +326,10 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
   const saveMutation = useMutation({
     mutationFn: (req: UpdatePluginPermissionsRequest) =>
       apiClient.pluginPermissions.update(pluginTypeId, req),
-    onSuccess: () => {
+    onSuccess: async () => {
       setShowNudge(true)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
+      setSeededKey(null)
     },
   })
 

@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -28,13 +27,13 @@ public sealed class PluginInstallationArtifactSnapshotSchemaTests
 
         var existingId = Guid.NewGuid();
         var repositoryId = Guid.NewGuid();
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO integration.plugin_installations
                 ("Id", "RepositoryId", "PluginTypeId", "InstalledVersion", "InstalledByUserId",
                  "InstalledUtc", "UpdatedAtUtc", "SignatureStatus")
             VALUES ({existingId}, {repositoryId}, 'existing-plugin', '1.4.2',
                     '00000000-0000-0000-0000-000000000000'::uuid, now(), now(), 0);
-            """));
+            """);
 
         await db.Database.ExecuteSqlRawAsync(AddColumnsSql);
 

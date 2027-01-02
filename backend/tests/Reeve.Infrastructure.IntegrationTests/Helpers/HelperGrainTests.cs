@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Threading.Channels;
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -657,7 +656,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     private static HelperReading Held(HelperAnswer answer) => answer.Should().BeOfType<HelperAnswer.Held>().Subject.Reading;
 
     private ReeveDbContext Open() =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(cluster.ConnectionString).UseTimescaleDb().Options);
+        new(TestContextOptions.Plain(cluster.ConnectionString).Options);
 
     private async Task<Helper> StoredAsync(Guid id)
     {

@@ -27,6 +27,7 @@ export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
   const expandedDevice = read ? { ...device, unmappedProperties: read.unmappedProperties } : device
 
   const dim = { opacity: showFreshness ? 0.7 : 1 }
+  const hasValues = device.canonicalState != null
 
   return (
     <Paper variant="outlined" sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -57,13 +58,13 @@ export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
 
       {!cameraOpen && (
         <Box sx={dim}>
-          <DevicePanel view={{ model: device, canControl }} compact showExtraInfo={false} collapsiblePreview />
+          <DevicePanel view={{ model: device, canControl }} compact showExtraInfo={false} collapsiblePreview showOfflineBadge={hasValues} />
         </Box>
       )}
 
       <Collapse in={expanded} unmountOnExit>
         <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider', ...dim }}>
-          <DevicePanel view={{ model: expandedDevice, canControl }} showExtraInfo liveOnDemand />
+          <DevicePanel view={{ model: expandedDevice, canControl }} showExtraInfo liveOnDemand showOfflineBadge={hasValues} />
         </Box>
       </Collapse>
     </Paper>

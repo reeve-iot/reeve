@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { UserNotificationResponse } from '../../contracts/generated/automations'
 import { apiClient } from '../../lib/api'
 import { useAuthStore } from '../auth/authStore'
-import type { AutomationNotification } from '../devices/useDeviceRealtimeSync'
+import type { AutomationNotification } from '../realtime/useDataHub'
 import { moveNotificationCursor, readNotificationCursor, rememberSeenNotification } from './notificationCursor'
 
 export function useMissedNotifications() {

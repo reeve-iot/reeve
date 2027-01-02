@@ -49,7 +49,7 @@ public sealed class TelemetryBatchConcurrencyTests
     private static async Task WriteAsync(string connectionString, IEnumerable<TelemetrySample> samples)
     {
         await using var replica = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+            TestContextOptions.Plain(connectionString).Options);
         var batch = new TelemetryBatch();
         foreach (var sample in samples)
         {

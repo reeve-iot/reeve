@@ -1,20 +1,18 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
-using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Devices.Grains;
 
 using DomainFailoverPolicy = Reeve.Domain.Entities.FailoverPolicy;
 using DomainSourceHealth = Reeve.Domain.Entities.SourceHealth;
+using DataChange = Reeve.Infrastructure.Changes.Change;
 
 namespace Reeve.Infrastructure.Devices;
 
@@ -37,11 +35,7 @@ public sealed partial class PluginInstanceOutage(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
     ISystemClock clock,
-    ILogicalDeviceRealtimeNotifier notifier,
     IDeviceRealtimeNotifier availabilityNotifier,
-    DeviceIngestViewCache ingestViews,
-    IOptions<AutomationFreshnessOptions> freshnessOptions,
-    ILiveDeviceStates liveStates,
     IActiveSourceSwitches switches,
     ILogger<PluginInstanceOutage> logger) : IPluginInstanceOutage
 {
@@ -108,11 +102,16 @@ public sealed partial class PluginInstanceOutage(
                 .Select(s => EF.Property<Guid>(s, "LogicalDeviceId")).Distinct().ToListAsync(cancellationToken);
 
             var elections = await ReadElectionsAsync(deviceIds, cancellationToken);
-            var updated = await candidates
+            var named = ChangeSet.Of(
+            [
+                .. sourceIds.Select(id => new DataChange(ChangeKind.DeviceSource, id)),
+                .. deviceIds.Select(id => new DataChange(ChangeKind.Device, id)),
+            ]);
+            var updated = await dbContext.WritingAsync(named, () => candidates
                 .Where(s => sourceIds.Contains(s.Id))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(p => p.Health, health)
-                    .SetProperty(p => p.OfflineByHost, record), cancellationToken);
+                    .SetProperty(p => p.OfflineByHost, record), cancellationToken));
             if (updated == 0)
                 return [];
             changedSourceIds = updated == sourceIds.Count || change != Change.SessionAbsent
@@ -124,8 +123,6 @@ public sealed partial class PluginInstanceOutage(
                 .Where(d => deviceIds.Contains(d.Id) && d.UpdatedAtUtc < now)
                 .ExecuteUpdateAsync(d => d.SetProperty(p => p.UpdatedAtUtc, now), cancellationToken);
             switchedDeviceIds = await ElectAgainAsync(elections, cancellationToken);
-            foreach (var deviceId in deviceIds)
-                ingestViews.InvalidateAfterCommit(dbContext, deviceId);
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -142,7 +139,7 @@ public sealed partial class PluginInstanceOutage(
                 break;
         }
         await switches.AnnounceAsync(switchedDeviceIds);
-        await NotifyAsync(deviceIds, now, cancellationToken);
+        await NotifyAsync(deviceIds, cancellationToken);
         return changedSourceIds;
     }
 
@@ -172,8 +169,10 @@ public sealed partial class PluginInstanceOutage(
             var active = current.Winner(activeBefore);
             if (current.Sources.Count > 1 && active != current.LastActiveSourceId)
             {
-                await dbContext.LogicalDevices.Where(device => device.Id == current.DeviceId)
-                    .ExecuteUpdateAsync(set => set.SetProperty(device => device.LastActiveSourceId, active), cancellationToken);
+                await dbContext.WritingAsync(
+                    ChangeSet.Of(new DataChange(ChangeKind.Device, current.DeviceId)),
+                    () => dbContext.LogicalDevices.Where(device => device.Id == current.DeviceId)
+                        .ExecuteUpdateAsync(set => set.SetProperty(device => device.LastActiveSourceId, active), cancellationToken));
             }
 
             if (ActiveSourceSelection.Switched(activeBefore, active))
@@ -194,21 +193,16 @@ public sealed partial class PluginInstanceOutage(
             ActiveSourceSelection.Select(Sources, FailoverPolicy, lastActiveSourceId);
     }
 
-    private async Task NotifyAsync(List<Guid> deviceIds, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task NotifyAsync(List<Guid> deviceIds, CancellationToken cancellationToken)
     {
-        var unwritten = liveStates.Unwritten();
         var devices = await dbContext.LogicalDevices.AsNoTracking()
             .Include(d => d.Sources)
-                .ThenInclude(s => s.CurrentState)
-            .AsSplitQuery()
             .Where(d => deviceIds.Contains(d.Id))
             .ToListAsync(cancellationToken);
         foreach (var device in devices)
         {
             try
             {
-                await notifier.NotifyLogicalDeviceChangedAsync(
-                    new LogicalDeviceChangedEvent(device.Id, device.ToDto(now, freshnessOptions.Value, unwritten)), cancellationToken);
                 await availabilityNotifier.NotifyDeviceAvailabilityChangedAsync(
                     new DeviceAvailabilityChangedEvent(device.Id, device.Availability.ToString(), device.UpdatedAtUtc), cancellationToken);
             }

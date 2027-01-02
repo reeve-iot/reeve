@@ -7,7 +7,9 @@ internal static class DeviceDescriptors
 {
     public static CapabilityAvailabilityDescriptor? Of(LogicalDevice device) =>
         WithDeviceOverrides(
-            DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson),
+            device.ActiveSourceId is null
+                ? BestDeclaring(DeviceFacts.Of(device).Sources)?.Descriptor
+                : DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson),
             device.ChannelLabels,
             device.CriticalCapabilityKeysJson);
 
@@ -15,6 +17,9 @@ internal static class DeviceDescriptors
         ChannelLabelOverrides.Apply(
             DeviceProjection.DeserializeAvailabilityDescriptor(source.CurrentState?.CapabilityDescriptorJson),
             source.ChannelLabels);
+
+    public static DeviceSourceFacts? BestDeclaring(IReadOnlyList<DeviceSourceFacts> sources) =>
+        sources.Where(source => source.Descriptor is not null).MinBy(source => source.Priority);
 
     public static CapabilityAvailabilityDescriptor? WithDeviceOverrides(
         CapabilityAvailabilityDescriptor? descriptor,

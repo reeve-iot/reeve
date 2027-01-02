@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { setupUser } from '../../../test/userEvent'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
@@ -21,15 +21,7 @@ import type {
 } from '../../../contracts/generated/workloads'
 import { MatterBridgeOverviewPage } from './MatterBridgeOverviewPage'
 import { MatterBridgeDevicesPage } from './MatterBridgeDevicesPage'
-
-const hub = vi.hoisted(() => ({ onEvent: [] as Array<(payload: unknown) => void> }))
-
-vi.mock('../../../lib/adminHub', () => ({
-  subscribeToAdminHub: (_methods: readonly string[], onEvent: (payload: unknown) => void) => {
-    hub.onEvent.push(onEvent)
-    return () => undefined
-  },
-}))
+import { changesFrom } from '../../../test/changes'
 
 const DEPLOYMENT_JSON = JSON.stringify({
   schemaVersion: 1,
@@ -270,7 +262,6 @@ function serve(
 }
 
 beforeEach(() => {
-  hub.onEvent.length = 0
   recorded = {
     previews: [],
     deploys: [],
@@ -519,7 +510,7 @@ describe('Restoring the data of a removed Matter bridge', () => {
 
     kept = [KEPT_FABRIC]
     failNextRetainedRead()
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
     const failure = await screen.findByTestId('matter-bridge-retained-error')
     await user.click(screen.getByRole('button', { name: 'Review deployment' }))
     expect(screen.queryByTestId('matter-bridge-deploy-review')).not.toBeInTheDocument()
@@ -538,7 +529,7 @@ describe('Restoring the data of a removed Matter bridge', () => {
     expect(await screen.findByTestId('matter-bridge-deploy')).toBeEnabled()
 
     failNextRetainedRead()
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
     const failure = await screen.findByTestId('matter-bridge-retained-error')
     expect(screen.getByTestId('matter-bridge-deploy')).toBeDisabled()
 
@@ -567,7 +558,7 @@ describe('Restoring the data of a removed Matter bridge', () => {
     expect(await screen.findByTestId('matter-bridge-deploy')).toBeEnabled()
 
     kept = [KEPT_FABRIC]
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
 
     expect(await screen.findByTestId('matter-bridge-restore-undecided')).toBeInTheDocument()
     expect(screen.getByTestId('matter-bridge-deploy')).toBeDisabled()
@@ -615,7 +606,7 @@ describe('Restoring the data of a removed Matter bridge', () => {
         return HttpResponse.json({ title: 'Unavailable', status: 503 }, { status: 503 })
       }),
     )
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
     await waitFor(() => expect(reads).toBeGreaterThan(0))
     await waitFor(() =>
       expect(queryClient.isFetching({ queryKey: workloadQueryKeys.retainedVolumes('matter-bridge') })).toBe(0),
@@ -659,7 +650,7 @@ describe('A deployed Matter bridge', () => {
     await screen.findByText('Deploying', { selector: '.MuiChip-label' })
 
     applications = [{ ...DEPLOYED, workloads: [{ ...DEPLOYED.workloads[0], state: 'Healthy' }] }]
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
 
     expect(await screen.findByText('Healthy', { selector: '.MuiChip-label' })).toBeInTheDocument()
   })
@@ -832,7 +823,7 @@ describe('Updating the Matter bridge', () => {
     expect(await screen.findByTestId('update-flow-dialog')).toBeInTheDocument()
 
     applications = [{ ...DEPLOYED, version: '1.5.0' }]
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
     await waitFor(() => expect(screen.queryByTestId('matter-bridge-updating')).not.toBeInTheDocument())
 
     expect(screen.getByTestId('update-flow-dialog')).toBeInTheDocument()
@@ -876,12 +867,12 @@ describe('Updating the Matter bridge', () => {
     await user.click(await screen.findByTestId('matter-bridge-review-update'))
 
     applications = [UPDATING]
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
     await user.click(await screen.findByTestId('matter-bridge-watch-update'))
     await screen.findByTestId('update-flow-dialog')
 
     applications = [BEHIND]
-    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    changesFrom()('Workload')
     await waitFor(() => expect(screen.queryByTestId('matter-bridge-updating')).not.toBeInTheDocument())
 
     expect(screen.getByTestId('update-flow-dialog')).toBeInTheDocument()

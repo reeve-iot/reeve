@@ -136,6 +136,34 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_subscriber_learns_of_a_loss_when_a_replica_leaves_and_not_when_one_appears()
+    {
+        var reconciled = 0;
+        var lost = 0;
+        using var subscription = Bus(cluster.Silos[0]).Subscribe<string>(
+            Channel,
+            (_, _) => Task.CompletedTask,
+            _ =>
+            {
+                Interlocked.Increment(ref reconciled);
+                return Task.CompletedTask;
+            },
+            _ =>
+            {
+                Interlocked.Increment(ref lost);
+                return Task.CompletedTask;
+            });
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 1, Generous, "the subscriber did not reconcile at first");
+
+        await cluster.AddSiloAsync();
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) >= 2, Generous, "the subscriber did not reconcile for the new replica");
+        Volatile.Read(ref lost).Should().Be(0);
+
+        await cluster.StopAsync(cluster.Silos[2]);
+        await Spin.UntilAsync(() => Volatile.Read(ref lost) >= 1, Generous, "the stopped replica did not count as a loss");
+    }
+
+    [Fact]
     public async Task A_replica_that_sees_a_new_one_makes_it_read_its_state()
     {
         Bus(cluster.Silos[0]);

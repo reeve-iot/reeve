@@ -200,7 +200,7 @@ export function WorkflowInputParametersForm({
 }: WorkflowInputParametersFormProps) {
   const emit = useStableEmit(onChange)
   const workflowQuery = useQuery({
-    queryKey: [...queryKeys.workflows, workflowId],
+    queryKey: queryKeys.workflow(workflowId),
     queryFn: () => apiClient.workflows.get(workflowId),
     enabled: !!workflowId,
   })

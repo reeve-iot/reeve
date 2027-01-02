@@ -2,12 +2,13 @@ using System.Threading.Channels;
 using Reeve.Application.Generations;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authorization.Reconciling;
 
 namespace Reeve.Api.Hubs;
 
 public sealed class SocketAccessRecheckService(
-    AdminConnectionRegistry adminConnections,
+    DeviceConnectionRegistry deviceConnections,
     CredentialConnectionRegistry connections,
     IConfigView<AccessState> access) : BackgroundService
 {
@@ -42,13 +43,13 @@ public sealed class SocketAccessRecheckService(
             if (state.StatusOf(userId) is not (null or UserStatus.Active)) connections.AbortUser(userId);
         }
 
-        await adminConnections.RecheckAsync(userId => HeldCodes(state, userId));
+        await deviceConnections.RecheckAsync(userId => HeldCodes(state, userId));
     }
 
     private static HashSet<string>? HeldCodes(AccessState state, Guid userId) => state.StatusOf(userId) switch
     {
         null => null,
-        UserStatus.Active => AdminConnectionRegistry.RealtimePermissionCodes
+        UserStatus.Active => PermissionCodes.All
             .Where(code => AuthorizationPolicyEvaluator.HasPermission(state.RoleCodesOf(userId), code))
             .ToHashSet(StringComparer.Ordinal),
         _ => [],

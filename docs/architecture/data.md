@@ -870,19 +870,16 @@ a backstop.
 
 ### Who sees an alert
 
-**Nothing a viewer cannot open is counted, listed or fetched.** An alert of a kind filtered by a device, an automation
-or a workflow is pushed as `AlertsChanged` to the `alerts_user:{id}` groups of the users who may see that subject, not to the group of
-the kind's view permission, which would tell every holder that an alert about a device they cannot open exists.
+**Nothing a viewer cannot open is counted, listed or fetched.** A change of an alert is told as
+[`changed`](../reference/signalr.md#what-changed) of the kind `Alert`, without ids, to every holder of the view permission of any
+alert kind. It names no alert and no subject, and each client reads its own filtered list again.
 
-- Device alerts use the viewer's device grants, then the personal access token's scope; a token that limits devices, or
-  lacks the view permission of every such kind, never joins its user group and reads the list instead. A scene alert
+- Device alerts use the viewer's device grants, then the personal access token's scope. A scene alert
   follows the scene read's rules.
 - An automation alert is visible to the automation's creator, the rule every automation read applies. An alert whose
   automation was deleted, or whose creator is disabled or no longer holds the kind's view permission, is visible to every
   holder of that permission, so it can be acknowledged and purged. A workflow alert follows the same rule with the
   workflow's owner, matched by fingerprint.
-- Resolving the audience costs queries per candidate user after every write of a subject kind. The purge of an old
-  inactive alert and the cascade delete with a plugin instance send no push; an open list reconciles on its next read.
 - Dismiss for now is per user. It hides the alert from the user's own bubble at its current attention epoch, in
   `core.alert_user_dismissals`, and needs no permission beyond seeing the alert; a global acknowledgement would take it out
   of every user's count. An alert that comes back (a new occurrence, a severity rise past its acknowledgement, a snooze

@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
-using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 
@@ -14,8 +13,7 @@ public sealed class RetiredDevicePurger(
     ReeveDbContext db,
     IDeviceModelGate modelGate,
     IEnumerable<IDeviceReferenceSource> referenceSources,
-    ILogicalDeviceRealtimeNotifier notifier,
-    IDeviceModelAlerts deviceAlerts,
+    IBusinessEvents events,
     ILogger<RetiredDevicePurger> logger)
 {
     internal const int MaxRemovals = 100;
@@ -84,10 +82,8 @@ public sealed class RetiredDevicePurger(
         if (leftHelpers.Count > 0)
             logger.LogWarning("Retired device {DeviceId} is purged together with {Count} attached helper(s) a collapse left on it: {Helpers}.",
                 id, leftHelpers.Count, string.Join(", ", leftHelpers));
-        await LogicalDeviceRemoval.RemoveRowsAsync(db, device, cancellationToken);
+        await LogicalDeviceRemoval.RemoveRowsAsync(db, events, device, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), cancellationToken);
-        await deviceAlerts.SyncDevicesAsync([id], cancellationToken);
         return true;
     }
 

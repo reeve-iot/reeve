@@ -242,7 +242,7 @@ public sealed class DeviceSilenceWatchTests(LiveDeviceWorld world) : IClassFixtu
             await database.SaveChangesAsync();
         }
 
-        rig.Views.Invalidate([device.DeviceId]);
+        rig.Views.Evict([device.DeviceId], []);
         await rig.PassAtAsync(Stored + Silence + Second);
 
         var message = rig.Sent.Should().ContainSingle().Which;
@@ -353,7 +353,7 @@ public sealed class DeviceSilenceWatchTests(LiveDeviceWorld world) : IClassFixtu
             });
             var scopes = services.GetRequiredService<IServiceScopeFactory>();
             Views = new DeviceIngestViewCache(
-                scopes, Clock, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(), new DeviceIngestViewPending(), devices);
+                scopes, Clock, devices);
             Watch = new DeviceSilenceWatch(
                 devices, Views, states, Clock, Options.Create(new AutomationFreshnessOptions()), scopes,
                 NullLogger<DeviceSilenceWatch>.Instance);

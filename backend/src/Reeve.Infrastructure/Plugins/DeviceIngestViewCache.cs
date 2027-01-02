@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json.Serialization;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Application.Abstractions;
@@ -11,10 +9,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed record DeviceIngestViewInvalidation(
-    [property: JsonPropertyName("logicalDeviceIds")] Guid[] LogicalDeviceIds,
-    [property: JsonPropertyName("sourceIds")] Guid[] SourceIds,
-    [property: JsonPropertyName("all")] bool All = false);
+public sealed record DeviceIngestViewInvalidation(Guid[] LogicalDeviceIds, bool All = false);
 
 public sealed class DeviceIngestViewCache : IDisposable
 {
@@ -25,10 +20,7 @@ public sealed class DeviceIngestViewCache : IDisposable
     private readonly Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<DeviceIngestView>>> _load;
     private readonly Func<IReadOnlyCollection<Guid>, CancellationToken, Task<ILookup<Guid, DeviceCapabilityResponse>>> _loadCapabilities;
     private readonly ISystemClock _clock;
-    private readonly IClusterBus _clusterBus;
-    private readonly DeviceIngestViewPending _pending;
     private readonly IConfigView<DeviceState> _devices;
-    private readonly IDisposable _subscription;
 
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _unknownSources = new(StringComparer.Ordinal);
@@ -39,16 +31,9 @@ public sealed class DeviceIngestViewCache : IDisposable
 
     private readonly record struct Entry(DeviceIngestView View, DeviceRecord? Device);
 
-    public DeviceIngestViewCache(
-        IServiceScopeFactory scopeFactory,
-        ISystemClock clock,
-        IClusterBus clusterBus,
-        DeviceIngestViewPending pending,
-        IConfigView<DeviceState> devices)
+    public DeviceIngestViewCache(IServiceScopeFactory scopeFactory, ISystemClock clock, IConfigView<DeviceState> devices)
         : this(
             clock,
-            clusterBus,
-            pending,
             devices,
             (ids, ct) => LoadInScopeAsync(scopeFactory, ids, ct),
             (ids, ct) => LoadCapabilitiesInScopeAsync(scopeFactory, ids, ct))
@@ -58,14 +43,10 @@ public sealed class DeviceIngestViewCache : IDisposable
     internal DeviceIngestViewCache(
         Func<Guid, CancellationToken, Task<DeviceIngestView?>> load,
         ISystemClock clock,
-        IClusterBus clusterBus,
-        DeviceIngestViewPending pending,
         IConfigView<DeviceState> devices,
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<ILookup<Guid, DeviceCapabilityResponse>>>? loadCapabilities = null)
         : this(
             clock,
-            clusterBus,
-            pending,
             devices,
             (ids, ct) => LoadEachAsync(load, ids, ct),
             loadCapabilities ?? ((_, _) => throw new NotSupportedException("This cache was built without a capability loader.")))
@@ -74,8 +55,6 @@ public sealed class DeviceIngestViewCache : IDisposable
 
     private DeviceIngestViewCache(
         ISystemClock clock,
-        IClusterBus clusterBus,
-        DeviceIngestViewPending pending,
         IConfigView<DeviceState> devices,
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<DeviceIngestView>>> load,
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<ILookup<Guid, DeviceCapabilityResponse>>> loadCapabilities)
@@ -83,31 +62,7 @@ public sealed class DeviceIngestViewCache : IDisposable
         _load = load;
         _loadCapabilities = loadCapabilities;
         _clock = clock;
-        _clusterBus = clusterBus;
-        _pending = pending;
         _devices = devices;
-
-        _subscription = clusterBus.Subscribe<DeviceIngestViewInvalidation>(
-            ClusterChannels.DeviceIngestViewChanged,
-            (hint, _) =>
-            {
-                if (hint is { All: true })
-                {
-                    InvalidateAllLocal();
-                }
-                else if (hint is not null
-                    && ((hint.LogicalDeviceIds?.Length ?? 0) > 0 || (hint.SourceIds?.Length ?? 0) > 0))
-                {
-                    InvalidateLocal(hint.LogicalDeviceIds ?? [], hint.SourceIds ?? []);
-                }
-
-                return Task.CompletedTask;
-            },
-            _ =>
-            {
-                InvalidateAll();
-                return Task.CompletedTask;
-            });
         devices.Changed += ForgetChangedDevices;
     }
 
@@ -228,49 +183,7 @@ public sealed class DeviceIngestViewCache : IDisposable
             ? entry.View
             : null;
 
-    public void Invalidate(IReadOnlyCollection<Guid> logicalDeviceIds, IReadOnlyCollection<Guid>? sourceIds = null)
-    {
-        sourceIds ??= [];
-        if (logicalDeviceIds.Count == 0 && sourceIds.Count == 0)
-        {
-            return;
-        }
-
-        InvalidateLocal(logicalDeviceIds, sourceIds);
-
-        _ = _clusterBus.PublishAsync(
-            ClusterChannels.DeviceIngestViewChanged,
-            new DeviceIngestViewInvalidation(logicalDeviceIds.ToArray(), sourceIds.ToArray()));
-    }
-
-    public void InvalidateAfterCommit(DbContext context, Guid logicalDeviceId)
-    {
-        if (context.Database.CurrentTransaction is null)
-        {
-            Invalidate([logicalDeviceId]);
-            return;
-        }
-
-        _pending.Add(context, logicalDeviceId);
-    }
-
-    public void InvalidateAll()
-    {
-        InvalidateAllLocal();
-        _ = _clusterBus.PublishAsync(
-            ClusterChannels.DeviceIngestViewChanged,
-            new DeviceIngestViewInvalidation([], [], All: true));
-    }
-
-    internal void EvictLocal(Guid logicalDeviceId) => InvalidateLocal([logicalDeviceId], []);
-
-    internal void EvictLocal(IReadOnlyCollection<Guid> logicalDeviceIds)
-    {
-        if (logicalDeviceIds.Count > 0)
-        {
-            InvalidateLocal(logicalDeviceIds, []);
-        }
-    }
+    internal void EvictLocal(Guid logicalDeviceId) => Evict([logicalDeviceId], []);
 
     private async Task<DeviceIngestView?> LoadOneAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
         (await LoadAsync([logicalDeviceId], cancellationToken).ConfigureAwait(false)).SingleOrDefault();
@@ -312,7 +225,7 @@ public sealed class DeviceIngestViewCache : IDisposable
         }
     }
 
-    private void InvalidateLocal(IReadOnlyCollection<Guid> logicalDeviceIds, IReadOnlyCollection<Guid> sourceIds)
+    internal void Evict(IReadOnlyCollection<Guid> logicalDeviceIds, IReadOnlyCollection<Guid> sourceIds)
     {
         Interlocked.Increment(ref _epoch);
         foreach (var id in logicalDeviceIds)
@@ -320,16 +233,13 @@ public sealed class DeviceIngestViewCache : IDisposable
             _entries.TryRemove(id, out _);
         }
 
-        if (sourceIds.Count > 0)
-        {
-            ForgetHoldersOf(sourceIds);
-        }
-
-        Invalidated?.Invoke(new DeviceIngestViewInvalidation([.. logicalDeviceIds], [.. sourceIds]));
+        IReadOnlyCollection<Guid> holders = sourceIds.Count > 0 ? ForgetHoldersOf(sourceIds) : [];
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([.. logicalDeviceIds.Union(holders)]));
     }
 
-    private void ForgetHoldersOf(IReadOnlyCollection<Guid> sourceIds)
+    private List<Guid> ForgetHoldersOf(IReadOnlyCollection<Guid> sourceIds)
     {
+        var holders = new List<Guid>();
         foreach (var pair in _entries)
         {
             foreach (var source in pair.Value.View.Sources)
@@ -337,18 +247,21 @@ public sealed class DeviceIngestViewCache : IDisposable
                 if (sourceIds.Contains(source.Id))
                 {
                     _entries.TryRemove(pair);
+                    holders.Add(pair.Key);
                     break;
                 }
             }
         }
+
+        return holders;
     }
 
-    private void InvalidateAllLocal()
+    internal void EvictAll()
     {
         Interlocked.Increment(ref _epoch);
         _entries.Clear();
         ForgetUnknownSources();
-        Invalidated?.Invoke(new DeviceIngestViewInvalidation([], [], All: true));
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([], All: true));
     }
 
     private void ForgetChangedDevices()
@@ -416,6 +329,5 @@ public sealed class DeviceIngestViewCache : IDisposable
     public void Dispose()
     {
         _devices.Changed -= ForgetChangedDevices;
-        _subscription.Dispose();
     }
 }

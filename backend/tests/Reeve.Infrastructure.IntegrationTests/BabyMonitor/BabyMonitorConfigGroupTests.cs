@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -12,7 +11,7 @@ using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.BabyMonitor.Reconciling;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -154,10 +153,10 @@ public sealed class BabyMonitorConfigGroupTests : IAsyncLifetime
                 .Build())
             .Configure<BabyMonitorOptions>(options => options.Enabled = enabled)
             .AddSingleton<ConfigurationDatabase>()
-            .AddSingleton<IConfigChanges, ConfigChanges>()
-            .AddDbContext<ReeveDbContext>((provider, options) => options.UseNpgsql(connectionString).UseTimescaleDb()
+            .AddSingleton<IChangeChannel, ChangeChannel>()
+            .AddChangeWatch()
+            .AddDbContext<ReeveDbContext>((provider, options) => options.UseReeveDatabase(connectionString)
                 .AddInterceptors(provider.GetServices<IInterceptor>()))
-            .AddConfigurationWatch()
             .AddBabyMonitorConfigGroup()
             .BuildServiceProvider();
 }

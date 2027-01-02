@@ -22,6 +22,7 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterNativePlugins(IServiceCollection services)
     {
         services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>();
+        services.AddHostedService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeClientChanges>();
         services.AddSingleton<PluginTypeApplyGate>();
         services.AddSingleton<Reeve.Application.Workflows.ILiveRunsUsingBlocks, Reeve.Infrastructure.Workflows.LiveRunsUsingBlocks>();
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.NativeBlockRetirements(

@@ -56,7 +56,7 @@ public sealed partial class PluginManagementService(
     IActivePluginUpdates activeUpdates,
     Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
     Reeve.Infrastructure.Cluster.IReplicaIdentity replicaIdentity,
-    Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts deviceAlerts,
+    Reeve.Infrastructure.BusinessEvents.IBusinessEvents businessEvents,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
     IPluginArtifactStore artifactStore,
     IPluginTypeView pluginTypes,
@@ -461,18 +461,7 @@ public sealed partial class PluginManagementService(
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Creating a plugin instance is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
-        if (!PluginTypeIdForm.IsCanonical(request.PluginTypeId))
-        {
-            throw new PluginTypeNotFoundException(request.PluginTypeId ?? string.Empty);
-        }
-
-        if (Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(request.PluginTypeId))
-        {
-            throw new Reeve.Infrastructure.Applications.ApplicationRefusedException(
-                Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid,
-                $"Plugin type '{request.PluginTypeId}' has the id of a Reeve application type, so it cannot have an instance. "
-                + "Deploy the application from the Applications page, or install the plugin under another id.");
-        }
+        RefuseTypeIdWithoutInstances(request.PluginTypeId);
 
         var factory = typeResolver is not null
             ? await typeResolver.ResolveAsync(request.PluginTypeId, ct)
@@ -481,12 +470,11 @@ public sealed partial class PluginManagementService(
         var (createDeployment, deploymentResolved) = await ResolveCreateDeploymentAsync(factory.PluginTypeId, ct);
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> createCandidates =
             new Dictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters>(StringComparer.Ordinal);
-        if (createDeployment is not null)
-            await providerSwitchGate.EnsureNoneAsync(ct);
         if (!deploymentResolved && request.DeploymentParameters is { Count: > 0 })
             throw new InvalidOperationException("The workload deployment candidate is unavailable; parameter writes are refused.");
         if (createDeployment is not null)
         {
+            await providerSwitchGate.EnsureNoneAsync(ct);
             createCandidates = await BuildCreateCandidatesAsync(actorUserId, request, createDeployment, ct);
         }
 
@@ -568,6 +556,22 @@ public sealed partial class PluginManagementService(
         return MapInstanceResponse(
             instance, maskedConfig, health, integrationStatus,
             installation: await dbContext.FindInstallationAsync(instance.PluginTypeId, ct));
+    }
+
+    private static void RefuseTypeIdWithoutInstances(string pluginTypeId)
+    {
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId))
+        {
+            throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
+        }
+
+        if (Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(pluginTypeId))
+        {
+            throw new Reeve.Infrastructure.Applications.ApplicationRefusedException(
+                Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid,
+                $"Plugin type '{pluginTypeId}' has the id of a Reeve application type, so it cannot have an instance. "
+                + "Deploy the application from the Applications page, or install the plugin under another id.");
+        }
     }
 
     private async Task<(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment, bool Resolved)> ResolveCreateDeploymentAsync(
@@ -983,7 +987,6 @@ public sealed partial class PluginManagementService(
 
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
-        await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
     }
@@ -992,7 +995,7 @@ public sealed partial class PluginManagementService(
     {
         internal bool Locked { get; set; }
 
-        internal List<Guid> RemovedDeviceIds { get; } = new();
+        internal List<LogicalDevice> EmptiedDevices { get; } = new();
 
         internal bool ModelRemovalRecorded { get; set; }
 
@@ -1025,6 +1028,8 @@ public sealed partial class PluginManagementService(
             await RemoveInstanceSourcesFromDeviceAsync(logicalDevice, instanceId, progress, afterTeardown);
         }
 
+        await LogicalDeviceRemoval.RemoveAsync(dbContext, businessEvents, progress.EmptiedDevices, afterTeardown);
+
         var integrationStatus = await dbContext.IntegrationStatuses
             .FirstOrDefaultAsync(s => s.PluginInstanceId == instanceId, afterTeardown);
         if (integrationStatus is not null)
@@ -1032,7 +1037,8 @@ public sealed partial class PluginManagementService(
             dbContext.IntegrationStatuses.Remove(integrationStatus);
         }
 
-        await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
+        await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(
+            dbContext, instanceId, [.. progress.EmptiedDevices.Select(device => device.Id)], systemClock.UtcNow, afterTeardown);
 
         await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
         await dbContext.PluginCacheEntries.Where(entry => entry.InstanceId == instanceId).ExecuteDeleteAsync(afterTeardown);
@@ -1072,8 +1078,7 @@ public sealed partial class PluginManagementService(
             dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
             dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
 
-            await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, afterTeardown);
-            progress.RemovedDeviceIds.Add(logicalDevice.Id);
+            progress.EmptiedDevices.Add(logicalDevice);
         }
         else
         {

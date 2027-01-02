@@ -124,7 +124,7 @@ public sealed class PoolDegradedAlertPassTests
     private ReplicaStatusAlertReconciler Reconciler(ReeveDbContext db)
     {
         var scopes = new ServiceCollection().AddSingleton(db).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        var store = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var store = new EfAlertRegistry(db);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => time.GetUtcNow());
         return new ReplicaStatusAlertReconciler(new FixedFleetReports(), Substitute.For<IPluginInstanceNames>(), store, openAlerts,

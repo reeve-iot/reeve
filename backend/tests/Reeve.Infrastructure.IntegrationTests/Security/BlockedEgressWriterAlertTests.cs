@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Configuration;
@@ -22,7 +21,7 @@ public sealed class BlockedEgressWriterAlertTests
         var recorder = new BlockedEgressRecorder(Options.Create(options));
         var services = new ServiceCollection();
         services.AddSingleton(db);
-        services.AddKeyedSingleton<IAlertRegistry>(CoalescingAlertRegistry.StoreKey, new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()));
+        services.AddKeyedSingleton<IAlertRegistry>(CoalescingAlertRegistry.StoreKey, new EfAlertRegistry(db));
         var open = new OpenEgressAlerts();
         var writer = new BlockedEgressWriter(
             recorder, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Options.Create(options),

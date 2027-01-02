@@ -23,7 +23,7 @@ public sealed class MissingReferenceAlertsTests
         var services = new ServiceCollection();
         services.AddSingleton(db);
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new MissingReferenceAlerts(db, db.WorkflowStore(), new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()),
+        return new MissingReferenceAlerts(db, db.WorkflowStore(), new EfAlertRegistry(db),
             new EfOpenAlertReader(scopes), new TestClock(Now), NullLogger<MissingReferenceAlerts>.Instance);
     }
 

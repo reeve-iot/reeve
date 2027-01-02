@@ -25,16 +25,6 @@ public static class AlertRules
             : row;
     }
 
-    public static bool VisiblyChanged(AlertRecord? before, AlertRecord after) =>
-        before is null
-        || !SameDocument(before.Payload.MetadataJson, after.Payload.MetadataJson)
-        || before with
-        {
-            LastSeenAtUtc = after.LastSeenAtUtc,
-            Parameters = after.Parameters,
-            Payload = before.Payload with { MetadataJson = after.Payload.MetadataJson },
-        } != after;
-
     public static bool SameDocument(string? stored, string? next)
     {
         if (stored is null || next is null || string.Equals(stored, next, StringComparison.Ordinal))

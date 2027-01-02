@@ -169,7 +169,7 @@ public sealed class RepeatedAnnouncementTests(ITestOutputHelper output)
         await using var home = await AnnouncementHome.CreateAsync();
         var setting = await Setting.CreateAsync(home);
 
-        await setting.Replica.Bus.TriggerReconcileAsync(ClusterChannels.DeviceIngestViewChanged);
+        await setting.Replica.Bus.TriggerReconcileAsync(ClusterChannels.Changes);
 
         (await StatementsAsync(setting.Sink, [setting.Lamp])).Should().NotBeEmpty();
     }

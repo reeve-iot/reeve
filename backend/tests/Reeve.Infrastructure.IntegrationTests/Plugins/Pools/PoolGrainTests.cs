@@ -560,7 +560,7 @@ public sealed class PoolGrainCluster : IAsyncLifetime
     internal bool Overlapped(string poolId) => overlapped.ContainsKey(poolId);
 
     private static ReeveDbContext Open(string connectionString) =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+        new(TestContextOptions.Plain(connectionString).Options);
 
     private sealed class RecordingSupervisors(PoolGrainCluster cluster, string replica) : IPoolSupervisors
     {

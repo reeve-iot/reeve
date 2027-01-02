@@ -151,7 +151,7 @@ internal static class ReeveMachinePostgresWorlds
 internal sealed class DatabaseScopeFactory(string connectionString) : IServiceScopeFactory
 {
     public IServiceScope CreateScope() =>
-        new ContextScope(new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options));
+        new ContextScope(new ReeveDbContext(TestContextOptions.Plain(connectionString).Options));
 
     private sealed class ContextScope(ReeveDbContext context) : IServiceScope, IServiceProvider
     {

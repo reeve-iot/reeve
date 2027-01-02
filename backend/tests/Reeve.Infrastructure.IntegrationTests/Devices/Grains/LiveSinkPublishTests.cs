@@ -36,7 +36,6 @@ using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Hosting;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
-using LogicalDeviceActiveSourceChangedEvent = Reeve.Contracts.Devices.LogicalDeviceActiveSourceChangedEvent;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -408,15 +407,13 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
     }
 
     [Fact]
-    public async Task A_device_that_loses_its_last_working_source_tells_viewers_and_leaves_helpers_alone()
+    public async Task A_device_that_loses_its_last_working_source_leaves_helpers_alone()
     {
         var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
         await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
 
         await follower.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
 
-        await follower.Viewers.Received(1).NotifyActiveSourceChangedAsync(
-            new LogicalDeviceActiveSourceChangedEvent(device.DeviceId, null), Arg.Any<CancellationToken>());
         follower.HelperRequests.Should().BeEmpty();
         follower.TypedStates.Should().BeEmpty();
     }
@@ -453,8 +450,6 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         private InfrastructureDeviceEventSink sink = null!;
 
         public Guid HelperId { get; } = Guid.NewGuid();
-
-        public ILogicalDeviceRealtimeNotifier Viewers { get; } = Substitute.For<ILogicalDeviceRealtimeNotifier>();
 
         public IReadOnlyCollection<Guid> HelperRequests => requests.Requested;
 
@@ -497,7 +492,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             await follower.dispatcher.StartAsync(CancellationToken.None);
             var notifier = Substitute.For<IDeviceRealtimeNotifier>();
             follower.provider = tests.Services(
-                notifier, typedFeed: typedFeed, viewers: follower.Viewers, graphs: follower.graph.Graphs, helpers: follower.requests);
+                notifier, typedFeed: typedFeed, graphs: follower.graph.Graphs, helpers: follower.requests);
             follower.sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
                 follower.provider, device.PluginInstanceId, clock, notifier, stateFeed, typedFeed);
             return follower;
@@ -642,7 +637,6 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         IDeviceRealtimeNotifier notifier,
         ILiveDeviceStates? states = null,
         InfrastructureTypedDeviceStateFeed? typedFeed = null,
-        ILogicalDeviceRealtimeNotifier? viewers = null,
         HelperGraphs? graphs = null,
         IHelperEvaluationRequests? helpers = null) =>
         world.InvalidatingServices(services =>
@@ -653,7 +647,6 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             }
 
             services.AddSingleton(notifier);
-            services.AddSingleton(viewers ?? new NoOpLogicalDeviceRealtimeNotifier());
             services.AddActiveSourceSwitches(typedFeed, graphs, helpers);
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();

@@ -36,8 +36,7 @@ public sealed class DeviceSilenceGrainTests
             services.AddSingleton(new DeviceSilenceWatch(
                 devices,
                 new DeviceIngestViewCache(
-                    scopes, Substitute.For<ISystemClock>(), new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
-                    new DeviceIngestViewPending(), new FakeDeviceView()),
+                    scopes, Substitute.For<ISystemClock>(), new FakeDeviceView()),
                 Substitute.For<ILiveDeviceStates>(), Substitute.For<ISystemClock>(),
                 Options.Create(new AutomationFreshnessOptions()), scopes, NullLogger<DeviceSilenceWatch>.Instance));
             services.AddBackendSiloService<DeviceSilenceWatch>();

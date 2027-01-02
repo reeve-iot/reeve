@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Text.Json;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -44,7 +43,7 @@ public sealed class ModelFindingSaveScanTests
         var (_, automation, _) = await SeedAutomationAsync(db, userId, device, "light.isOn");
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new OverlongSource(device)], clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new OverlongSource(device)], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
 
         await revalidator.RevalidateObjectAsync("automation", automation.Id, [], CancellationToken.None);
 
@@ -582,10 +581,7 @@ internal sealed class CommitGate : DbTransactionInterceptor
 }
 
 internal static ReeveDbContext GatedContext(string dbName, IInterceptor? gate) =>
-    new(new DbContextOptionsBuilder<ReeveDbContext>()
-        .WithApplicationServices()
-        .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(dbName))
-        .UseTimescaleDb()
+    new(TestContextOptions.Plain(TestDbContextFactory.ConnectionStringForTestDatabase(dbName))
         .AddInterceptors(gate is null ? [] : [gate])
         .Options);
 
@@ -707,7 +703,7 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
     }
 
     private static AutomationService NewService(ReeveDbContext db, IDeviceModelRevalidator revalidator)

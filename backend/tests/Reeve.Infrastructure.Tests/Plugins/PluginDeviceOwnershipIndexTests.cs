@@ -234,5 +234,7 @@ public sealed class PluginDeviceOwnershipIndexTests
             Asked++;
             return Task.CompletedTask;
         }
+
+        public Task ReloadAsync(IReadOnlySet<Type>? changed, CancellationToken cancellationToken) => ReloadAsync(cancellationToken);
     }
 }

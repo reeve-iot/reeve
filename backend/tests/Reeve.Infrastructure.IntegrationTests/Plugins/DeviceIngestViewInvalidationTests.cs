@@ -9,6 +9,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
@@ -35,11 +36,9 @@ public sealed class DeviceIngestViewInvalidationTests
         var runtime = new PluginDeviceRuntimeService(
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
             rig.Clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
-            rig.Cache,
-            new FakeLiveDeviceStates());
+            rig.Cache);
         await runtime.RecordSourceHealthAsync(
             rig.DeviceId, rig.SourceId, ContractSourceHealth.Offline, Start.AddSeconds(1));
 
@@ -71,7 +70,7 @@ public sealed class DeviceIngestViewInvalidationTests
     }
 
     [Fact]
-    public async Task A_tracked_change_in_a_rolled_back_transaction_still_drops_the_view()
+    public async Task A_tracked_change_in_a_rolled_back_transaction_keeps_the_view()
     {
         await using var rig = await ArrangeAsync();
         await rig.WarmAsync();
@@ -88,7 +87,35 @@ public sealed class DeviceIngestViewInvalidationTests
         }
 
         await rig.ReadTwiceAsync();
-        rig.Reads.Of(rig.DeviceId).Should().Be(2);
+        rig.Reads.Of(rig.DeviceId).Should().Be(1, "nothing was stored");
+    }
+
+    [Fact]
+    public async Task A_removed_source_resets_its_device_when_the_removal_commits_and_never_after_a_rollback()
+    {
+        await using var rig = await ArrangeAsync();
+        using var scope = rig.Provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            context.Remove(await context.DeviceSources.SingleAsync(source => source.Id == rig.SourceId));
+            await context.SaveChangesAsync();
+            await transaction.RollbackAsync();
+        }
+
+        rig.States.Resets.Should().BeEmpty();
+        context.ChangeTracker.Clear();
+
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            context.Remove(await context.DeviceSources.SingleAsync(source => source.Id == rig.SourceId));
+            await context.SaveChangesAsync();
+            rig.States.Resets.Should().BeEmpty();
+            await transaction.CommitAsync();
+        }
+
+        rig.States.Resets.Should().ContainSingle().Which.Should().Equal(rig.DeviceId);
     }
 
     [Fact]
@@ -139,7 +166,7 @@ public sealed class DeviceIngestViewInvalidationTests
         var context = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
-            await DeviceCapabilityRows.SyncAsync(context, rig.Cache, rig.DeviceId, rig.SourceId, [Power], default);
+            await DeviceCapabilityRows.SyncAsync(context, rig.DeviceId, rig.SourceId, [Power], default);
             (await rig.Cache.GetAsync(rig.DeviceId, default)).Should().BeSameAs(before);
 
             await transaction.CommitAsync();
@@ -158,7 +185,7 @@ public sealed class DeviceIngestViewInvalidationTests
 
         await using (await context.Database.BeginTransactionAsync())
         {
-            await DeviceCapabilityRows.SyncAsync(context, rig.Cache, rig.DeviceId, rig.SourceId, [Power], default);
+            await DeviceCapabilityRows.SyncAsync(context, rig.DeviceId, rig.SourceId, [Power], default);
         }
 
         (await rig.Cache.GetAsync(rig.DeviceId, default)).Should().BeSameAs(before);
@@ -292,11 +319,10 @@ public sealed class DeviceIngestViewInvalidationTests
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             rig.Clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(context));
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(context));
     }
 
     private static async Task<Rig> ArrangeAsync()
@@ -316,19 +342,24 @@ public sealed class DeviceIngestViewInvalidationTests
         var services = new ServiceCollection();
         services.AddSingleton(commands);
         services.AddLogging();
+        var states = new FakeLiveDeviceStates();
+        services.AddSingleton<ILiveDeviceStates>(states);
         services.AddIngestViewCaching();
         services.AddSingleton<ISystemClock>(clock);
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().AddInterceptors(commands).Options));
-        return new Rig(seed, services.BuildServiceProvider(), clock, deviceId, sourceId);
+            TestContextOptions.Watched(connectionString, sp).AddInterceptors(commands).Options));
+        return new Rig(seed, services.BuildServiceProvider(), clock, states, deviceId, sourceId);
     }
 
-    private sealed class Rig(ReeveDbContext seed, ServiceProvider provider, TestClock clock, Guid deviceId, Guid sourceId)
+    private sealed class Rig(
+        ReeveDbContext seed, ServiceProvider provider, TestClock clock, FakeLiveDeviceStates states, Guid deviceId, Guid sourceId)
         : IAsyncDisposable
     {
         public ServiceProvider Provider => provider;
 
         public TestClock Clock => clock;
+
+        public FakeLiveDeviceStates States => states;
 
         public Guid DeviceId => deviceId;
 
@@ -347,14 +378,14 @@ public sealed class DeviceIngestViewInvalidationTests
         {
             using var scope = provider.CreateScope();
             await DeviceCapabilityRows.SyncAsync(
-                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), Cache, deviceId, sourceId, capabilities, default);
+                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), deviceId, sourceId, capabilities, default);
         }
 
         public async Task MoveAsync(Guid fromId, Guid toId)
         {
             using var scope = provider.CreateScope();
             await DeviceCapabilityRows.MoveAsync(
-                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), Cache, fromId, toId, default);
+                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), fromId, toId, default);
         }
 
         public async Task<Guid> SeedDeviceAsync(string externalId)

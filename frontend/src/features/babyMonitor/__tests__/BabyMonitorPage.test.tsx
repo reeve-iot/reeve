@@ -11,7 +11,7 @@ import { buildUser, testIds } from '../../../test/fixtures'
 import { render, renderWithDataRouter } from '../../../test/render'
 import { server } from '../../../test/server'
 import { findingEditorRoute } from '../../alerts/findingLinks'
-import type { AutomationNotification } from '../../devices/useDeviceRealtimeSync'
+import type { AutomationNotification } from '../../realtime/useDataHub'
 
 const CAMERA = '22222222-2222-4222-8222-222222222222'
 const ANNA = '33333333-3333-4333-8333-333333333333'

@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render as renderPlain, screen } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from '../../test/render'
@@ -78,5 +79,29 @@ describe('SceneForm — bypass executor permissions toggle', () => {
       <SceneForm open onClose={() => {}} onSave={() => {}} scene={scene as never} devices={[minimalDevice as never]} isSaving={false} saveError={null} />,
     )
     expect(bypassToggle()).not.toBeChecked()
+  })
+})
+
+describe('SceneForm while its scene is read again', () => {
+  it('keeps what was typed, and takes the scene anew when opened again', async () => {
+    const user = setupUser()
+    const scene = { id: '22222222-2222-4222-8222-222222222222', name: 'Movie', isEnabled: true, actions: [] }
+    const client = new QueryClient()
+    const form = (open: boolean, name: string) => (
+      <QueryClientProvider client={client}>
+        <SceneForm open={open} onClose={() => {}} onSave={() => {}} scene={{ ...scene, name } as never} devices={[]} isSaving={false} saveError={null} />
+      </QueryClientProvider>
+    )
+    const view = renderPlain(form(true, 'Movie'))
+    const field = () => screen.getByRole('textbox', { name: /name/i })
+    await user.clear(field())
+    await user.type(field(), 'Evening')
+
+    view.rerender(form(true, 'Renamed elsewhere'))
+    expect(field()).toHaveValue('Evening')
+
+    view.rerender(form(false, 'Renamed elsewhere'))
+    view.rerender(form(true, 'Renamed elsewhere'))
+    expect(field()).toHaveValue('Renamed elsewhere')
   })
 })

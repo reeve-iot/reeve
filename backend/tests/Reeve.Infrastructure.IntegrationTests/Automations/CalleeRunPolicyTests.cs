@@ -20,6 +20,7 @@ using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using ReeveWorkflow.Machine;
 using Xunit;
 
@@ -61,7 +62,7 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
         await db.SeedUserAsync(userId);
         var connection = db.Database.GetConnectionString()!;
         services = new ServiceCollection()
-            .AddDbContext<WorkflowDbContext>(options => options.UseNpgsql(connection))
+            .AddDbContext<WorkflowDbContext>(options => options.UseNpgsql(connection).UseWorkflowPostgreSqlSchema())
             .BuildServiceProvider();
         validator = new ReeveWorkflowNodeValidator(services.GetRequiredService<IServiceScopeFactory>());
 

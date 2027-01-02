@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Api.Hubs;
 using Reeve.Application.Authentication;
 using Reeve.Application.Generations;
@@ -12,13 +13,13 @@ public sealed class SocketAccessRecheckServiceTests : IAsyncLifetime
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
-    private readonly AdminConnectionRegistry adminConnections = new();
+    private readonly DeviceConnectionRegistry deviceConnections = new();
     private readonly CredentialConnectionRegistry connections = new();
     private readonly SwitchableAccess access = new();
     private readonly SocketAccessRecheckService service;
     private readonly Guid userId = Guid.NewGuid();
 
-    public SocketAccessRecheckServiceTests() => service = new SocketAccessRecheckService(adminConnections, connections, access);
+    public SocketAccessRecheckServiceTests() => service = new SocketAccessRecheckService(deviceConnections, connections, access);
 
     public async ValueTask InitializeAsync()
     {
@@ -33,25 +34,25 @@ public sealed class SocketAccessRecheckServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_access_change_takes_the_connection_out_of_the_admin_group_it_may_no_longer_see()
+    public async Task An_access_change_takes_the_connection_out_of_the_group_it_may_no_longer_see()
     {
-        var left = ConnectAdmin(PermissionCodes.HomeManage, PermissionCodes.IntegrationsManage);
+        var left = await ConnectAsync(PermissionCodes.HomeManage, PermissionCodes.IntegrationsManage);
 
         access.Publish(State(UserStatus.Active, PermissionCodes.HomeManage));
 
-        (await left.WaitAsync(Wait)).Should().Be(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage));
-        adminConnections.Count.Should().Be(1);
+        await left.WaitAsync(Wait);
+        deviceConnections.Count.Should().Be(1);
     }
 
     [Fact]
     public async Task A_requested_check_works_from_the_current_access_without_a_change()
     {
         access.State = State(UserStatus.Active, PermissionCodes.HomeManage);
-        var left = ConnectAdmin(PermissionCodes.HomeManage, PermissionCodes.IntegrationsManage);
+        var left = await ConnectAsync(PermissionCodes.HomeManage, PermissionCodes.IntegrationsManage);
 
         service.Request();
 
-        (await left.WaitAsync(Wait)).Should().Be(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage));
+        await left.WaitAsync(Wait);
     }
 
     [Fact]
@@ -63,7 +64,7 @@ public sealed class SocketAccessRecheckServiceTests : IAsyncLifetime
         connections.Add("token", new HubCredential(userId, HubCredentialKind.PersonalAccessToken, "token"), () => closed.Add("token"));
         connections.AddUserOnly("camera", userId, () => closed.Add("camera"));
         connections.Add("other", new HubCredential(other, HubCredentialKind.Session, "other"), () => closed.Add("other"));
-        var left = ConnectAdmin(PermissionCodes.HomeManage);
+        var left = await ConnectAsync(PermissionCodes.IntegrationsManage);
 
         access.Publish(State([(userId, UserStatus.Disabled), (other, UserStatus.Active)], (userId, PermissionCodes.HomeManage)));
 
@@ -76,21 +77,26 @@ public sealed class SocketAccessRecheckServiceTests : IAsyncLifetime
     {
         var closed = false;
         connections.Add("new", new HubCredential(userId, HubCredentialKind.Session, "new"), () => closed = true);
-        var left = ConnectAdmin(PermissionCodes.HomeManage);
+        var left = await ConnectAsync(PermissionCodes.IntegrationsManage);
         access.State = State([]);
 
         await service.RecheckAsync();
 
         closed.Should().BeFalse();
         left.IsCompleted.Should().BeFalse();
-        adminConnections.Count.Should().Be(1);
+        deviceConnections.Count.Should().Be(1);
     }
 
-    private Task<string> ConnectAdmin(params string[] held)
+    private async Task<Task> ConnectAsync(params string[] held)
     {
-        var left = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        adminConnections.Add(userId, "admin", held.ToHashSet(StringComparer.Ordinal), _ => Task.CompletedTask,
-            group => { left.TrySetResult(group); return Task.CompletedTask; });
+        var left = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await deviceConnections.AddAsync("device", userId, held.ToHashSet(StringComparer.Ordinal), DeviceConnectionScope.Session,
+            _ => Task.CompletedTask,
+            group =>
+            {
+                if (group == ChangeGroups.Kind(ChangeKind.RepositoryCredential)) left.TrySetResult();
+                return Task.CompletedTask;
+            });
         return left.Task;
     }
 

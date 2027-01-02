@@ -9,7 +9,7 @@ public static class MatterConfigGroup
     public static IServiceCollection AddMatterConfigGroup(this IServiceCollection services) => services
         .AddConfigSnapshot<MatterBridgeRows, MatterBridgeState>(
             ConfigGroup.Matter,
-            (read, ct) => MatterBridgeStateLoader.LoadAsync(read.Db, ct),
+            MatterBridgeStateLoader.Parts,
             (rows, _) => MatterBridgeState.Build(rows))
         .AddConfigReaction<MatterBridgeState>(sp =>
         {

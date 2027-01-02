@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Generations;
@@ -23,7 +24,7 @@ public sealed class DeviceConfigGroupLoadTests
         await db.SaveChangesAsync();
         await using var services = new ServiceCollection()
             .AddLogging()
-            .AddDbContext<ReeveDbContext>(options => options.UseNpgsql(db.Database.GetConnectionString()))
+            .AddDbContext<ReeveDbContext>(options => options.UseNpgsql(db.Database.GetConnectionString()).UseTimescaleDb())
             .AddDeviceSnapshot(db.Database.GetConnectionString()!)
             .AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Abstractions.IClusterBus>())
             .BuildServiceProvider();

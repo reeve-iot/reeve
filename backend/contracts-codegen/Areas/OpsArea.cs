@@ -1,3 +1,4 @@
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.ContractsCodegen.Zod;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -43,7 +44,7 @@ internal sealed class OpsArea : ContractArea
 
         area.Response<AlertListResponse>()
             .Response<AlertDeliveryResponse>()
-            .Response<AlertsChangedEvent>()
+            .Response<ChangedMessage>()
             .Request<AlertSnoozeRequest>()
             .Request<AlertSilenceRequest>();
 

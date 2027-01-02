@@ -1,6 +1,5 @@
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Data.Common;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -188,11 +187,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
             await create.ExecuteNonQueryAsync();
         }
 
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .UseTimescaleDb()
-            .AddInterceptors(interceptor)
-            .Options;
+        var options = TestContextOptions.Plain(connectionString).AddInterceptors(interceptor).Options;
 
         if (saveChangesInterceptor is not null)
             options = new DbContextOptionsBuilder<ReeveDbContext>(options).AddInterceptors(saveChangesInterceptor).Options;
@@ -203,10 +198,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
 
     private static ReeveDbContext CreateObserverDbContext(string connectionString)
     {
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .UseTimescaleDb()
-            .Options;
+        var options = TestContextOptions.Plain(connectionString).Options;
         return new ReeveDbContext(options);
     }
 

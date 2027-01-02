@@ -12,6 +12,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Devices.ModelChanges;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Application.Onboarding;
@@ -509,7 +510,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 return null;
             }
 
-            await DeviceCapabilityRows.SyncAsync(dbContext, _ingestViewCache, logicalDevice.Id, effectiveRegistration.DeviceSourceId, discovery.Capabilities, cancellationToken);
+            await DeviceCapabilityRows.SyncAsync(dbContext, logicalDevice.Id, effectiveRegistration.DeviceSourceId, discovery.Capabilities, cancellationToken);
 
             if (gated.Applied is { } applied)
             {
@@ -550,7 +551,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
             discovery.Services.GetRequiredService<TelemetryLastValues>().Forget(collapsed.RemovedSources.Select(removed => removed.SourceId));
             discovery.SwitchedDeviceIds.UnionWith(collapsed.OldDeviceIds);
-            await AfterCollapseAsync(discovery.RuntimeService, collapsed, cancellationToken).ConfigureAwait(false);
+            await AfterCollapseAsync(collapsed, cancellationToken).ConfigureAwait(false);
         }
         if (applied.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
         {
@@ -606,8 +607,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private sealed record GatedRegistration(PluginDeviceRuntimeResolution Registration, DeviceModelGateResult? Applied);
 
-    private async Task AfterCollapseAsync(IPluginDeviceRuntimeService runtimeService,
-        DeviceModelCollapseResult collapsed, CancellationToken cancellationToken)
+    private async Task AfterCollapseAsync(DeviceModelCollapseResult collapsed, CancellationToken cancellationToken)
     {
         if (logger.IsEnabled(LogLevel.Information))
         {
@@ -627,14 +627,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             _health.ForgetHealth(removed.ExternalId);
             _health.ForgetOffline(removed.ExternalId.Trim());
             await reportRejections.ClearAsync(removed.ExternalId, cancellationToken).ConfigureAwait(false);
-        }
-        foreach (var oldDeviceId in collapsed.OldDeviceIds)
-        {
-            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, deferPush: DeferLogicalDevicePush, cancellationToken: cancellationToken).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Plugin instance {InstanceId}: viewers of device {DeviceId} were not told about the collapse; they catch up on their next refresh.", instanceId, oldDeviceId);
-            }
         }
     }
 
@@ -863,8 +855,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             removal.KeptForMeters = await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext,
                 dbContext.LogicalDevices.Where(item => item.Id == ownerId).Select(item => item.Id), cancellationToken);
             if (removal.KeptForMeters.Count > 0) return;
-            await DeleteLastSourceDeviceAsync(dbContext, logicalDevice, cancellationToken);
-            removal.DeviceDeleted = true;
+            await DeleteLastSourceDeviceAsync(
+                dbContext, services.GetRequiredService<IBusinessEvents>(), logicalDevice, cancellationToken);
         }
         else
         {
@@ -878,7 +870,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    private static async Task DeleteLastSourceDeviceAsync(ReeveDbContext dbContext, LogicalDevice logicalDevice, CancellationToken cancellationToken)
+    private static async Task DeleteLastSourceDeviceAsync(
+        ReeveDbContext dbContext, IBusinessEvents events, LogicalDevice logicalDevice, CancellationToken cancellationToken)
     {
         var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
         dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(cancellationToken));
@@ -887,7 +880,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
         dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
 
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, cancellationToken);
+        await LogicalDeviceRemoval.RemoveAsync(dbContext, events, logicalDevice, cancellationToken);
     }
 
     private async Task FinishSourceRemovalAsync(IServiceProvider services, ReeveDbContext dbContext, string deviceSourceId,
@@ -920,12 +913,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
-        if (removal.DeviceDeleted)
-        {
-            await services.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()
-                .SyncDevicesAsync([logicalDevice.Id], cancellationToken);
-        }
-
         _health.ForgetOffline(_sources.CanonicalSourceKey(deviceSourceId));
         _sources.ForgetLogicalSource(deviceSourceId);
         _health.ForgetHealth(deviceSourceId);
@@ -942,8 +929,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         public List<Guid> TelemetryCacheSourceIds { get; set; } = [];
 
         public IReadOnlyList<string> KeptForMeters { get; set; } = [];
-
-        public bool DeviceDeleted { get; set; }
 
         public bool ModelRemovalRecorded { get; set; }
 

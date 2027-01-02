@@ -8,7 +8,6 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
 
@@ -137,8 +136,7 @@ public sealed class BulkReadStatementTests : IAsyncLifetime
             pluginConfig: plugins,
             deviceState: deviceState,
             access: access,
-            ingestViews: new DeviceIngestViewCache(
-                scopes, world.Clock, new FakeClusterBus(), new DeviceIngestViewPending(), deviceState));
+            ingestViews: new DeviceIngestViewCache(scopes, world.Clock, deviceState));
     }
 
     private static ICurrentUserAccessor Anonymous()

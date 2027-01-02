@@ -11,6 +11,7 @@ using Reeve.Application.Automations;
 using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
@@ -61,7 +62,7 @@ public sealed class PluginPoolWorld : IAsyncLifetime
         return [.. announced];
     }
 
-    private static ServiceProvider Compose(string connectionString, IConfigChanges changes)
+    private static ServiceProvider Compose(string connectionString, IChangeChannel changes)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -93,7 +94,7 @@ public sealed class PluginPoolWorld : IAsyncLifetime
         return services.BuildServiceProvider();
     }
 
-    private sealed class RecordedChanges : IConfigChanges
+    private sealed class RecordedChanges : IChangeChannel
     {
         private readonly AsyncLocal<ConcurrentQueue<ConfigGroup>?> recording = new();
 
@@ -104,9 +105,13 @@ public sealed class PluginPoolWorld : IAsyncLifetime
             return groups;
         }
 
-        public Task PublishAsync(ConfigGroup group, CancellationToken ct)
+        public Task PublishAsync(ChangeSet changes, CancellationToken ct)
         {
-            recording.Value?.Enqueue(group);
+            foreach (var group in changes.Groups)
+            {
+                recording.Value?.Enqueue(group);
+            }
+
             return Task.CompletedTask;
         }
     }

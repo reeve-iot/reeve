@@ -1,4 +1,3 @@
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -106,7 +105,7 @@ internal static class SharedDeviceSilo
             Services = services =>
             {
                 services.AddScoped(_ => new ReeveDbContext(
-                    new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(current!).UseTimescaleDb().Options));
+                    TestContextOptions.Plain(current!).Options));
                 services.AddDeviceStateWriter();
                 services.AddCommandLogWriter();
                 services.AddDbContext<WorkflowDbContext>(

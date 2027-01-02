@@ -53,3 +53,21 @@ describe('GeofenceForm address search', () => {
     )
   })
 })
+
+describe('GeofenceForm while its geofence is read again', () => {
+  it('keeps what was typed', () => {
+    const geofence = { id: 'g1', name: 'Garage', latitude: 52, longitude: 21, radiusMeters: 100 }
+    const form = (shown: typeof geofence) => (
+      <ThemeProvider theme={theme}>
+        <GeofenceForm geofence={shown as never} isPending={false} onCancel={vi.fn()} onSubmit={vi.fn()} onDraftChange={vi.fn()} />
+      </ThemeProvider>
+    )
+    const view = render(form(geofence))
+    const name = screen.getByRole('textbox', { name: /name/i })
+    fireEvent.change(name, { target: { value: 'Garden' } })
+
+    view.rerender(form({ ...geofence, name: 'Renamed elsewhere' }))
+
+    expect(name).toHaveValue('Garden')
+  })
+})

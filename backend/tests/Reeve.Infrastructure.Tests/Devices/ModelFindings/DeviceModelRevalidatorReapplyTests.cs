@@ -22,7 +22,7 @@ public sealed class DeviceModelRevalidatorReapplyTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new DeviceModelRevalidator(store, [], clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
+        return new DeviceModelRevalidator(store, [], clock, NullLogger<DeviceModelRevalidator>.Instance, alerts);
     }
 
     [Fact]

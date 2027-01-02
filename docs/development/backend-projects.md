@@ -109,6 +109,27 @@ way:
 binds a value from a JSON section and from an environment variable into each options type through the real
 registration. A new options type gets a row there.
 
+## Business events
+
+An event is a record registered under a name; a domain follows it with a handler on the domain's grain
+([the rules](../architecture/constraints.md#what-follows-in-another-domain-is-a-business-event)).
+
+```csharp
+internal sealed record DeviceRemoved(IReadOnlyList<Guid> DeviceIds);
+
+services.AddBusinessEvent<DeviceRemoved>("devices.removed");
+services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
+
+events.Raise(db, new DeviceRemoved(ids));
+await db.SaveChangesAsync(cancellationToken);
+
+[GrainType("alerts")]
+internal sealed class AlertsDomainGrain(BusinessEventInbox inbox) : FollowerGrain(inbox);
+```
+
+The handler implements `IFollow<DeviceRemoved>` and writes through `context.Database`. `AddDirectBusinessEvent`
+registers an event that is not stored.
+
 ## Test projects
 
 | Project | Tier | Needs |
@@ -155,7 +176,9 @@ grain by load, so a test that needs a grain on a certain silo sets `IPlacementDi
 `Silo` for more silo settings, and `Clock`, a `FakeTimeProvider` that drives grain timers, reminders,
 `IApplicationClock` and the `TimeProvider` of the main container, while membership, messages and the silo's own
 `TimeProvider` stay on real time. Orleans arms a reminder in the background, so a test advances the clock to just before
-the reminder and then in small steps until it has fired. A dead silo is noticed after about two seconds and a reminder
+the reminder and then in small steps until it has fired. Orleans waits for the last part of a millisecond in a loop that
+never ends on a clock that stands still, so a test hands a clock to the reminders only through `RemindOn`, whose clock
+moves by one tick with every read. A dead silo is noticed after about two seconds and a reminder
 may be as short as one second; `ProductionMembership` restores the values of production.
 
 Every host of `ReeveApiFactory` and `TotpReplicaApiFactory` runs its own silo on `127.0.0.1` with a port of its own, so a

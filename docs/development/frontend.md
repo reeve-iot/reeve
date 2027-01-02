@@ -72,9 +72,11 @@ This covers device pages, the Basic drawer and the dashboard chart widget.
 - A Basic surface that shows availability re-reads the device list every five minutes while mounted, as a safety net for a push that did not arrive. It uses `basicTypedDevicesQueryOptions`, whose interval counts from the last read. A plain `refetchInterval` starts anew with every push written to the cache, so in a busy home it never fires.
 - The room widget uses the same verdict for Climate, Presence, Safety and Health, and re-reads the list in the same rhythm.
 - A safety verdict (the room widget's Safety tile, the smoke and gas controls) has three states. A detected hazard wins, also from a sensor that has stopped answering. It is clear only when every safety sensor is available and has a value for each hazard it declares. Anything else is never green. The smoke and gas controls give no verdict for an available detector that declares no detection.
-- A sensor card applies the same three states to each security reading (leak, gas, freeze, tamper, contact, motion, occupancy, presence, vibration). A detected one stays, a clear one of a sensor that does not answer reads "Unknown" in a neutral colour, and so does one without a value. Measurements and the battery flag keep their last value. The server sends neither descriptor nor state of a device whose every source is offline, so after the next read its card has no readings to show, a detected hazard included. The card never repeats the "Unavailable" label, which the drawer prints above it.
+- A sensor card applies the same three states to each security reading (leak, gas, freeze, tamper, contact, motion, occupancy, presence, vibration). A detected one stays, a clear one of a sensor that does not answer reads "Unknown" in a neutral colour, and so does one without a value. Measurements and the battery flag keep their last value. The server sends the descriptor but no state of a device whose every source is offline, and after the next read such a device is shown with no readings, a detected hazard included. The card never repeats the "Unavailable" label, which the drawer prints above it.
 - The device detail carries no `silent` flag. A surface that draws a sensor or detector card from the detail takes the flag from the device list through `useSensorSilence`, or, in the device widget, through the widget host. Both re-read it in the same rhythm and count a sensor as silent until the list says otherwise, and a smoke, carbon monoxide or gas detector only once the list says so. Physical source responses carry no such flag either, so the source page and the list of sources judge by availability and state only. The page adds its freshness warning, the list its "Not reporting" status.
-- The lean list carries no descriptor for an offline device. The room widget reads the details of such sensors in one bulk request that is repeated only after a failure, to learn from their capability rows what they watch. Until it knows, a sensor counts as unavailable in a room that has a Safety or Presence tile.
+- A descriptor says what a device can do, not whether it can be done now. Pickers, editors and tile settings offer an offline device by its descriptor. A sensor that never declared one counts as unavailable in a room that has a Safety or Presence tile, and so does an unreachable smoke, CO or gas detector whatever it declares.
+- The room widget's quick actions leave unreachable devices out, and offer nothing when none is left.
+- The control panel of a logical device disables every control of an unreachable device and keeps its last values. With no values either, as after a reload, it draws no device control at all, so that nothing shows a guessed "Off", number or position. It says "Unavailable" instead, unless the surface around it already says so: the drawer, the room card, the device list card. A camera keeps its picture, a scene controller its last presses, a presence reporter its map. The Home tile ignores the descriptor of such a device.
 - The drawer's unavailability copy names no cause.
 - The Start heading greets by the household time zone, or the browser's while it is unread: morning from 05:00, afternoon from 12:00, evening from 18:00, night from 22:00. It re-reads the clock every minute.
 
@@ -196,7 +198,7 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 - Send all API traffic through the shared axios instance. Importing axios directly bypasses the credential and 401 interceptors. External hosts use the external-fetch helper, which carries no credentials.
 - Parse responses through Zod schemas. Do not use `any` or an untyped cast.
-- Take query keys from the shared factory.
+- Take query keys from the shared factory. A key whose data somebody else can change says so where it is built: `changedBy(key, ...marks)` (`lib/changedBy.ts`). A mark is a `ChangeKind`, or `{ kind, id }` for a key that shows one object. See [Real-time updates](#real-time-updates).
 - The widget host, for a built-in and a custom widget alike, reads one device through `typedDeviceQueryOptions` (`features/devices/joinedDeviceRead.ts`). Reads asked for in the same tick go out as one `GET /api/devices/bulk`, and the cache keeps one entry per device. A device the answer leaves out counts as removed.
 
 ### The device list
@@ -232,7 +234,7 @@ To add a widget type:
 
 ### Cache timings
 
-The query client uses a 30 s stale time and a 60 s collection time. Keep the collection time short: the reconnect path reads every cached device entry to build its invalidation set.
+The query client uses a 30 s stale time and a 60 s collection time. A form that seeds its state from a query takes the data once, when it opens, because the query is read again while the form is open. Where the cache could hand it an old answer at that moment, its query has `gcTime: 0`.
 
 ### Preferences and favourites
 
@@ -265,18 +267,30 @@ One teardown function declines every waiting critical confirmation and clears th
 
 ## Real-time updates
 
-The realtime client is the consumer of the device hub. See [signalr.md](../reference/signalr.md).
+The application has one connection for data, to the device hub, built by `features/realtime/useDataHub.ts`. Device values, helper values, notifications and [what changed](../reference/signalr.md#what-changed) are handlers on it. See [signalr.md](../reference/signalr.md).
 
 - Every hub that has to stay up reconnects with `IMMEDIATE_RECONNECT` and, when that attempt fails, through `createRestartLoop` (every 5 to 6 s, at once on `online`, without end). Do not write a second loop.
 - Every query of helpers spreads `helperQueryOptions`. Without it an older read can bring an old value back over a pushed one.
 - `realtimeConnectionStore` holds whether the device hub is connected and until when the screen was up to date. `ConnectionLine` in the shell reads it.
 - The client probes the session endpoint before every restart and when a reconnect begins, so an expired session is torn down. It skips the probe before the first connection.
 - It invokes no hub method. The connection receives every device its user may see, and a push is applied only to what the cache holds.
-- `deviceStateChanged` patches the typed caches and the physical caches of the active source. `deviceSourceStateChanged`, sent for any other source, patches only that source's physical caches, ordered by the source's own capture time. Both patch, per source, the Last seen of the logical device detail (a source that is not Online refetches it). Paged logical lists show no timestamp and are not patched. A `logicalDeviceChanged` push invalidates them, and a reconnect refetches them once.
-- `deviceStateChanged` carries no descriptor and leaves the cached one. `deviceDefinitionChanged` writes the device type and descriptor into the typed list and detail, and each source's own into the physical list and detail. It is complete (a null descriptor clears the cached one) and has no capture time, so no read time guards it. A source the cache does not hold is ignored.
-- After a reconnect or a restart following a drop, missed pushes are not replayed. The hook invalidates the cached device-detail queries at once. It refetches the typed, physical and paged logical lists and the scene forms' bulk device read once, at a random moment within five seconds, together with every query on screen whose last read failed. It raises the window event `reeve:realtime-reconnected`.
+
+### What changed
+
+- `features/realtime/followChanges.ts` collects `changed` messages for 100 ms and invalidates the queries whose marks match: those on screen are read, the others become stale. A mark with an id matches its own id, or a message without ids. A query that is being read is not cancelled: the read ends, and the query is read once more.
+- The declaration is optional. A key without one is not refreshed by changes, only by the rule below. Declare from what the endpoint reads, including the names and counts of other objects in the answer.
+- A key extended by spreading loses its declaration, so the builder in `queryKeys.ts` takes every part of the key.
+- A change of `Access` that concerns the signed-in user (their id, or no ids) reads `me` again and invalidates everything. A change of `User` with their id reads `me` again.
+- After a reconnect, a restart following a drop, and `changesMissed`, one rule covers all data: at a random moment within five seconds `me` is read again, everything becomes stale and what is on screen is read once.
+- A detail page shows the error of a failed re-read instead of the data it holds, so a deleted object reads as not found.
+
+### Device values
+
+- `deviceStateChanged` patches the typed caches and the physical caches of the active source. `deviceSourceStateChanged`, sent for any other source, patches only that source's physical caches, ordered by the source's own capture time. Both patch, per source, the Last seen of the logical device detail (a source that is not Online refetches it). Paged logical lists show no timestamp and are not patched.
+- Definitions (type, descriptor, names, sources, room) are not pushed as data. They are read again after a change of `Device` or `DeviceSource`.
+- The first connection reads the cached device details and the helpers read before it again.
+- After a reconnect or a restart the hub raises the window event `reeve:realtime-reconnected`.
 - Notifications are the exception. `features/notifications` asks `GET /api/notifications` for the newest 50 after the last one it knows, on load and after each reconnect or restart (`reeve:realtime-reconnected`). The first visit only stores the starting point. That point moves only with a successful answer, is kept per user in localStorage and is cleared by Sign out. A frame with an id counts as seen. A failed request, or a 404 from an older server, waits for the next reconnect.
-- A `logicalDeviceChanged` push patches the physical list from its snapshot. It refetches the list only when the snapshot adds, drops or moves a source, changes the room, or brings an Offline source back. Those refetches are throttled to one per two seconds.
 
 ## Theming
 
@@ -438,7 +452,6 @@ With several replicas, a GET right after a PUT can hit a replica that has not se
 
 - Seed caches from the PUT response (or the preferences or dashboard answer) and mark them stale without refetching (`refetchType: 'none'`).
 - Write a SignalR device push into the cache again after any in-flight fetch of the same entry settles, so a stale read cannot overwrite it.
-- On reconnect invalidate only cached detail entries, not the whole list.
 
 ### Critical commands need confirmation
 
@@ -734,7 +747,7 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 
 ### Status
 
-`WorkloadStatusChanged` events go only to the hub's admins group.
+A change of `Workload` reads the workload queries again.
 
 - The aggregate health shows the worst non-suspended state and "any suspended" as separate chips. Suspended sorts below every ranked state. Instances sort worst-first, with `workloadId` as tie-breaker.
 - For a manual-mode workload the only connection signal is what the gateway observed. The copy-paste probe carries a `<REEVE_WORKLOAD_TOKEN>` placeholder, never the real token.

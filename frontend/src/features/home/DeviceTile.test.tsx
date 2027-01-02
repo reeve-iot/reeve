@@ -19,7 +19,7 @@ import { ApiError } from '../../lib/http'
 import { createGlobalMutationCache, queryClient as appQueryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore } from '../auth/authStore'
-import { useDeviceRealtimeSync, type AutomationNotification } from '../devices/useDeviceRealtimeSync'
+import { useDataHub, type AutomationNotification } from '../realtime/useDataHub'
 import { DeviceTile } from './DeviceTile'
 import {
   answerCriticalConfirmation,
@@ -1803,6 +1803,19 @@ describe('unavailable device', () => {
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
+  it('draws no switch for an offline device that has a definition and no values', () => {
+    renderTile(
+      buildDevice({
+        availability: 'Offline',
+        availabilityDescriptor: descriptor([toggleCap('light.isOn', 'Power')]),
+        canonicalState: null,
+      }),
+    )
+
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent('Unavailable')
+  })
+
   it('renders the neutral label for a device the source reports offline', () => {
     const device = buildDevice({
       availability: 'Offline',
@@ -2830,7 +2843,7 @@ describe('favourite star', () => {
 
 describe('a device-state push that lands while the post-command read is in flight', () => {
   function RealtimeHousehold({ queryFn }: { queryFn: () => Promise<TypedDeviceSummary[]> }) {
-    useDeviceRealtimeSync()
+    useDataHub()
     return <HouseholdTile queryFn={queryFn} />
   }
 

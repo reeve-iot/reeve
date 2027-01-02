@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +25,7 @@ public sealed class PluginArtifactStoreUnitOfWorkTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString).UseTimescaleDb());
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         services.AddSingleton<ObjectStorageEncryptor>();
         services.AddSingleton(_ => BackendCapReader.CreateForTests());

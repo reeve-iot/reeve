@@ -42,9 +42,8 @@ public sealed class LogicalDeviceMergeReferenceTests
     private LogicalDeviceService Service(ReeveDbContext db, ILogger<LogicalDeviceService>? logger = null)
     {
         var clock = new TestClock(Now);
-        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
-            new NoOpLogicalDeviceRealtimeNotifier(), logger ?? NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
+        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock, logger ?? NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
+            Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
 
     private static (Guid Target, Guid Absorbed, Guid UserId) SeedPair(ReeveDbContext db)

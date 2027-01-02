@@ -178,7 +178,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
     private void OnDevicesOutdated(DeviceIngestViewInvalidation outdated)
     {
-        if (outdated.All || outdated.SourceIds.Length > 0
+        if (outdated.All
             || (views.Bridge.TryGet() is { } bridge && Array.Exists(outdated.LogicalDeviceIds, bridge.ExposedDevices.ContainsKey)))
         {
             OnExposureInputChanged();

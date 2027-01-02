@@ -288,11 +288,9 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
             }
 
             services.RemoveAll<IDeviceRealtimeNotifier>();
-            services.RemoveAll<ILogicalDeviceRealtimeNotifier>();
             services.RemoveAll<Application.Abstractions.ISystemClock>();
 
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-            services.AddSingleton<Reeve.Application.Devices.ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
             services.AddSingleton<Reeve.Application.Abstractions.ISystemClock>(Clock);
 
             services.RemoveAll<Microsoft.Extensions.Options.IConfigureOptions<AuthenticationOptions>>();

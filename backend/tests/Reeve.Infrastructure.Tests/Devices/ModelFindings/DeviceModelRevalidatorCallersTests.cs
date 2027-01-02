@@ -38,7 +38,7 @@ public sealed class DeviceModelRevalidatorCallersTests : RevalidatorScenario
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new DeviceModelRevalidator(new CapturingStore([]), sources, clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        return new DeviceModelRevalidator(new CapturingStore([]), sources, clock, NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
     }
 
     [Fact]

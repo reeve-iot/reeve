@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Changes;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
@@ -239,8 +241,8 @@ public sealed class CameraMediaAccessTests
             elsewhere.SaveChanges();
         }
 
-        var bus = new FakeClusterBus();
-        var access = NewAccess(dbContext, views: Views(dbContext, bus));
+        var views = Views(dbContext);
+        var access = NewAccess(dbContext, views: views);
         (await access.ResolveAsync(userId, deviceId, CancellationToken.None))!.PluginInstanceId.Should().Be(firstInstance);
         using (var elsewhere = TestDbContextFactory.Create(nameof(The_picture_follows_a_switch_once_the_hint_arrives), ensureFresh: false))
         {
@@ -249,7 +251,8 @@ public sealed class CameraMediaAccessTests
             elsewhere.SaveChanges();
         }
 
-        await bus.DeliverAsync(ClusterChannels.DeviceIngestViewChanged, new DeviceIngestViewInvalidation([deviceId], []));
+        await new DeviceIngestViewFollower(() => views)
+            .ApplyAsync([new Change(ChangeKind.Device, deviceId)], CancellationToken.None);
         var route = await access.ResolveAsync(userId, deviceId, CancellationToken.None);
 
         route!.PluginInstanceId.Should().Be(secondInstance);
@@ -277,12 +280,10 @@ public sealed class CameraMediaAccessTests
         return (NewAccess(dbContext), user.Id, deviceId, instanceId);
     }
 
-    private static DeviceIngestViewCache Views(ReeveDbContext dbContext, FakeClusterBus? bus = null) =>
+    private static DeviceIngestViewCache Views(ReeveDbContext dbContext) =>
         new(
             (id, cancellationToken) => DeviceIngestView.LoadAsync(dbContext, id, cancellationToken),
             new TestClock(Now),
-            bus ?? new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
 
     private static ICameraMediaAccess NewAccess(

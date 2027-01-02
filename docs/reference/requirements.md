@@ -193,8 +193,8 @@ One shared row per fingerprint combines repeated raises across replicas. Conditi
 stay open until acknowledged. A snooze or silence survives retention. Inactive alerts are purged after 30 days by
 default. `GET /api/alerts` lists alerts and filters by box, kind, severity range, state, attention, suppression, plugin
 instance and subject. A caller sees only alerts whose kind they may view and whose device or automation they may access.
-Acknowledging, snoozing, silencing and reversing need the kind's act permission and are audited. Changes are pushed as
-`AlertsChanged` to those who may see the alert.
+Acknowledging, snoozing, silencing and reversing need the kind's act permission and are audited. Changes are told to clients as
+`changed` of the kind `Alert`, and each client reads its own list again.
 
 **Delivery.** In the Delivery box on the Alerts tab, an operator with `home.manage` sets the lowest severity (Warning,
 Error or Critical, default Error) and the notification-sink plugin instances that receive new alerts. With no sink
@@ -856,7 +856,7 @@ Several backend replicas can run behind a load balancer with no session affinity
   state and stays in the load balancer.
 - An upgrade with a migration stops the whole fleet first. A build that has to migrate does not start while another
   replica runs, and a build older than the database does not start at all. It exits with code 75 and names the reason.
-- Admin hub membership is rechecked when an access change is loaded and every 60 seconds, so a user who loses
+- Device hub membership is rechecked when an access change is loaded and every 60 seconds, so a user who loses
   a permission leaves its broadcast group once the replica has loaded the change.
 - Any replica serves a request for an installed plugin type. An instance runs in its pool.
   Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica

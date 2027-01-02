@@ -1,4 +1,3 @@
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -107,8 +106,7 @@ public sealed class RoomNamesIgnoreCaseTests
             this.adminConnectionString = adminConnectionString;
             this.name = name;
             ConnectionString = connectionString;
-            Db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseNpgsql(connectionString).UseTimescaleDb().Options);
+            Db = new ReeveDbContext(TestContextOptions.Plain(connectionString).Options);
         }
 
         public string ConnectionString { get; }

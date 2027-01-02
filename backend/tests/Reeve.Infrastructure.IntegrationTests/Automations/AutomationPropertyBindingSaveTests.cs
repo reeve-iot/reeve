@@ -109,6 +109,32 @@ public sealed class AutomationPropertyBindingSaveTests
     }
 
     [Fact]
+    public async Task A_trigger_on_a_declared_channel_of_an_offline_device_saves()
+    {
+        var (service, db) = CreateService(nameof(A_trigger_on_a_declared_channel_of_an_offline_device_saves));
+        var userId = Guid.NewGuid();
+        var workflowId = await SeedWorkflowAsync(db, userId);
+        var wall = Guid.NewGuid();
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(
+            db, wall, $"0x{wall:N}", "Wall", "Switch", null, DeviceAvailability.Offline, _clock.UtcNow);
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Switch,
+            [new CapabilityAvailability("switch.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(0, "left", "Left")],
+            }]);
+        db.DeviceCurrentStates.Add(new DeviceCurrentState(device.Sources.Single().Id, null, _clock.UtcNow, _clock.UtcNow,
+            capabilityDescriptorJson: JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options)));
+        db.SaveChanges();
+
+        var saved = await service.CreateAutomationAsync(userId, new CreateAutomationRequest("Auto", null, workflowId,
+            Lamp(SeedDevice(db, "Light"), "light.isOn"),
+            [new CreateAutomationTriggerRequest("StateChange",
+                $$"""{"toValue":"true","deviceId":"{{wall}}","canonicalCapabilityKey":"switch.channels[0].isOn"}""")]));
+
+        saved.Triggers.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task The_device_types_read_are_those_of_live_devices_with_no_type_read_as_unknown()
     {
         var (_, db) = CreateService(nameof(The_device_types_read_are_those_of_live_devices_with_no_type_read_as_unknown));

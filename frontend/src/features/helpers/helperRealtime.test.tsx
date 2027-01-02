@@ -13,7 +13,8 @@ import { useAuthStore } from '../auth/authStore'
 import { HelperBooleanWidget } from '../dashboard/widgets/HelperBooleanWidget'
 import { HelperCounterWidget } from '../dashboard/widgets/HelperCounterWidget'
 import { HelperNumberWidget } from '../dashboard/widgets/HelperNumberWidget'
-import { helperQueryOptions, useHelperRealtime } from './helperRealtime'
+import { useDataHub } from '../realtime/useDataHub'
+import { helperQueryOptions } from './helperRealtime'
 import { HelpersPage } from './HelpersPage'
 import { LinkedHelpersSection } from './LinkedHelpersSection'
 
@@ -129,7 +130,7 @@ function holdFirstStart() {
 }
 
 const useDetail = (read: () => Promise<Helper>) => {
-  useHelperRealtime()
+  useDataHub()
   return useQuery({ queryKey: queryKeys.helper(HELPER_ID), queryFn: read, ...helperQueryOptions })
 }
 
@@ -140,6 +141,8 @@ describe('helper realtime', () => {
     ;(globalThis as Record<string, unknown>).__lastSignalRConn = undefined
     queryClient.clear()
     signIn(['dashboards.view'])
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    vi.spyOn(apiClient.auth, 'me').mockImplementation(async () => useAuthStore.getState().user!)
   })
 
   afterEach(() => {
@@ -152,7 +155,7 @@ describe('helper realtime', () => {
     const list = vi.spyOn(apiClient.helpers, 'list')
     queryClient.setQueryData(queryKeys.helper(HELPER_ID), helper)
     queryClient.setQueryData(queryKeys.helpers(null), [helper])
-    const { unmount } = renderHook(() => useHelperRealtime(), { wrapper })
+    const { unmount } = renderHook(() => useDataHub(), { wrapper })
 
     push(pushed(11, 'true'))
 
@@ -169,7 +172,7 @@ describe('helper realtime', () => {
 
   it('keeps the newer value when an older message arrives', () => {
     queryClient.setQueryData(queryKeys.helper(HELPER_ID), helper)
-    const { unmount } = renderHook(() => useHelperRealtime(), { wrapper })
+    const { unmount } = renderHook(() => useDataHub(), { wrapper })
 
     push(pushed(12, 'true'))
     push(pushed(11, 'false'))
@@ -212,7 +215,7 @@ describe('helper realtime', () => {
     const ids = Array.from({ length: 20 }, (_, index) => `helper-${index}`)
     const { result, unmount } = renderHook(
       () => {
-        useHelperRealtime()
+        useDataHub()
         return useQueries({
           queries: ids.map((id) => ({ queryKey: queryKeys.helper(id), queryFn: read, ...helperQueryOptions })),
         })
@@ -234,7 +237,7 @@ describe('helper realtime', () => {
     queryClient.setQueryData(queryKeys.helper('cached'), helper, { updatedAt: Date.now() - 1_000 })
     const { result, unmount } = renderHook(
       () => {
-        useHelperRealtime()
+        useDataHub()
         return useQueries({
           queries: [
             { queryKey: queryKeys.helper('failed'), queryFn: failed, retry: false, ...helperQueryOptions },
@@ -270,7 +273,7 @@ describe('helper realtime', () => {
   })
 
   it('forgets the pushed values when the session is torn down', async () => {
-    const { unmount } = renderHook(() => useHelperRealtime(), { wrapper })
+    const { unmount } = renderHook(() => useDataHub(), { wrapper })
     await settle()
     push(pushed(11, 'true'))
 
@@ -285,33 +288,12 @@ describe('helper realtime', () => {
     unmount()
   })
 
-  it('shares one subscription and closes it with the last reader', () => {
-    const first = renderHook(() => useHelperRealtime(), { wrapper })
-    const second = renderHook(() => useHelperRealtime(), { wrapper })
-    const conn = connection()!
-
-    expect(conn.on.mock.calls.filter((call) => call[0] === 'HelperValueChanged')).toHaveLength(1)
-    first.unmount()
-    queryClient.setQueryData(queryKeys.helper(HELPER_ID), helper)
-    push(pushed(11, 'true'))
-    expect(detail().valueJson).toBe('true')
-    second.unmount()
-  })
-
-  it('does not connect for a user who may not read helpers', () => {
-    signIn(['devices.view'])
-
-    const { unmount } = renderHook(() => useHelperRealtime(), { wrapper })
-
-    expect(connection()).toBeUndefined()
-    unmount()
-  })
-
   it.each(screens)('shows a pushed value on $name without a read', async ({ type, before, after, ui, shows }) => {
     const shown = { ...helper, type, valueJson: before }
     const get = vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(shown)
     const list = vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([shown])
     render(ui)
+    renderHook(() => useDataHub(), { wrapper })
     await shows(before)
     get.mockClear()
     list.mockClear()

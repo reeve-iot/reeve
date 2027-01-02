@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Domain.Entities;
 using Reeve.Application.Devices;
 using Reeve.Application.Utility;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Devices;
@@ -39,25 +40,33 @@ internal static class LogicalDeviceRemoval
             .Single(key => key.PrincipalEntityType.ClrType == typeof(LogicalDevice))
             .GetConstraintName();
 
-    public static Task RemoveAsync(ReeveDbContext dbContext, LogicalDevice device, CancellationToken cancellationToken) =>
-        RemoveAsync(dbContext, [device], cancellationToken);
+    public static Task RemoveAsync(ReeveDbContext dbContext, IBusinessEvents events, LogicalDevice device,
+        CancellationToken cancellationToken) =>
+        RemoveAsync(dbContext, events, [device], cancellationToken);
 
-    public static async Task RemoveAsync(ReeveDbContext dbContext, IReadOnlyCollection<LogicalDevice> devices, CancellationToken cancellationToken)
+    public static async Task RemoveAsync(ReeveDbContext dbContext, IBusinessEvents events,
+        IReadOnlyCollection<LogicalDevice> devices, CancellationToken cancellationToken)
     {
+        if (devices.Count == 0)
+        {
+            return;
+        }
+
         var ids = devices.Select(device => device.Id).ToList();
         await dbContext.Helpers.Where(helper => helper.AttachedToLogicalDeviceId != null && ids.Contains(helper.AttachedToLogicalDeviceId.Value))
             .LoadAsync(cancellationToken);
         dbContext.LogicalDevices.RemoveRange(devices);
+        events.Raise(dbContext, new DeviceRemoved(ids));
     }
 
-    public static async Task RemoveRowsAsync(ReeveDbContext dbContext, LogicalDevice device,
+    public static async Task RemoveRowsAsync(ReeveDbContext dbContext, IBusinessEvents events, LogicalDevice device,
         CancellationToken cancellationToken)
     {
         var meters = await MetersReadingFromAsync(dbContext,
             dbContext.LogicalDevices.Where(item => item.Id == device.Id).Select(item => item.Id), cancellationToken);
         if (meters.Count > 0)
             throw new LogicalDeviceRemoveRejectedException(device.Id, MeterSourceRefusal.Explain("The device", "it", meters));
-        await RemoveAsync(dbContext, device, cancellationToken);
+        await RemoveAsync(dbContext, events, device, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 

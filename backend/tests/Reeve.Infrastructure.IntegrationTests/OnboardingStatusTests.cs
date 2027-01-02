@@ -5,7 +5,8 @@ using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -88,7 +89,7 @@ public sealed class OnboardingStatusTests
     [Fact]
     public async Task CompleteAsync_announces_the_home_when_the_first_onboarding_sets_it()
     {
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
         using var dbContext = WatchedDbContext.Create(nameof(CompleteAsync_announces_the_home_when_the_first_onboarding_sets_it), changes);
         dbContext.SeedHome(SeedIds.HomeId);
         var user = await CreateUserAsync(dbContext, "admin", completedOnboarding: false);
@@ -97,14 +98,14 @@ public sealed class OnboardingStatusTests
         await CreateService(dbContext).CompleteAsync(
             user.Id, new Reeve.Contracts.CompleteOnboardingRequest(null, "Europe/Warsaw", "pl-PL", "PLN", null, false));
 
-        await changes.Received(1).PublishAsync(ConfigGroup.Home, Arg.Any<CancellationToken>());
+        await changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Home)), Arg.Any<CancellationToken>());
         HomeConfigs.Read(dbContext).TimeZoneId.Should().Be("Europe/Warsaw");
     }
 
     [Fact]
     public async Task CompleteAsync_leaves_the_home_unannounced_for_a_later_member()
     {
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
         using var dbContext = WatchedDbContext.Create(nameof(CompleteAsync_leaves_the_home_unannounced_for_a_later_member), changes);
         dbContext.SeedHome(SeedIds.HomeId);
         await CreateUserAsync(dbContext, "admin", completedOnboarding: true);
@@ -114,7 +115,7 @@ public sealed class OnboardingStatusTests
         await CreateService(dbContext).CompleteAsync(
             joiner.Id, new Reeve.Contracts.CompleteOnboardingRequest(null, "Europe/Warsaw", "pl-PL", "PLN", null, false));
 
-        await changes.DidNotReceive().PublishAsync(ConfigGroup.Home, Arg.Any<CancellationToken>());
+        await changes.DidNotReceive().PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Home)), Arg.Any<CancellationToken>());
     }
 
     private static OnboardingService CreateService(ReeveDbContext dbContext)

@@ -1,5 +1,6 @@
 using System.Text;
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -124,7 +125,7 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
     {
         var services = new ServiceCollection();
         var connectionString = db.Database.GetConnectionString()!;
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString).UseTimescaleDb());
 
         services.AddSingleton<IDataProtectionProvider>(TestDbContextFactory.DataProtectionProvider);
         services.AddSingleton<ObjectStorageEncryptor>();

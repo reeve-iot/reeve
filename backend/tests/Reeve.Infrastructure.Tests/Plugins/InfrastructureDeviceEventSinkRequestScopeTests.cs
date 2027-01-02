@@ -76,8 +76,6 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
         services.AddSingleton(new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(null),
             clock,
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView()));
         var provider = services.BuildServiceProvider();
 

@@ -4,12 +4,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Alerts;
@@ -276,121 +278,114 @@ public sealed class AlertRegistryTests
     }
 
     [Fact]
-    public async Task Subscribers_are_told_after_the_commit_and_only_when_what_a_viewer_sees_changed()
+    public async Task Clients_are_told_about_an_alert_only_when_what_a_viewer_sees_changed()
     {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var notifier = new CommittedStateNotifier(db.Database.GetConnectionString()!);
-        var store = new EfAlertRegistry(db, notifier);
+        var clients = new AnnouncedAlerts();
+        await using var db = await WatchedAsync(clients);
+        var store = Registry(db);
         var request = Condition("notify", T0);
         var hash = request.Fingerprint.Hash;
 
         await store.RaiseAsync(request);
-        notifier.Seen.Should().ContainSingle().Which.Should().Be((request.Fingerprint.Kind, true));
+        clients.Take().Should().Be(1);
 
         await store.RaiseAsync(request with { RaisedAtUtc = T0.AddSeconds(5) });
-        notifier.Seen.Should().HaveCount(1, "a refresh that changes nothing a viewer sees is not announced");
+        clients.Take().Should().Be(0, "a refresh that changes nothing a viewer sees is not announced");
 
         await store.SilenceAsync(hash, null, null, T0.AddSeconds(6));
-        notifier.Seen.Should().HaveCount(2);
+        clients.Take().Should().BePositive();
 
         await store.ClearAsync(hash, T0.AddSeconds(7));
-        notifier.Seen.Should().HaveCount(3);
+        clients.Take().Should().BePositive();
 
         await store.ClearAsync(hash, T0.AddSeconds(8));
         await store.AcknowledgeAsync(Condition("absent", T0).Fingerprint.Hash, Guid.NewGuid(), T0);
-        notifier.Seen.Should().HaveCount(3, "an operation that changes nothing, or finds no alert, announces nothing");
+        clients.Take().Should().Be(0, "an operation that changes nothing, or finds no alert, announces nothing");
+    }
+
+    [Fact]
+    public async Task A_repeat_of_an_alert_tells_clients_because_the_count_they_show_moved()
+    {
+        var clients = new AnnouncedAlerts();
+        await using var db = await WatchedAsync(clients);
+        var store = Registry(db);
+        var request = Event("repeated", T0);
+        await store.RaiseAsync(request);
+        clients.Take();
+
+        await store.RaiseAsync(request with { RaisedAtUtc = T0.AddSeconds(5) });
+
+        clients.Take().Should().Be(1);
+        (await Read(db).SingleAsync()).OccurrenceCount.Should().Be(2);
     }
 
     [Fact]
     public async Task A_repeated_raise_is_announced_only_when_the_metadata_the_store_kept_says_something_else()
     {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var notifier = new CommittedStateNotifier(db.Database.GetConnectionString()!);
-        var store = new EfAlertRegistry(db, notifier);
+        var clients = new AnnouncedAlerts();
+        await using var db = await WatchedAsync(clients);
+        var store = Registry(db);
         var request = Condition("documented", T0) with { Payload = new AlertPayload("message", null, null, null, """{"replicas":["reeve-0"],"n":1}""") };
         await store.RaiseAsync(request);
+        clients.Take();
 
         await store.RaiseAsync(request with { RaisedAtUtc = T0.AddSeconds(30) });
-        notifier.Seen.Should().HaveCount(1);
+        clients.Take().Should().Be(0);
 
         await store.RaiseAsync(request with
         {
             RaisedAtUtc = T0.AddSeconds(60),
             Payload = request.Payload with { MetadataJson = """{"replicas":["reeve-1"],"n":1}""" },
         });
-        notifier.Seen.Should().HaveCount(2);
-    }
-
-    private sealed class CommittedStateNotifier(string connection) : IAlertChangeNotifier
-    {
-        public List<(string Kind, bool Committed)> Seen { get; } = [];
-
-        public async Task NotifyAsync(AlertChange change, CancellationToken cancellationToken = default)
-        {
-            await using var other = NewContext(connection);
-            Seen.Add((change.Kind, await other.AlertRows.AnyAsync(row => row.Id == change.AlertId, cancellationToken)));
-        }
-    }
-
-    [Fact]
-    public async Task A_caller_that_gives_up_after_the_commit_still_gets_its_result_and_a_failing_push_changes_nothing()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var user = Guid.NewGuid();
-        await db.SeedUserAsync(user);
-        var request = Event("aborted", T0);
-        await Registry(db).RaiseAsync(request);
-        using var aborted = new CancellationTokenSource();
-        var store = new EfAlertRegistry(db, new AbortingNotifier(aborted));
-
-        var done = await store.AcknowledgeAsync(request.Fingerprint.Hash, user, T0, aborted.Token);
-
-        done.Should().BeTrue();
-        (await Read(db).SingleAsync()).AcknowledgedOccurrence.Should().Be(1);
-        await new EfAlertRegistry(db, new ThrowingNotifier()).SilenceAsync(request.Fingerprint.Hash, null, null, T0).WaitAsync(TimeSpan.FromSeconds(30));
+        clients.Take().Should().Be(1);
     }
 
     [Fact]
     public async Task Acknowledging_removing_a_snooze_and_a_snooze_running_out_are_each_announced()
     {
-        await using var db = await TestDbContextFactory.CreateAsync();
+        var clients = new AnnouncedAlerts();
+        await using var db = await WatchedAsync(clients);
         var user = Guid.NewGuid();
         await db.SeedUserAsync(user);
         var a = Condition("p5-a", T0);
         var b = Condition("p5-b", T0);
         var c = Condition("p5-c", T0);
-        var recorder = new CommittedStateNotifier(db.Database.GetConnectionString()!);
-        var store = new EfAlertRegistry(db, recorder);
+        var store = Registry(db);
         foreach (var request in new[] { a, b, c }) await store.RaiseAsync(request);
-        recorder.Seen.Clear();
+        clients.Take();
 
         await store.AcknowledgeAsync(a.Fingerprint.Hash, user, T0.AddMinutes(1));
-        recorder.Seen.Should().HaveCount(1, "an acknowledgement changes what a viewer sees");
+        clients.Take().Should().BePositive("an acknowledgement changes what a viewer sees");
 
         await store.SnoozeAsync(b.Fingerprint.Hash, TimeSpan.FromHours(1), null, null, T0.AddMinutes(1));
-        recorder.Seen.Clear();
+        clients.Take();
         await store.RemoveSuppressionAsync(b.Fingerprint.Hash, AlertSuppressionMode.Snoozed, T0.AddMinutes(2));
-        recorder.Seen.Should().HaveCount(1, "removing a snooze changes what a viewer sees");
+        clients.Take().Should().BePositive("removing a snooze changes what a viewer sees");
 
         await store.SnoozeAsync(c.Fingerprint.Hash, TimeSpan.FromHours(1), null, null, T0.AddMinutes(1));
-        recorder.Seen.Clear();
+        clients.Take();
         await store.RunMaintenanceAsync(TimeSpan.FromDays(30), T0.AddHours(2));
-        recorder.Seen.Should().HaveCount(1, "a snooze running out changes what a viewer sees");
+        clients.Take().Should().BePositive("a snooze running out changes what a viewer sees");
     }
 
-    private sealed class AbortingNotifier(CancellationTokenSource source) : IAlertChangeNotifier
+    private static async Task<ReeveDbContext> WatchedAsync(IChangeChannel changes)
     {
-        public Task NotifyAsync(AlertChange change, CancellationToken cancellationToken = default)
+        var name = Guid.NewGuid().ToString("n");
+        await (await TestDbContextFactory.CreateAsync(name)).DisposeAsync();
+        return WatchedDbContext.Create(name, changes, ensureFresh: false);
+    }
+
+    private sealed class AnnouncedAlerts : IChangeChannel
+    {
+        private int announced;
+
+        public Task PublishAsync(ChangeSet changes, CancellationToken ct)
         {
-            source.Cancel();
-            cancellationToken.ThrowIfCancellationRequested();
+            Interlocked.Add(ref announced, changes.Changes.Count(change => change.Kind == ChangeKind.Alert));
             return Task.CompletedTask;
         }
-    }
 
-    private sealed class ThrowingNotifier : IAlertChangeNotifier
-    {
-        public Task NotifyAsync(AlertChange change, CancellationToken cancellationToken = default) => throw new InvalidOperationException("push failed");
+        public int Take() => Interlocked.Exchange(ref announced, 0);
     }
 
     [Fact]
@@ -671,7 +666,6 @@ public sealed class AlertRegistryTests
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => NewContext(connection));
-        services.AddSingleton(Substitute.For<IAlertChangeNotifier>());
         services.AddScoped<EfAlertRegistry>();
         services.AddKeyedScoped<IAlertRegistry>(CoalescingAlertRegistry.StoreKey, (sp, _) => sp.GetRequiredService<EfAlertRegistry>());
         return services.BuildServiceProvider();
@@ -685,11 +679,11 @@ public sealed class AlertRegistryTests
         (await command.ExecuteNonQueryAsync()).Should().Be(1);
     }
 
-    private static EfAlertRegistry Registry(ReeveDbContext db) => new(db, Substitute.For<IAlertChangeNotifier>());
+    private static EfAlertRegistry Registry(ReeveDbContext db) => new(db);
 
     private static IQueryable<AlertRow> Read(ReeveDbContext db) => db.AlertRows.AsNoTracking();
 
-    private static ReeveDbContext NewContext(string connection) => new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connection).Options);
+    private static ReeveDbContext NewContext(string connection) => new(TestContextOptions.Plain(connection).Options);
 
     private static AlertRaiseRequest Issue(Guid instance, string code, IssueSeverity severity, DateTimeOffset at, AlertPayload? payload = null) =>
         Request("plugin.issue", new Dictionary<string, string?> { ["pluginInstanceId"] = instance.ToString(), ["code"] = code }, severity, at, payload);

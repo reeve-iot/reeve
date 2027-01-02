@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Application.Alerts;
 
 namespace Reeve.Infrastructure.Alerts;
@@ -14,7 +13,6 @@ public static class AlertStoreRegistration
             (sp, _) => sp.GetRequiredService<EfAlertRegistry>());
         services.AddSingleton<CoalescingAlertRegistry>();
         services.AddSingleton<IAlertRegistry>(sp => sp.GetRequiredService<CoalescingAlertRegistry>());
-        services.TryAddSingleton<IAlertChangeNotifier, NoAlertChangeNotifier>();
         services.AddScoped<IAlertLookup, EfAlertLookup>();
         return services;
     }

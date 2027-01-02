@@ -18,7 +18,6 @@ import { apiClient } from '../../../lib/api'
 import { formatTimestamp } from '../../../lib/formatDate'
 import { InfoCallout } from '../../../components/InfoCallout'
 import { workloadQueryKeys } from '../queryKeys'
-import { useWorkloadRealtimeSync } from '../useWorkloadRealtimeSync'
 import { WORKLOADS_APPROVE } from '../wizard/wizardTypes'
 import { useIsCapabilityOn, usePermissions } from '../../auth/authStore'
 import { CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
@@ -413,7 +412,6 @@ export default function WorkloadUpdateFlowDialog({
   const userHasApprove = permissions.includes(WORKLOADS_APPROVE)
   const switchOn = useIsCapabilityOn(capability)
 
-  useWorkloadRealtimeSync()
 
   const statusQuery = useQuery({
     queryKey: workloadQueryKeys.updatesList(moduleInstanceId),

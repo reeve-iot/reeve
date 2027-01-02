@@ -9,7 +9,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
-using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
@@ -30,7 +29,6 @@ public sealed class PluginInstanceOutageTests
     private readonly Guid _alone = Guid.NewGuid();
     private readonly Guid _shared = Guid.NewGuid();
     private readonly Guid _reportedOffline = Guid.NewGuid();
-    private readonly ILogicalDeviceRealtimeNotifier _notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
 
     [Fact]
     public async Task Disabling_an_instance_records_its_sources_offline_and_fails_a_shared_device_over()
@@ -48,10 +46,6 @@ public sealed class PluginInstanceOutageTests
         var shared = await LoadAsync(db, _shared);
         shared.Availability.Should().Be(DeviceAvailability.Online, "the peer instance still reaches the device");
         shared.ActiveSourceId.Should().Be(peerSource);
-        await _notifier.Received(1).NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(e => e.LogicalDeviceId == _alone), Arg.Any<CancellationToken>());
-        await _notifier.DidNotReceive().NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(e => e.LogicalDeviceId == _reportedOffline), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -113,7 +107,11 @@ public sealed class PluginInstanceOutageTests
         var values = new System.Collections.Concurrent.ConcurrentQueue<DeviceStateChangedEvent>();
         var availability = new System.Collections.Concurrent.ConcurrentQueue<DeviceAvailabilityChangedEvent>();
         client.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(values.Enqueue), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+            .Returns(_ =>
+            {
+                _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+                return Task.CompletedTask;
+            });
         client.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(availability.Enqueue), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         await using var provider = CreateProvider(db, availability: client, announcingSwitches: true);
@@ -121,10 +119,6 @@ public sealed class PluginInstanceOutageTests
         _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
         values.Clear();
         availability.Clear();
-        _notifier.When(notifier => notifier.NotifyActiveSourceChangedAsync(
-                Arg.Any<LogicalDeviceActiveSourceChangedEvent>(), Arg.Any<CancellationToken>()))
-            .Do(_ => _clock.UtcNow = _clock.UtcNow.AddSeconds(1));
-
         await WithOutageAsync(provider, outage => outage.LiftAsync(_instance, CancellationToken.None));
 
         var pushed = values.Should().ContainSingle(e => e.DeviceId == _alone).Subject;
@@ -183,12 +177,13 @@ public sealed class PluginInstanceOutageTests
         _clock.UtcNow = _clock.UtcNow.AddSeconds(5);
 
         var liftBeforeSave = new RunOnceBeforeSave(() => WithOutageAsync(provider, outage => outage.LiftAsync(_instance, CancellationToken.None)));
-        await using (var driverDb = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(db.Database.GetConnectionString()).AddInterceptors(liftBeforeSave).Options))
+        await using (var driverDb = new ReeveDbContext(TestContextOptions.Plain(db.Database.GetConnectionString())
+            .AddInterceptors(liftBeforeSave)
+            .Options))
         {
             var driver = new PluginDeviceRuntimeService(
-                driverDb, _clock, _notifier, new NoOpDeviceRealtimeNotifier(), NullLogger<PluginDeviceRuntimeService>.Instance,
-                provider.GetRequiredService<DeviceIngestViewCache>(), new FakeLiveDeviceStates(), Options.Create(new AutomationFreshnessOptions()));
+                driverDb, _clock, new NoOpDeviceRealtimeNotifier(), NullLogger<PluginDeviceRuntimeService>.Instance,
+                provider.GetRequiredService<DeviceIngestViewCache>());
             await driver.RecordSourceHealthAsync(_alone, aloneSource, ContractSourceHealth.Offline, _clock.UtcNow);
         }
 
@@ -426,13 +421,12 @@ public sealed class PluginInstanceOutageTests
         services.AddIngestViewCaching();
         services.AddScoped(sp =>
         {
-            var options = new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices();
+            var options = TestContextOptions.Watched(connectionString, sp);
             if (interceptor is not null)
                 options.AddInterceptors(interceptor);
             return new ReeveDbContext(options.Options);
         });
         services.AddSingleton<ISystemClock>(_clock);
-        services.AddSingleton(_notifier);
         services.AddSingleton(availability ?? new NoOpDeviceRealtimeNotifier());
         services.AddSingleton(Options.Create(new AutomationFreshnessOptions()));
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());

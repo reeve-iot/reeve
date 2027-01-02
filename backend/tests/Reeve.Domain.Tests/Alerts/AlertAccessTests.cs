@@ -1,14 +1,11 @@
 using AwesomeAssertions;
 using Reeve.Domain.Alerts;
-using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 
 namespace Reeve.Domain.Tests.Alerts;
 
 public sealed class AlertAccessTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
-
     private static IReadOnlySet<string> Holding(params string[] codes) => new HashSet<string>(codes, StringComparer.Ordinal);
 
     [Fact]
@@ -73,13 +70,6 @@ public sealed class AlertAccessTests
     }
 
     [Fact]
-    public void Every_view_permission_has_a_realtime_group_so_a_push_can_reach_each_audience()
-    {
-        AlertAccess.RealtimePermissionCodes.Should().Contain(AlertKindCatalog.All.Values.Select(kind => kind.ViewPermission).Distinct());
-        AlertAccess.RealtimePermissionCodes.Should().Contain([PermissionCodes.HomeManage, PermissionCodes.IntegrationsManage]);
-    }
-
-    [Fact]
     public void A_fix_route_takes_the_alert_parameters_and_escapes_them()
     {
         var kind = AlertKindCatalog.All["plugin.load_fault"];
@@ -97,39 +87,11 @@ public sealed class AlertAccessTests
         AlertRoutes.ResolveFixRoute(AlertKindCatalog.All["plugin.load_fault"], new Dictionary<string, string>()).Should().BeNull();
     }
 
-    [Fact]
-    public void A_refresh_that_changes_nothing_a_viewer_sees_is_not_a_visible_change()
-    {
-        var before = Alert();
-        AlertRules.VisiblyChanged(before, before with { LastSeenAtUtc = Now.AddMinutes(5) }).Should().BeFalse();
-    }
-
-    [Fact]
-    public void A_change_to_anything_a_viewer_sees_is_a_visible_change()
-    {
-        var before = Alert();
-        AlertRules.VisiblyChanged(null, before).Should().BeTrue();
-        AlertRules.VisiblyChanged(before, before with { Severity = IssueSeverity.Critical }).Should().BeTrue();
-        AlertRules.VisiblyChanged(before, before with { State = AlertState.Resolved }).Should().BeTrue();
-        AlertRules.VisiblyChanged(before, before with { Active = false }).Should().BeTrue();
-        AlertRules.VisiblyChanged(before, before with { OccurrenceCount = 2 }).Should().BeTrue();
-        AlertRules.VisiblyChanged(before, before with { AttentionEpoch = 2 }).Should().BeTrue();
-        AlertRules.VisiblyChanged(before, before with { Payload = before.Payload with { Message = "other" } }).Should().BeTrue();
-    }
-
     [Theory]
     [InlineData("""{"replicas":["reeve-0"],"poolId":"garage"}""", """{"poolId": "garage", "replicas": ["reeve-0"]}""", false)]
     [InlineData("""{"replicas":["reeve-0"]}""", """{"replicas": ["reeve-1"]}""", true)]
     [InlineData("""{"replicas":["reeve-0"]}""", null, true)]
     [InlineData(null, """{"replicas":["reeve-0"]}""", true)]
-    public void Metadata_is_a_visible_change_only_when_the_document_differs(string? stored, string? raised, bool changed)
-    {
-        var before = Alert() with { Payload = new AlertPayload("msg", null, null, null, stored) };
-
-        AlertRules.VisiblyChanged(before, before with { Payload = before.Payload with { MetadataJson = raised } }).Should().Be(changed);
-    }
-
-    private static AlertRecord Alert() => new(Guid.NewGuid(), "fp", "workload.diagnostic", new Dictionary<string, string>(), null,
-        IssueSeverity.Error, AlertLifecycle.Condition, new AlertPayload("msg", null, null, null, null), true, AlertState.Open, 1, 1,
-        Now, Now, null, 1, Now, null, null, null, null);
+    public void Metadata_is_the_same_unless_the_document_differs(string? stored, string? raised, bool changed) =>
+        AlertRules.SameDocument(stored, raised).Should().Be(!changed);
 }

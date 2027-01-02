@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Authorization;
 using Reeve.Application.UserPreferences;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.UserPreferences;
@@ -86,13 +88,13 @@ public sealed class UserPreferencesService(
 
     private async Task<Domain.Entities.UserPreferences> LockAsync(Guid userId, CancellationToken cancellationToken)
     {
-        await dbContext.Database.ExecuteSqlAsync(
+        await dbContext.WritingAsync(ChangeSet.Of(new Change(ChangeKind.Preferences, userId)), () => dbContext.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO auth.user_preferences ("UserId", favorite_device_ids)
              VALUES ({userId}, '[]')
              ON CONFLICT ("UserId") DO NOTHING
              """,
-            cancellationToken);
+            cancellationToken));
 
         var locked = await dbContext.UserPreferences
             .FromSql($"""SELECT * FROM auth.user_preferences WHERE "UserId" = {userId} FOR NO KEY UPDATE""")

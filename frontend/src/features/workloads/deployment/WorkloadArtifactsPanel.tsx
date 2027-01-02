@@ -155,7 +155,7 @@ export function WorkloadArtifactsPanel({
   const effectiveReveal = canApprove && operationsOn && revealToken
 
   const artifactQuery = useQuery({
-    queryKey: [...workloadQueryKeys.artifacts(id), format],
+    queryKey: workloadQueryKeys.artifacts(id, format),
     queryFn: ({ signal }) => apiClient.workloads.artifacts(id, { format }, signal),
     enabled: rendered && !effectiveReveal,
     gcTime: 0,

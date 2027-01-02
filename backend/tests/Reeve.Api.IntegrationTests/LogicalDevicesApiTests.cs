@@ -5,7 +5,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Contracts.Common;
 using Reeve.Contracts.Devices;
@@ -182,7 +181,6 @@ public sealed class LogicalDevicesApiTests(ReeveApiFactory factory) : IDisposabl
         var audit = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
             db.AuditEntries.Where(entry => entry.EventType == "devices.basic_tile_preferences.updated"));
         audit.MetadataJson.Should().NotContain("IsAuto");
-        await factory.Notifier.Received(1).NotifyLogicalDeviceChangedAsync(Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == id), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -366,9 +364,6 @@ public sealed class LogicalDevicesApiTests(ReeveApiFactory factory) : IDisposabl
         (await client.GetFromJsonAsync<IReadOnlyCollection<TypedDeviceSummaryResponse>>("api/devices"))!
             .Single(device => device.Id == id).ExcludeFromAverageTemperature.Should().BeTrue();
         (await client.GetFromJsonAsync<TypedDeviceDetailResponse>($"api/devices/{id}"))!.ExcludeFromAverageTemperature.Should().BeTrue();
-        await factory.Notifier.Received(1).NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == id && item.Snapshot.ExcludeFromAverageTemperature),
-            Arg.Any<CancellationToken>());
 
         (await client.PutAsJsonAsync(uri, new SetAverageTemperatureExclusionRequest(false))).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await client.GetFromJsonAsync<LogicalDeviceDto>($"api/logical-devices/{id}"))!.ExcludeFromAverageTemperature.Should().BeFalse();

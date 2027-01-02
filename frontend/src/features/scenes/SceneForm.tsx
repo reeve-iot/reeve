@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query'
 import CloseIcon from '@mui/icons-material/Close'
 import AddIcon from '@mui/icons-material/Add'
 import CameraAltIcon from '@mui/icons-material/CameraAlt'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import type {
   CreateSceneDeviceActionRequest,
   UpdateSceneRequest,
@@ -57,8 +57,8 @@ const AVAILABLE_ICONS = [
   'DinnerDining', 'Weekend', 'MeetingRoom', 'Lock', 'Fan'
 ]
 
-export function SceneForm({ open, onClose, onSave, scene, editing = scene !== undefined, loadFailed = false, devices, isSaving, saveError }: SceneFormProps) {
-  const [formData, setFormData] = useState<UpdateSceneRequest>({
+function emptyForm(): UpdateSceneRequest {
+  return {
     name: '',
     description: '',
     icon: 'Movie',
@@ -66,37 +66,39 @@ export function SceneForm({ open, onClose, onSave, scene, editing = scene !== un
     isEnabled: true,
     actions: [],
     bypassExecutorPermissions: false,
-  })
-  const [captureDialogOpen, setCaptureDialogOpen] = useState(false)
+  }
+}
 
-  useEffect(() => {
-    if (scene) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setFormData({
-        name: scene.name,
-        description: scene.description || '',
-        icon: scene.icon || 'Movie',
-        color: scene.color || '#42a5f5',
-        isEnabled: scene.isEnabled,
-        actions: scene.actions.map(a => ({
-          deviceId: a.deviceId,
-          capabilityKey: a.capabilityKey,
-          targetValueJson: a.targetValueJson
-        })),
-        bypassExecutorPermissions: scene.bypassExecutorPermissions,
-      })
-    } else if (open) {
-      setFormData({
-        name: '',
-        description: '',
-        icon: 'Movie',
-        color: '#42a5f5',
-        isEnabled: true,
-        actions: [],
-        bypassExecutorPermissions: false,
-      })
-    }
-  }, [scene, open])
+function formOf(scene: SceneResponse): UpdateSceneRequest {
+  return {
+    name: scene.name,
+    description: scene.description || '',
+    icon: scene.icon || 'Movie',
+    color: scene.color || '#42a5f5',
+    isEnabled: scene.isEnabled,
+    actions: scene.actions.map(a => ({
+      deviceId: a.deviceId,
+      capabilityKey: a.capabilityKey,
+      targetValueJson: a.targetValueJson
+    })),
+    bypassExecutorPermissions: scene.bypassExecutorPermissions,
+  }
+}
+
+function useSceneFormData(open: boolean, scene: SceneResponse | undefined, editing: boolean) {
+  const [formData, setFormData] = useState<UpdateSceneRequest>(emptyForm)
+  const target = open ? (scene?.id ?? (editing ? null : 'new')) : null
+  const [seeded, setSeeded] = useState<string | null>(null)
+  if (target !== seeded) {
+    setSeeded(target)
+    if (target !== null) setFormData(scene ? formOf(scene) : emptyForm())
+  }
+  return [formData, setFormData] as const
+}
+
+export function SceneForm({ open, onClose, onSave, scene, editing = scene !== undefined, loadFailed = false, devices, isSaving, saveError }: SceneFormProps) {
+  const [formData, setFormData] = useSceneFormData(open, scene, editing)
+  const [captureDialogOpen, setCaptureDialogOpen] = useState(false)
 
   const removedDeviceIds = useMemo(
     () => new Set((scene?.actions ?? []).filter((action) => action.deviceMissing).map((action) => action.deviceId)),

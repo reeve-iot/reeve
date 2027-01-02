@@ -93,8 +93,8 @@ public sealed class PluginDeviceRuntimeServiceSuggestionTransactionTests
     private Task<PluginDeviceRuntimeResolution> AnnounceAsync(ReeveDbContext db, string externalId)
     {
         var clock = new TestClock(Now);
-        return new PluginDeviceRuntimeService(db, clock, new NoOpLogicalDeviceRealtimeNotifier(), new NoOpDeviceRealtimeNotifier(),
-                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates())
+        return new PluginDeviceRuntimeService(db, clock, new NoOpDeviceRealtimeNotifier(),
+                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock))
             .SyncDiscoveredDeviceAsync(
                 new PluginDeviceRuntimeDiscoveryRequest(instanceId, externalId, externalId, "Light", "Lamp", null),
                 Array.Empty<DeviceCapabilityDto>(),

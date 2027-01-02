@@ -9,10 +9,9 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Alerts;
 
-public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier changeNotifier) : IAlertRegistry
+public sealed class EfAlertRegistry(ReeveDbContext db) : IAlertRegistry
 {
     private const int MaintenanceBatch = 500;
-    private readonly List<AlertChange> changes = [];
 
     public async Task RaiseAsync(AlertRaiseRequest request, int countDelta = 1, CancellationToken cancellationToken = default)
     {
@@ -40,7 +39,6 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
         var next = AlertTransition.Raise(kind, request.Fingerprint, current, Guid.NewGuid(), request.Severity, request.Payload,
             countDelta, now, suppressions.Select(x => x.ToRecord()).ToList());
         row = Stage(row, next);
-        if (AlertRules.VisiblyChanged(current, next)) changes.Add(new AlertChange(next.Id, next.Kind));
 
         var mark = row.DeliveredOccurrence.HasValue && row.DeliveredSeverity.HasValue
             ? new AlertDeliveryMark(row.DeliveredOccurrence.Value, row.DeliveredSeverity.Value)
@@ -82,17 +80,46 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
 
     public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
         CancellationToken cancellationToken = default) =>
-        LockedAsync(fingerprint, async () =>
+        LockedAsync(fingerprint, async () => await ClearRowsAsync([fingerprint], now, unlessSeenAfter, cancellationToken) > 0,
+            cancellationToken);
+
+    internal async Task ClearWithinAsync(IReadOnlyCollection<string> fingerprints, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
         {
-            var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Fingerprint == fingerprint, cancellationToken);
-            if (row is null) return false;
+            throw new InvalidOperationException("Alerts are cleared within a transaction of the caller only while it is open.");
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        var wanted = fingerprints.ToArray();
+        var known = await db.AlertRows.Where(x => wanted.Contains(x.Fingerprint)).Select(x => x.Fingerprint)
+            .ToListAsync(cancellationToken);
+        if (known.Count == 0)
+        {
+            return;
+        }
+
+        var ordered = known.Order(StringComparer.Ordinal).ToArray();
+        await HeldAsync(ordered, () => ClearRowsAsync(ordered, now, null, cancellationToken), cancellationToken);
+    }
+
+    private async Task<int> ClearRowsAsync(string[] fingerprints, DateTimeOffset now, DateTimeOffset? unlessSeenAfter,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.AlertRows.Where(x => fingerprints.Contains(x.Fingerprint)).ToListAsync(cancellationToken);
+        var cleared = 0;
+        foreach (var row in rows)
+        {
             var before = row.ToRecord();
-            if (AlertTransition.WasSeenAfter(before, unlessSeenAfter)) return false;
+            if (AlertTransition.WasSeenAfter(before, unlessSeenAfter)) continue;
             var after = AlertTransition.Clear(before, now, unlessSeenAfter);
             Stage(row, after);
-            if (AlertRules.VisiblyChanged(before, after)) changes.Add(new AlertChange(after.Id, after.Kind));
-            return true;
-        }, cancellationToken);
+            cleared++;
+        }
+
+        return cleared;
+    }
 
     public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         LockedAsync(fingerprint, async () =>
@@ -102,7 +129,6 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
             var before = row.ToRecord();
             var after = AlertTransition.Acknowledge(before, userId, now);
             Stage(row, after);
-            if (AlertRules.VisiblyChanged(before, after)) changes.Add(new AlertChange(after.Id, after.Kind));
             return true;
         }, cancellationToken);
 
@@ -128,7 +154,6 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
             {
                 var after = before.Where(x => x.Mode != mode).Select(x => x.ToRecord()).ToList();
                 Stage(row, AlertTransition.ApplySuppressionChange(row.ToRecord(), before.Select(x => x.ToRecord()).ToList(), after, now));
-                changes.Add(new AlertChange(row.Id, row.Kind));
             }
 
             return true;
@@ -185,7 +210,6 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
         if (row is not null)
         {
             Stage(row, AlertTransition.SnoozeExpired(row.ToRecord(), expired, remaining, now));
-            changes.Add(new AlertChange(row.Id, row.Kind));
         }
 
         return true;
@@ -219,7 +243,6 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
 
             var after = before.Where(x => x.Mode != mode).Select(x => x.ToRecord()).Append(created).ToList();
             Stage(row, AlertTransition.ApplySuppressionChange(alert, before.Select(x => x.ToRecord()).ToList(), after, now));
-            changes.Add(new AlertChange(alert.Id, alert.Kind));
             return true;
         }, cancellationToken);
 
@@ -239,19 +262,22 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
 
     private async Task<T> LockedAsync<T>(string fingerprint, Func<Task<T>> work, CancellationToken cancellationToken)
     {
-        changes.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(fingerprint), cancellationToken: cancellationToken);
+        var result = await HeldAsync([fingerprint], work, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    private async Task<T> HeldAsync<T>(string[] fingerprints, Func<Task<T>> work, CancellationToken cancellationToken)
+    {
+        foreach (var fingerprint in fingerprints)
+        {
+            await db.Database.AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(fingerprint), cancellationToken: cancellationToken);
+        }
+
         db.ChangeTracker.Clear();
         var result = await work();
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        foreach (var change in changes.ToArray())
-        {
-            try { await changeNotifier.NotifyAsync(change, CancellationToken.None); }
-            catch (Exception) { }
-        }
-
         return result;
     }
 }

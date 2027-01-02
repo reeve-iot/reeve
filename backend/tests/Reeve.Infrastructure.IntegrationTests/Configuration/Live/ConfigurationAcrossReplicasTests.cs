@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -12,7 +11,7 @@ using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Geofences;
 using Reeve.Infrastructure.Geofences.Reconciling;
@@ -168,7 +167,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         Spin.UntilAsync(() => second.Main.GetRequiredService<ObservedBus>().Reconciled == times, Generous, because);
 
     private Task AnnounceAsync(ConfigGroup group) =>
-        first.Main.GetRequiredService<IConfigChanges>().PublishAsync(group, CancellationToken.None);
+        first.Main.GetRequiredService<IChangeChannel>().PublishAsync(ChangeSet.Of(group), CancellationToken.None);
 
     private async Task RenameHomeAsync(string name)
     {
@@ -207,8 +206,9 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:PrimaryDatabase"] = Database() })
             .Build());
+        services.AddChangeWatch();
         services.AddDbContext<ReeveDbContext>(
-            (provider, options) => options.UseNpgsql(Database()).UseTimescaleDb().AddInterceptors(provider.GetServices<IInterceptor>()),
+            (provider, options) => options.UseReeveDatabase(Database()).AddInterceptors(provider.GetServices<IInterceptor>()),
             optionsLifetime: ServiceLifetime.Singleton);
         services.AddClusterBus();
         services.AddSingleton(provider =>
@@ -217,7 +217,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             return new ObservedBus(provider.GetRequiredService<ClusterBus>());
         });
         services.AddSingleton<IClusterBus>(provider => provider.GetRequiredService<ObservedBus>());
-        services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
+        services.AddConfigurationCore().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
     }
 
     private sealed class Messages
@@ -232,7 +232,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
                 return;
             }
 
-            if (channel == ClusterChannels.ConfigurationChanged)
+            if (channel == ClusterChannels.Changes)
             {
                 Interlocked.Increment(ref LostChanges);
             }
@@ -255,11 +255,14 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             bus.PublishToAsync(replicaIds, channel, payload, cancellationToken);
 
         public IDisposable Subscribe<T>(
-            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>
-            bus.Subscribe(channel, handler, onReconcile is null ? null : async ct =>
-            {
-                await onReconcile(ct);
-                Interlocked.Increment(ref reconciled);
-            });
+            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null,
+            Func<CancellationToken, Task>? onMessagesLost = null) =>
+            bus.Subscribe(channel, handler, Counted(onReconcile), Counted(onMessagesLost));
+
+        private Func<CancellationToken, Task>? Counted(Func<CancellationToken, Task>? read) => read is null ? null : async ct =>
+        {
+            await read(ct);
+            Interlocked.Increment(ref reconciled);
+        };
     }
 }

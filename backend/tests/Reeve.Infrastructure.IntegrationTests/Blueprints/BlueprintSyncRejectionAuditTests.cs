@@ -183,7 +183,7 @@ public sealed class BlueprintSyncRejectionAuditTests
         "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
 
     private static ReeveDbContext OpenContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+        new(TestContextOptions.Plain(connectionString).Options);
 
     private static IObjectStorageProvider ProviderOver(ReeveDbContext storageDb)
     {
