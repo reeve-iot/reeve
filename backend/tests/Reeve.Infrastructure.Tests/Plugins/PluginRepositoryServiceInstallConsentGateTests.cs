@@ -116,7 +116,8 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         var consentStore = Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db);
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             consentStore,
             authz,
             Substitute.For<IAuditWriter>(),

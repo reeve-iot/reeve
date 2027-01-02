@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Automations;
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 
@@ -130,7 +131,7 @@ public sealed class WorkflowPublishSettlementTests
     }
 
     private static AutomationService Automations(ReeveDbContext db, IBusinessEvents events) =>
-        new(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
+        new(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, events), events: events,
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
 
@@ -220,9 +221,31 @@ public sealed class WorkflowPublishSettlementTests
 
         await SaveAsync(stage, workflow, Sets(stage, Brightness), publish: publish, name: "Renamed");
 
-        stage.Events.All.Should().BeEmpty();
+        stage.Events.All.Should().Equal(new ObjectRenamed(HomeObjectKind.Workflow, workflow));
         (await OpenFindingsAsync(stage, workflow)).Should().Be(0);
         (await HoldsAsync(stage, automation)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Only_a_policy_or_a_block_the_alerts_count_tells_that_the_workflow_facts_changed()
+    {
+        await using var stage = await ArrangeAsync("workflow_facts");
+        var workflow = await WorkflowAsync(stage, Sets(stage, On));
+
+        await SaveAsync(stage, workflow, Sets(stage, Brightness));
+
+        stage.Events.Of<WorkflowFactsChanged>().Should().BeEmpty();
+
+        await Workflows(stage.Db, stage.Events).UpdateWorkflowAsync(stage.UserId, workflow,
+            new UpdateWorkflowRequest("Lights", null, Sets(stage, Brightness), null, null, ExecutionTimeoutSeconds: 30));
+
+        stage.Events.Of<WorkflowFactsChanged>().Should().ContainSingle().Which.WorkflowIds.Should().Equal(workflow);
+        stage.Events.Clear();
+
+        await Workflows(stage.Db, stage.Events).DeleteWorkflowAsync(stage.UserId, workflow);
+
+        stage.Events.Of<WorkflowFactsChanged>().Should().ContainSingle();
+        stage.Events.Of<ObjectRemoved>().Should().ContainSingle().Which.Kind.Should().Be(HomeObjectKind.Workflow);
     }
 
     [Fact]

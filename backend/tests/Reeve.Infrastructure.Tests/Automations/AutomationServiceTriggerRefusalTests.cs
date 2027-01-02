@@ -42,7 +42,8 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
             new EphemeralDataProtectionProvider(), NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
         var conditions = new TriggerStateConditionRegistry([new StateChangeStateCondition(Substitute.For<IServiceScopeFactory>())]);
         return new AutomationService(
-            db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), protector, conditions,
+            db,
+            NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), protector, conditions,
             Substitute.For<IObjectFindings>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 

@@ -109,6 +109,7 @@ public static partial class ServiceCollectionExtensions
         services.AddFollower<AlertsDomainGrain, AutomationHoldsChanged, DisabledAutomationAlerts>();
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
+        Reeve.Infrastructure.Alerts.Following.HomeAlertRegistration.AddHomeAlertFollowers(services);
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptionsValidator>();
         services.AddOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>()
             .Bind(configuration.GetSection("DeviceModel")).ValidateOnStart();
@@ -121,17 +122,11 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Devices.ModelChanges.CollapseJobHandler>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory, Reeve.Infrastructure.Plugins.Repairs.PluginIssueRegistryFactory>();
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.ICollapseStuckFacts, Reeve.Infrastructure.Devices.ModelChanges.EfCollapseStuckFacts>();
-        services.AddScoped<Reeve.Application.Devices.ModelChanges.ICollapseStuckAlerts, Reeve.Infrastructure.Devices.ModelChanges.CollapseStuckAlerts>();
-        services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.MissingReferenceAlerts>();
         services.AddScoped<Reeve.Application.Dependents.IDependentsReader, Reeve.Infrastructure.Devices.MissingReferences.DependentsReader>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersFacts,
             Reeve.Infrastructure.Devices.MissingReferences.EfDeviceKeptForMetersFacts>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts,
             Reeve.Infrastructure.Devices.MissingReferences.DeviceKeptForMetersAlerts>();
-        services.AddScoped<Reeve.Infrastructure.Automations.Triggers.SunTriggerLocationAlert>();
-        services.AddScoped<Reeve.Infrastructure.Automations.ScriptPluginAlert>();
-        services.AddScoped<Reeve.Infrastructure.Automations.CalledRunPolicyAlert>();
-        services.AddScoped<Reeve.Infrastructure.Helpers.HelperReferenceAlerts>();
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
         services.AddScoped<Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSweep>();

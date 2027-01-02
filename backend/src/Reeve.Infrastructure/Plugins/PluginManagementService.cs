@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Alerts.Following;
 using System.Diagnostics;
 using System.Text.Json;
 using Reeve.PluginPackaging.Hosts;
@@ -1279,6 +1280,7 @@ public sealed partial class PluginManagementService(
     {
         var pluginTypeId = installation.PluginTypeId;
         dbContext.PluginInstallations.Remove(installation);
+        businessEvents.Raise(dbContext, new PluginTypeChanged(pluginTypeId));
         dbContext.PluginGrants.RemoveRange(
             DeploymentGrantPrecedence.Order(await dbContext.PluginGrants.ToListAsync(ct), pluginTypeId));
         dbContext.PluginPoolAssignments.RemoveRange(

@@ -130,7 +130,8 @@ public sealed class PluginRepositoryServiceAutoUpdateBaselineTests : IDisposable
         SeedInstallation(InstalledVersion);
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repoId, PluginTypeId, "4.0.0", actorId, DateTimeOffset.UnixEpoch.AddHours(1), CancellationToken.None);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repoId, PluginTypeId, "4.0.0", actorId, DateTimeOffset.UnixEpoch.AddHours(1), CancellationToken.None);
         await db.SaveChangesAsync();
         db.PluginAutoUpdateSubscriptions.Single().BaselineVersion.Should().Be("4.0.0");
 
@@ -149,7 +150,8 @@ public sealed class PluginRepositoryServiceAutoUpdateBaselineTests : IDisposable
         SeedInstallation("4.1.0");
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repoId, PluginTypeId, InstalledVersion, actorId, DateTimeOffset.UnixEpoch.AddHours(1), CancellationToken.None);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repoId, PluginTypeId, InstalledVersion, actorId, DateTimeOffset.UnixEpoch.AddHours(1), CancellationToken.None);
         await db.SaveChangesAsync();
 
         var sub = await RunSweepAsync();
@@ -210,7 +212,8 @@ public sealed class PluginRepositoryServiceAutoUpdateBaselineTests : IDisposable
             db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance);
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             authz,
             audit,

@@ -151,7 +151,8 @@ public sealed class PluginRepositoryServiceFeasibilityGateGrantRevokedTests : ID
             db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance);
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             authz,
             Substitute.For<IAuditWriter>(),

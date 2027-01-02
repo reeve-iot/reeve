@@ -77,7 +77,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
             HelperContexts.Builder(_services.GetRequiredService<IServiceScopeFactory>(), clock, HomeConfigs.Default),
             _held ??= new FakeLiveHelperValues(_services.GetRequiredService<IServiceScopeFactory>()),
             HelperContexts.Devices(_services.GetRequiredService<IServiceScopeFactory>()),
-            HelperContexts.Helpers(_services.GetRequiredService<IServiceScopeFactory>()));
+            HelperContexts.Helpers(_services.GetRequiredService<IServiceScopeFactory>()), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
 
     public async ValueTask DisposeAsync()
     {

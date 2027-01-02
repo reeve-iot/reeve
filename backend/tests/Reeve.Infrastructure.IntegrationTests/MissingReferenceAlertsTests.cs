@@ -1,10 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
-using NSubstitute.ExceptionExtensions;
-using Reeve.Application.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Devices.MissingReferences;
@@ -18,14 +13,8 @@ public sealed class MissingReferenceAlertsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private static MissingReferenceAlerts Reconciler(ReeveDbContext db)
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(db);
-        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new MissingReferenceAlerts(db, db.WorkflowStore(), new EfAlertRegistry(db),
-            new EfOpenAlertReader(scopes), new TestClock(Now), NullLogger<MissingReferenceAlerts>.Instance);
-    }
+    private static MissingReferenceAlerts Reconciler(ReeveDbContext db) =>
+        new(db, db.WorkflowStore(), new EfAlertRegistry(db), new TestClock(Now));
 
     private static Task<List<AlertRow>> ActiveAsync(ReeveDbContext db) =>
         db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind.EndsWith(".references_missing")).ToListAsync();
@@ -282,32 +271,6 @@ public sealed class MissingReferenceAlertsTests
 
         (await ReadAsync(db, automation.Id)).Should().BeEmpty();
         (await ReadAsync(db, direct.Id)).Should().ContainSingle().Which.Kind.Should().Be(MissingReferenceKind.Device);
-    }
-
-    [Fact]
-    public async Task A_failed_alert_write_leaves_the_others_written_and_fails_the_pass()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var userId = Guid.NewGuid();
-        db.SeedUser(userId);
-        foreach (var name in new[] { "Evening", "Morning" })
-        {
-            var scene = new Scene(Guid.NewGuid(), name, null, null, null, true, userId, Now);
-            scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, Guid.NewGuid(), "light.isOn", """{"kind":0,"boolValue":true}""", Now));
-            db.Scenes.Add(scene);
-        }
-
-        await db.SaveChangesAsync();
-        var registry = Substitute.For<IAlertRegistry>();
-        registry.RaiseAsync(default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("down"));
-        var services = new ServiceCollection().AddSingleton(db).BuildServiceProvider();
-        var sut = new MissingReferenceAlerts(db, db.WorkflowStore(), registry,
-            new EfOpenAlertReader(services.GetRequiredService<IServiceScopeFactory>()), new TestClock(Now), NullLogger<MissingReferenceAlerts>.Instance);
-
-        var pass = () => sut.ReconcileAsync(CancellationToken.None);
-
-        (await pass.Should().ThrowAsync<AggregateException>()).Which.InnerExceptions.Should().HaveCount(2);
-        await registry.ReceivedWithAnyArgs(2).RaiseAsync(default!, default, default);
     }
 
     [Fact]

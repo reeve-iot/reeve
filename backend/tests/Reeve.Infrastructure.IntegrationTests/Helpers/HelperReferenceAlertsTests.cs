@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Entities;
@@ -18,14 +17,8 @@ public sealed class HelperReferenceAlertsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static HelperReferenceAlerts Reconciler(ReeveDbContext db)
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(db);
-        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new HelperReferenceAlerts(db, new EfAlertRegistry(db),
-            new EfOpenAlertReader(scopes), new TestClock(Now));
-    }
+    private static HelperReferenceAlerts Reconciler(ReeveDbContext db) =>
+        new(db, new EfAlertRegistry(db), new TestClock(Now));
 
     private static async Task<List<AlertRow>> ReconciledAsync(ReeveDbContext db)
     {

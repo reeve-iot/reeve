@@ -247,6 +247,10 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton(removed.Writer);
         services.AddBusinessEvents();
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
+        services.AddBusinessEvent<Reeve.Infrastructure.Alerts.Following.ObjectRemoved>("objects.removed");
+        services.AddBusinessEvent<Reeve.Infrastructure.Alerts.Following.MissingReferencesChanged>("references.missing-changed");
+        services.AddBusinessEvent<Reeve.Infrastructure.Alerts.Following.PluginTypeChanged>("plugins.type-changed");
+        services.AddDirectBusinessEvent<Reeve.Infrastructure.Alerts.Following.ObjectRenamed>("objects.renamed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();
         services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");

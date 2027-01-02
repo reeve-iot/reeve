@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Application.Authorization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +25,7 @@ namespace Reeve.Infrastructure.Household;
 
 public sealed class HouseholdService(
     ReeveDbContext dbContext,
+    IBusinessEvents events,
     IAuthorizationService authorizationService,
     ISystemClock systemClock,
     IOptions<BabyMonitorOptions> babyMonitorOptions,
@@ -154,7 +157,13 @@ public sealed class HouseholdService(
             .Include(entity => entity.ChannelLabels)
             .SingleOrDefaultAsync(entity => entity.Id == deviceId, cancellationToken)
             ?? throw new Reeve.Application.Devices.DeviceNotFoundException(deviceId);
+        var previousName = device.FriendlyName;
         device.Rename(request.FriendlyName, EnsureMonotonicTimestamp(systemClock.UtcNow, device.UpdatedAtUtc));
+        if (device.FriendlyName != previousName)
+        {
+            events.Raise(dbContext, new ObjectRenamed(HomeObjectKind.Device, deviceId));
+        }
+
 
         if (request.FreshnessTtlSecondsOverride is not null)
         {
@@ -415,6 +424,7 @@ public sealed class HouseholdService(
 
         EnsureValidCoordinates(request.Latitude!.Value, request.Longitude!.Value);
 
+        NoteLocationChange(home, true);
         home.UpdateLocation(request.Latitude.Value, request.Longitude.Value, request.RadiusMeters);
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "home.location.updated", "home", "Home location updated.", new { home.Id, home.Latitude, home.Longitude, home.RadiusMeters }));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -447,11 +457,20 @@ public sealed class HouseholdService(
         }
 
         home.SetTimeZone(request.TimeZoneId);
+        NoteLocationChange(home, request.Latitude is not null);
         home.UpdateLocation(request.Latitude, request.Longitude, request.RadiusMeters);
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "home.settings.updated", "home", "Home settings updated.", new { home.Id, home.TimeZoneId, home.Latitude, home.Longitude, home.RadiusMeters }));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return ToResponse(home);
+    }
+
+    private void NoteLocationChange(Home home, bool located)
+    {
+        if (located != (home.Latitude is not null && home.Longitude is not null))
+        {
+            events.Raise(dbContext, new HomeLocationChanged());
+        }
     }
 
     private HomeResponse ToResponse(Home home)

@@ -94,7 +94,7 @@ public sealed class RoomNamesIgnoreCaseTests
     }
 
     private static HouseholdService CreateService(ReeveDbContext db) =>
-        new(db, Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
+        new(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
 
     private sealed class CLocaleDatabase : IAsyncDisposable
     {

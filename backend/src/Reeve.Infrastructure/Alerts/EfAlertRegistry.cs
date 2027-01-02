@@ -29,7 +29,7 @@ public sealed class EfAlertRegistry(ReeveDbContext db) : IAlertRegistry
         }
     }
 
-    private static bool IsUnchanged(AlertRecord? current, AlertRaiseRequest request) =>
+    internal static bool IsUnchanged(AlertRecord? current, AlertRaiseRequest request) =>
         current is { State: AlertState.Open, Active: true }
         && current.Severity == request.Severity
         && current.Payload.Message == request.Payload.Message

@@ -41,7 +41,7 @@ public sealed class SceneActivationOutcomeTests : IDisposable
         services.AddSingleton(preflight);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        sut = new SceneService(db, clock, devices, Substitute.For<IAuditWriter>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
+        sut = new SceneService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, devices, Substitute.For<IAuditWriter>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             Substitute.For<IDeviceModelFindingQuery>(), services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
     }
 

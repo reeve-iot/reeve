@@ -1,11 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Following;
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -13,71 +16,44 @@ using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 
 namespace Reeve.Infrastructure.Automations;
 
-public sealed partial class CalledRunPolicyAlert(
+public sealed class CalledRunPolicyAlert(
+    ReeveDbContext db,
     WorkflowDbContext workflowDb,
-    IAlertRegistry alerts,
-    IOpenAlertReader openAlerts,
-    ISystemClock clock,
-    ILogger<CalledRunPolicyAlert> logger)
+    EfAlertRegistry alerts,
+    ISystemClock clock) : IFollow<WorkflowFactsChanged>
 {
     public const string Kind = "workflow.called_run_policy";
 
     private const int NamesShown = 5;
     private const string CallMayBePresent = "%SubWorkflow%";
 
-    public async Task ReconcileAsync(CancellationToken cancellationToken)
+    Task IFollow<WorkflowFactsChanged>.HandleAsync(WorkflowFactsChanged happened, IEventContext context, CancellationToken ct) =>
+        SettleAsync(ct);
+
+    public async Task SettleAsync(CancellationToken cancellationToken)
+    {
+        var callers = await FindCallersAsync(cancellationToken).ConfigureAwait(false);
+        await AggregateAlert.SettleAsync(db, alerts, Kind, callers.Count == 0 ? null : RequestFor(callers), clock.UtcNow, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private AlertRaiseRequest RequestFor(IReadOnlyList<Caller> callers)
     {
         var kind = AlertKindCatalog.All[Kind];
-        var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?>());
-        var open = (await openAlerts.ListOpenAsync([Kind], cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(item => item.Fingerprint == fingerprint.Hash);
-        var callers = await FindCallersAsync(cancellationToken).ConfigureAwait(false);
-        var now = clock.UtcNow;
-
-        if (callers.Count == 0)
-        {
-            if (open is not null)
-                await alerts.ClearAsync(open.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        var metadata = JsonSerializer.Serialize(new { ids = callers.Select(caller => caller.Id).Order() });
-        if (open is not null && SameSet(open.MetadataJson, callers))
-            return;
-
         var message = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
         {
             ["n"] = callers.Count.ToString(CultureInfo.InvariantCulture),
             ["names"] = Names(callers),
         });
-        await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, kind.Severity!.Value,
-            new AlertPayload(message, null, null, kind.DocumentationPath, metadata), now),
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        LogRaised(logger, Kind, callers.Count);
+        var metadata = JsonSerializer.Serialize(new { ids = callers.Select(caller => caller.Id).Order() });
+        return new AlertRaiseRequest(AggregateAlert.Fingerprint(Kind), kind.Severity!.Value,
+            new AlertPayload(message, null, null, kind.DocumentationPath, metadata), clock.UtcNow);
     }
 
     private static string Names(IReadOnlyList<Caller> callers)
     {
         var shown = string.Join(", ", callers.Take(NamesShown).Select(caller => $"'{caller.Name}'"));
         return callers.Count > NamesShown ? $"{shown} and {callers.Count - NamesShown} more" : shown;
-    }
-
-    private static bool SameSet(string? metadataJson, IReadOnlyList<Caller> callers)
-    {
-        if (string.IsNullOrWhiteSpace(metadataJson)) return false;
-        try
-        {
-            using var document = JsonDocument.Parse(metadataJson);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("ids", out var ids)
-                && ids.ValueKind == JsonValueKind.Array
-                && ids.EnumerateArray().Select(id => id.GetString()).SequenceEqual(
-                    callers.Select(caller => caller.Id).Order().Select(id => id.ToString()), StringComparer.OrdinalIgnoreCase);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
     }
 
     private async Task<IReadOnlyList<Caller>> FindCallersAsync(CancellationToken cancellationToken)
@@ -116,7 +92,4 @@ public sealed partial class CalledRunPolicyAlert(
             WorkflowRunAttempt.ParseRetryPolicy(retryPolicyJson, WorkflowGraphHelpers.JsonOptions, NullLogger.Instance)) > 1;
 
     private sealed record Caller(Guid Id, string Name);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Raised {Kind}: {Count} workflows call a workflow with its own execution timeout or retry policy and do not start.")]
-    private static partial void LogRaised(ILogger logger, string kind, int count);
 }

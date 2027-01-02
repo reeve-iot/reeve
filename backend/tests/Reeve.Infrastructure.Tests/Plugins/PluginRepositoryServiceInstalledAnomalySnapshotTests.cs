@@ -118,7 +118,8 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
             db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance);
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             HostModuleStore.ConsentStore(db),
             authz,
             Substitute.For<IAuditWriter>(),

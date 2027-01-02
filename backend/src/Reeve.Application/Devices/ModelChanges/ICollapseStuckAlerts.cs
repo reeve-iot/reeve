@@ -4,9 +4,7 @@ namespace Reeve.Application.Devices.ModelChanges;
 
 public interface ICollapseStuckAlerts
 {
-    Task RaiseAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken);
-
-    Task ClearAsync(DeviceModelJob job, CancellationToken cancellationToken);
+    Task StoreAsync(DeviceModelJob job, string? lastError, Func<Task> write, CancellationToken cancellationToken);
 
     Task<int> ReconcileAsync(CancellationToken cancellationToken);
 }

@@ -282,7 +282,7 @@ public sealed class DeviceModelLockOrderTests
     private static PluginDeviceRuntimeService Health(ReeveDbContext db)
     {
         var clock = new TestClock(Now.AddMinutes(1));
-        return new PluginDeviceRuntimeService(db, clock,
+        return new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock,
             Substitute.For<IDeviceRealtimeNotifier>(), NullLogger<PluginDeviceRuntimeService>.Instance,
             IngestViewCaching.Standalone(clock));
     }

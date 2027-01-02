@@ -28,6 +28,9 @@ public sealed class WorkflowSettlements(
     internal WorkflowSettlement Removal(Guid workflowId) =>
         Of(() => workflowId, new WorkflowSettlement.Write.Removed());
 
+    internal IWorkflowWriteCompanion RowAnnouncement(Guid workflowId) =>
+        new WorkflowRowAnnouncement(db, workflowDb, events, () => workflowId);
+
     internal IDisposable Accompany(params IWorkflowWriteCompanion[] accompanying) => companions.Accompany(accompanying);
 
     private WorkflowSettlement Of(Func<Guid> workflowId, WorkflowSettlement.Write write) =>

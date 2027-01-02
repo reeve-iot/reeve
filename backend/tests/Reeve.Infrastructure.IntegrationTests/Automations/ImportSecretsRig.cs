@@ -42,7 +42,7 @@ internal sealed class ImportSecretsRig : IDisposable
         Workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock, codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, Audit, WorkflowContextForTests.SettlementsFor(db), secrets, DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         Bundles = new WorkflowBundleService(db, db.WorkflowStore(), clock, Workflows,
             WorkflowContextForTests.DraftPublisherFor(db, blocks, codec),
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), secrets, DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>());
+            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), secrets, DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 
     public static async Task<ImportSecretsRig> CreateAsync(string name, SecretPolicy? policy = null)

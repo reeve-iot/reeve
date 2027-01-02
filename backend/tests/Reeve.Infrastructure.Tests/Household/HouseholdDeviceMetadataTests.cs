@@ -36,7 +36,8 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _dbContext.DisposeAsync();
 
     private HouseholdService Service() => new(
-        _dbContext, _authorization, _clock, Options.Create(new BabyMonitorOptions()),
+        _dbContext,
+        NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), _authorization, _clock, Options.Create(new BabyMonitorOptions()),
         HomeConfigs.Over(_dbContext), Substitute.For<ICurrentUserAccessor>(), _definitions);
 
     private async Task<LogicalDevice> SeedDeviceAsync()

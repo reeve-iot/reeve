@@ -35,6 +35,7 @@ public sealed class DeviceIngestViewInvalidationTests
         using var scope = rig.Provider.CreateScope();
         var runtime = new PluginDeviceRuntimeService(
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             rig.Clock,
             new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,

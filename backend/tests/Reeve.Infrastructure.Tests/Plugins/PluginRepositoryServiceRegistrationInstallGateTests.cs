@@ -570,7 +570,8 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             NullLogger<IntegrationSettingsStore>.Instance);
 
         return new PluginRepositoryService(
-            _db, new DbTrustedKeysSource(_db), new TrustedKeysFeature(),
+            _db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(_db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(_db),
             _authz,
             _auditWriter,

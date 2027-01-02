@@ -31,7 +31,7 @@ public sealed class PluginDeviceRuntimeServiceNameLengthTests
         await db.SaveChangesAsync();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(now);
-        var service = new PluginDeviceRuntimeService(db, clock, new NoOpDeviceRealtimeNotifier(),
+        var service = new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
         var name = new string('a', Limit + extra) + tail;
         var expected = new string('a', extra < 0 ? Limit + extra : Limit);

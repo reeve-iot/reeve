@@ -142,7 +142,8 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
             new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db));
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             authz,
             audit,

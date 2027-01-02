@@ -79,7 +79,8 @@ public sealed class HomeLocationVisibilityTests
         authorization.GetPermissionCodesAsync(ActorId, Arg.Any<CancellationToken>()).Returns((IReadOnlyCollection<string>)permissions);
 
     private HouseholdService Service() => new(
-        dbContext, authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
+        dbContext,
+        NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
         HomeConfigs.Over(dbContext),
         Substitute.For<ICurrentUserAccessor>(),
         new RecordingDefinitionAnnouncer());

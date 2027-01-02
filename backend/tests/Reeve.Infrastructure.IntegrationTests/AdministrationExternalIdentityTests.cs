@@ -243,7 +243,7 @@ public sealed class AdministrationExternalIdentityTests
 
         var settingsStore = CreateSettingsStore(dbContext);
 
-        return new AdministrationService(dbContext, dbContext.WorkflowStore(),
+        return new AdministrationService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), dbContext.WorkflowStore(),
             WorkflowContextForTests.TransactionFor(dbContext),
             new Pbkdf2PasswordHasher(),
             new PasswordPolicyValidator(),

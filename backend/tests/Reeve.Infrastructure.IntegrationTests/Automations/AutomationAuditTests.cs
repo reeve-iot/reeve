@@ -24,7 +24,8 @@ public sealed class AutomationAuditTests
         var auditWriter = Substitute.For<IAuditWriter>();
         auditWriter.WriteAsync(Arg.Do<AuditEntry>(_entries.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         return new AutomationService(
-            db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
+            db,
+            NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings ?? new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             auditWriter, NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }

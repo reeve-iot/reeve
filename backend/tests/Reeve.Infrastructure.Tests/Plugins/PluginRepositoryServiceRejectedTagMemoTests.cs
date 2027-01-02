@@ -677,7 +677,8 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
         var httpFactory = httpClientFactory ?? Substitute.For<System.Net.Http.IHttpClientFactory>();
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             authz,
             auditWriter,

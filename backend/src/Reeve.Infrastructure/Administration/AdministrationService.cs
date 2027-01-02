@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Net.Mail;
@@ -30,6 +32,7 @@ namespace Reeve.Infrastructure.Administration;
 
 public sealed class AdministrationService(
     ReeveDbContext dbContext,
+    IBusinessEvents events,
     ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb,
     ReeveWorkflow.Editor.IWorkflowEditorTransaction workflowTransaction,
     IPasswordHasher passwordHasher,
@@ -412,6 +415,11 @@ public sealed class AdministrationService(
         dbContext.ExternalIdentityLinks.RemoveRange(user.ExternalIdentityLinks);
         dbContext.UserRoles.RemoveRange(user.UserRoles);
         dbContext.Users.Remove(user);
+        if (geofenceIds.Count > 0)
+        {
+            events.Raise(dbContext, new ObjectRemoved(HomeObjectKind.Geofence, geofenceIds));
+        }
+
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.deleted", UsersAuditCategory, $"User '{user.UserName}' deleted.", new { user.Id, user.UserName, DeletedAutomationFolderCount = deletedFolderCount }));
 

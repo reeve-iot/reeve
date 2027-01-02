@@ -57,7 +57,8 @@ public sealed class SceneTokenSetCaptureTests
             .Returns(VacuumDetail(state));
 
         return new SceneService(
-            CreateDb(), Substitute.For<ISystemClock>(), deviceService, Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+            CreateDb(),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISystemClock>(), deviceService, Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
     }
 
     private static TypedDeviceDetailResponse VacuumDetail(CanonicalCapabilityStateValue state) =>

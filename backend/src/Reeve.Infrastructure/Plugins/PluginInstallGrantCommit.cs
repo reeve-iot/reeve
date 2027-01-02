@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.BusinessEvents;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
@@ -14,6 +15,7 @@ internal sealed class PluginInstallGrantCommit(
     ReeveDbContext db,
     IDeploymentConsentStore consentStore,
     IAuditWriter auditWriter,
+    IBusinessEvents events,
     ISystemClock clock,
     IClusterBus clusterBus,
     Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
@@ -171,7 +173,7 @@ internal sealed class PluginInstallGrantCommit(
     {
         var (repositoryId, release, manifest) = (attempt.Repo.Id, attempt.Release, attempt.Manifest);
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, manifest.PluginTypeId, release.Version, attempt.ActorUserId, clock.UtcNow,
+            db, events, repositoryId, manifest.PluginTypeId, release.Version, attempt.ActorUserId, clock.UtcNow,
             cancellationToken, sigResult.Status, sigResult.VerifyingPublicKeyMlDsa65,
             release.Sha256, release.ManifestJson, auditWriter);
         await PluginInstallationWriter.RetireOtherGrantsAsync(db, repositoryId, manifest.PluginTypeId, cancellationToken);

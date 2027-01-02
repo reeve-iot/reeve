@@ -19,7 +19,7 @@ public class GeofenceServiceTests
     public GeofenceServiceTests()
     {
         _dbContext.SeedUser(_userId);
-        _service = new GeofenceService(_dbContext);
+        _service = new GeofenceService(_dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 
     [Fact]

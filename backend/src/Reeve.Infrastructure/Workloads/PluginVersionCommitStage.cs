@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.BusinessEvents;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -96,7 +97,7 @@ public sealed class PluginVersionCommitStage(
         var audit = services.GetService<IAuditWriter>();
         var grant = await RecordGrantAsync(db, repositoryId, pluginTypeId, candidate, cancellationToken).ConfigureAwait(false);
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, grant.PluginTypeId, candidate.Version, operation.ActorUserId, clock.UtcNow, cancellationToken,
+            db, services.GetRequiredService<IBusinessEvents>(), repositoryId, grant.PluginTypeId, candidate.Version, operation.ActorUserId, clock.UtcNow, cancellationToken,
             candidate.SignatureStatus, candidate.VerifyingPublicKey, candidate.ArtifactSha256, candidate.ArtifactManifestJson, audit)
             .ConfigureAwait(false);
         await PluginInstallationWriter.RetireOtherGrantsAsync(db, repositoryId, grant.PluginTypeId, cancellationToken)

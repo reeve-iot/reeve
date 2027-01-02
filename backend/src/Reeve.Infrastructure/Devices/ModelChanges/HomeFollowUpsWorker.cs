@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Household.Reconciling;
 
@@ -8,6 +9,7 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 internal sealed partial class HomeFollowUpsWorker(
     HomeConfigProvider home,
     DeviceFollowUpsRequest followUps,
+    DeploymentAlertsAtStart deploymentAlerts,
     TimeProvider time,
     ILogger<HomeFollowUpsWorker> logger) : BackgroundService
 {
@@ -15,11 +17,18 @@ internal sealed partial class HomeFollowUpsWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var deploymentAsked = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             var changed = home.Changed;
             try
             {
+                if (!deploymentAsked)
+                {
+                    await deploymentAlerts.AskAsync(stoppingToken).ConfigureAwait(false);
+                    deploymentAsked = true;
+                }
+
                 await followUps.AskAsync().ConfigureAwait(false);
             }
             catch (Exception exception)

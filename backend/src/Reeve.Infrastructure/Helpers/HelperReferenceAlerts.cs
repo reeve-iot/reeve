@@ -3,61 +3,79 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Following;
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Helpers;
 
 public sealed class HelperReferenceAlerts(
     ReeveDbContext db,
-    IAlertRegistry alerts,
-    IOpenAlertReader openAlerts,
+    EfAlertRegistry alerts,
     ISystemClock clock)
 {
     public const string Kind = "helper.reference_unresolved";
 
     private const int ReferencesShown = 5;
 
-    private sealed record Desired(AlertFingerprint Fingerprint, string Name, string References);
-
     private sealed record Stored(string? Name, string? References);
+
+    private sealed record Subject(Guid Id, string Name, string DisplayName, Guid? AttachedToLogicalDeviceId);
 
     public async Task ReconcileAsync(CancellationToken cancellationToken)
     {
-        var kind = AlertKindCatalog.All[Kind];
-        var desired = await DeriveAsync(kind, cancellationToken).ConfigureAwait(false);
-        var open = (await openAlerts.ListOpenAsync([Kind], cancellationToken).ConfigureAwait(false))
-            .ToDictionary(item => item.Fingerprint, StringComparer.Ordinal);
-        var now = clock.UtcNow;
-
-        foreach (var alert in desired.Values)
-        {
-            var stored = new Stored(alert.Name, alert.References);
-            if (open.TryGetValue(alert.Fingerprint.Hash, out var existing) && Read(existing.MetadataJson) == stored) continue;
-            var message = AlertMessages.Fill(kind.MessageTemplate,
-                new Dictionary<string, string> { ["name"] = alert.Name, ["references"] = alert.References });
-            await alerts.RaiseAsync(new AlertRaiseRequest(alert.Fingerprint, kind.Severity!.Value,
-                new AlertPayload(message, null, null, kind.DocumentationPath, JsonSerializer.Serialize(stored)), now),
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach (var stale in open.Values.Where(item => !desired.ContainsKey(item.Fingerprint)))
-            await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var ids = await db.Helpers.AsNoTracking().Select(helper => helper.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var open = await OpenAlertSubjects.ReadAsync(db, Kind, "helperId", cancellationToken).ConfigureAwait(false);
+        await SettleAsync([.. ids, .. open], cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<Dictionary<string, Desired>> DeriveAsync(AlertKindDefinition kind, CancellationToken cancellationToken)
+    public async Task SettleAsync(IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken)
     {
-        var rows = await db.HelperExpressionDependencies.AsNoTracking()
+        var ids = helperIds.Distinct().ToArray();
+        if (ids.Length == 0) return;
+        var now = clock.UtcNow;
+        var raises = await DeriveAsync(db, ids, now, cancellationToken).ConfigureAwait(false);
+        var clears = ids.Where(id => !raises.ContainsKey(id))
+            .Select(id => MissingReferenceNotes.FingerprintOf(HomeObjectKind.Helper, id).Hash).ToArray();
+        await alerts.SettleWithinAsync([.. raises.Values], clears, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task NoteDevicesAsync(ReeveDbContext db, IBusinessEvents events, IReadOnlyCollection<Guid> deviceIds,
+        CancellationToken cancellationToken)
+    {
+        var attached = await db.Helpers.AsNoTracking()
+            .Where(helper => helper.AttachedToLogicalDeviceId != null && deviceIds.Contains(helper.AttachedToLogicalDeviceId.Value))
+            .Select(helper => helper.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var readers = await ObjectMentions.HelpersAsync(db, [.. deviceIds, .. attached], cancellationToken).ConfigureAwait(false);
+        Guid[] affected = [.. attached.Union(readers)];
+        if (affected.Length > 0)
+            events.Raise(db, new MissingReferencesChanged(HomeObjectKind.Helper, affected));
+    }
+
+    internal static async Task<Dictionary<Guid, AlertRaiseRequest>> DeriveAsync(ReeveDbContext db, IReadOnlyCollection<Guid> ids,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var rows = await db.HelperExpressionDependencies.AsNoTracking().Where(dependency => ids.Contains(dependency.HelperId))
             .Select(dependency => new { dependency.HelperId, dependency.DependencyKey })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var references = rows.Select(row => HelperReference.Of(row.DependencyKey)).OfType<HelperReference>().Distinct().ToArray();
+        var segments = references.OfType<HelperReference.Helper>().Select(reference => reference.Segment).ToArray();
+        var named = ids.Concat(segments.Select(HelperIdSegment.Of).OfType<Guid>()).Distinct().ToArray();
         var helpers = await db.Helpers.AsNoTracking()
-            .Select(helper => new { helper.Id, helper.Name, helper.DisplayName, helper.AttachedToLogicalDeviceId })
+            .Where(helper => named.Contains(helper.Id) || segments.Contains(helper.Name))
+            .Select(helper => new Subject(helper.Id, helper.Name, helper.DisplayName, helper.AttachedToLogicalDeviceId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var devices = await db.LogicalDevices.AsNoTracking()
+        var deviceIds = references.OfType<HelperReference.Device>().Select(reference => reference.Id)
+            .Concat(helpers.Select(helper => helper.AttachedToLogicalDeviceId).OfType<Guid>()).Distinct().ToArray();
+        var devices = await db.LogicalDevices.AsNoTracking().Where(device => deviceIds.Contains(device.Id))
             .Select(device => new { device.Id, device.FriendlyName, device.RetiredAtUtc })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var lastDeviceNames = devices.ToDictionary(device => device.Id, device => device.FriendlyName);
         var helperNames = helpers.ToDictionary(helper => helper.Id, helper => helper.DisplayName);
-
         var lookup = new HelperNameLookup(
             devices.Where(device => device.RetiredAtUtc == null).Select(device => device.Id),
             helpers.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
@@ -71,8 +89,8 @@ public sealed class HelperReferenceAlerts(
         };
 
         var dependencies = rows.ToLookup(row => row.HelperId, row => row.DependencyKey);
-        var desired = new Dictionary<string, Desired>(StringComparer.Ordinal);
-        foreach (var helper in helpers)
+        var wanted = new Dictionary<Guid, AlertRaiseRequest>();
+        foreach (var helper in helpers.Where(helper => dependencies.Contains(helper.Id)))
         {
             var problems = dependencies[helper.Id]
                 .Select(HelperReference.Of)
@@ -83,12 +101,21 @@ public sealed class HelperReferenceAlerts(
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)
                 .ToList();
-            if (problems.Count == 0) continue;
-            var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["helperId"] = helper.Id.ToString("D") });
-            desired[fingerprint.Hash] = new Desired(fingerprint, helper.DisplayName, Bounded(problems));
+            if (problems.Count > 0)
+                wanted[helper.Id] = RequestFor(helper, Bounded(problems), now);
         }
 
-        return desired;
+        return wanted;
+    }
+
+    private static AlertRaiseRequest RequestFor(Subject helper, string references, DateTimeOffset now)
+    {
+        var kind = AlertKindCatalog.All[Kind];
+        var message = AlertMessages.Fill(kind.MessageTemplate,
+            new Dictionary<string, string> { ["name"] = helper.DisplayName, ["references"] = references });
+        return new AlertRaiseRequest(MissingReferenceNotes.FingerprintOf(HomeObjectKind.Helper, helper.Id), kind.Severity!.Value,
+            new AlertPayload(message, null, null, kind.DocumentationPath,
+                JsonSerializer.Serialize(new Stored(helper.DisplayName, references))), now);
     }
 
     private static string Missing(
@@ -121,18 +148,5 @@ public sealed class HelperReferenceAlerts(
     {
         var shown = string.Join("; ", problems.Take(ReferencesShown));
         return problems.Count > ReferencesShown ? $"{shown}; and {problems.Count - ReferencesShown} more" : shown;
-    }
-
-    private static Stored? Read(string? metadataJson)
-    {
-        if (string.IsNullOrWhiteSpace(metadataJson)) return null;
-        try
-        {
-            return JsonSerializer.Deserialize<Stored>(metadataJson);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 }

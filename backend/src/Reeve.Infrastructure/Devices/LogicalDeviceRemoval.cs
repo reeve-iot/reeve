@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Alerts.Following;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Domain.Entities;
@@ -53,10 +54,13 @@ internal static class LogicalDeviceRemoval
         }
 
         var ids = devices.Select(device => device.Id).ToList();
-        await dbContext.Helpers.Where(helper => helper.AttachedToLogicalDeviceId != null && ids.Contains(helper.AttachedToLogicalDeviceId.Value))
-            .LoadAsync(cancellationToken);
+        var attached = await dbContext.Helpers
+            .Where(helper => helper.AttachedToLogicalDeviceId != null && ids.Contains(helper.AttachedToLogicalDeviceId.Value))
+            .ToListAsync(cancellationToken);
         dbContext.LogicalDevices.RemoveRange(devices);
         events.Raise(dbContext, new DeviceRemoved(ids));
+        if (attached.Count > 0)
+            events.Raise(dbContext, new ObjectRemoved(HomeObjectKind.Helper, [.. attached.Select(helper => helper.Id)]));
     }
 
     public static async Task RemoveRowsAsync(ReeveDbContext dbContext, IBusinessEvents events, LogicalDevice device,

@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Helpers;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Api.Contracts.Changes;
@@ -12,7 +14,7 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs, IWorkflowDraftRewriter drafts, IWorkflowInputDeclarations declarations,
-    TimeProvider time)
+    TimeProvider time, IBusinessEvents events)
 {
     public const string EventOrigin = "collapse";
 
@@ -108,6 +110,8 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
             JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options),
             JsonSerializer.Serialize(deltas, CapabilityDescriptorSerialization.Options), now));
         await jobs.EnqueueRevalidateInTransactionAsync(newDeviceId, eventId, null, cancellationToken).ConfigureAwait(false);
+        if (retired.Count > 0)
+            await HelperReferenceAlerts.NoteDevicesAsync(db, events, [.. retired, newDeviceId], cancellationToken).ConfigureAwait(false);
         return new DeviceModelCollapseResult(newDeviceId, eventId, plan.Devices.Select(device => device.OldDeviceId).ToList(), retired,
             removed, plan.Ignored.Concat(state.Ignored).ToList()) { Mapped = plan.Devices, ExposureMovedFrom = state.ExposureMovedFrom };
     }

@@ -565,7 +565,7 @@ public sealed class AutomationHoldSettlementTests
     private static AutomationService ServiceOver(ReeveDbContext db, IObjectFindings findings,
         Reeve.Infrastructure.BusinessEvents.IBusinessEvents events,
         IAuditWriter? auditWriter = null) =>
-        new(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
+        new(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings: findings, events: events,
             auditWriter: auditWriter ?? Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
 

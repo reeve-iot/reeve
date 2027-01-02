@@ -146,7 +146,7 @@ public sealed class HelperGrainResetTests : IAsyncLifetime
             HelperContexts.Builder(scopes, clock, HomeConfigs.Default),
             values,
             HelperContexts.Devices(scopes),
-            HelperContexts.Helpers(scopes));
+            HelperContexts.Helpers(scopes), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 
     private ReeveDbContext Open() =>

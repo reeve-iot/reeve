@@ -76,11 +76,14 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
             return;
         }
 
-        await store.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, modelEventId, stop).ConfigureAwait(false);
+        var complete = () => store.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, modelEventId, stop);
         if (job.Kind == DeviceModelJobKinds.Collapse)
         {
-            await services.GetRequiredService<ICollapseStuckAlerts>().ClearAsync(job, stop).ConfigureAwait(false);
+            await services.GetRequiredService<ICollapseStuckAlerts>().StoreAsync(job, null, complete, stop).ConfigureAwait(false);
+            return;
         }
+
+        await complete().ConfigureAwait(false);
     }
 
     private async Task StoreFailureAsync(
@@ -96,11 +99,14 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
 
         var delay = RetryDelay(job.Attempts);
         LogJobTriedAgain(logger, exception, job.Kind, job.Id, job.Attempts, delay);
-        var outcome = await store.ScheduleRetryAsync(job.Id, job.Attempts, delay, stop).ConfigureAwait(false);
-        if (job.Kind == DeviceModelJobKinds.Collapse && outcome == DeviceModelJobRetryOutcome.Requeued)
+        var retry = () => store.ScheduleRetryAsync(job.Id, job.Attempts, delay, stop);
+        if (job.Kind == DeviceModelJobKinds.Collapse)
         {
-            await services.GetRequiredService<ICollapseStuckAlerts>().RaiseAsync(job, exception.Message, stop).ConfigureAwait(false);
+            await services.GetRequiredService<ICollapseStuckAlerts>().StoreAsync(job, exception.Message, retry, stop).ConfigureAwait(false);
+            return;
         }
+
+        await retry().ConfigureAwait(false);
     }
 
     private static TimeSpan RetryDelay(int attempts) => TimeSpan.FromSeconds(Math.Min(3600, 5 * Math.Pow(2, Math.Min(attempts, 10))));

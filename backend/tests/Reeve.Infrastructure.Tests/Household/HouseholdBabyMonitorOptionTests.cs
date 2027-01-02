@@ -19,6 +19,7 @@ public sealed class HouseholdBabyMonitorOptionTests
 
     private HouseholdService Service(bool optionEnabled) => new(
         new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options),
+        NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
         _authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions { Enabled = optionEnabled }),
         HomeConfigs.Default, Substitute.For<ICurrentUserAccessor>(), new RecordingDefinitionAnnouncer());
 

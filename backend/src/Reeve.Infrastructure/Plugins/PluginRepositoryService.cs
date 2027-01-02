@@ -63,6 +63,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
 
     public PluginRepositoryService(
         ReeveDbContext db,
+        Reeve.Infrastructure.BusinessEvents.IBusinessEvents businessEvents,
         ITrustedKeysSource trustedKeysSource,
         IFeatureConfig<TrustedKeysConfig> trustedKeysConfig,
         Reeve.Infrastructure.Workloads.Consent.IDeploymentConsentStore consentStore,
@@ -127,7 +128,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         var configMerge = new PluginInstanceConfigMerge(
             db, authorizationService, auditWriter, rawSettingsReader, rawSettingsWriter, secretProviderRegistry, clock, configWriteCoordinator, pluginRegistry, secretReferenceOptions);
         var grantCommit = new PluginInstallGrantCommit(
-            db, consentStore, auditWriter, clock, clusterBus, workloadInstanceRepository, workloadRequirements, logger);
+            db, consentStore, auditWriter, businessEvents, clock, clusterBus, workloadInstanceRepository, workloadRequirements, logger);
         installer = new PluginReleaseInstaller(
             db, authorizationService, auditWriter, logger, capabilities, artifactRetention, operations, poolCheck, time, downloader,
             new PluginInstallAdmission(

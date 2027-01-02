@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Application.Generations;
@@ -472,7 +473,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         try
         {
             var previousActiveSourceId = aggregate.ActiveSourceId;
+            var previousName = aggregate.FriendlyName;
             aggregate.PromotePrimary(sourceId, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
+            NoteRename(aggregate, previousName);
             await dbContext.SaveChangesAsync(cancellationToken);
             await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
         }
@@ -585,7 +588,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         try
         {
             var previousActiveSourceId = aggregate.ActiveSourceId;
+            var previousName = aggregate.FriendlyName;
             aggregate.ReorderPriorities(orderedSourceIds, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
+            NoteRename(aggregate, previousName);
             await dbContext.SaveChangesAsync(cancellationToken);
             await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
         }
@@ -603,8 +608,18 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     {
         await EnsureCanManageAsync(logicalDeviceId, cancellationToken);
         var aggregate = await GetAggregateAsync(logicalDeviceId, cancellationToken);
+        var previousName = aggregate.FriendlyName;
         aggregate.Rename(friendlyName, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
+        NoteRename(aggregate, previousName);
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private void NoteRename(LogicalDevice aggregate, string previousName)
+    {
+        if (aggregate.FriendlyName != previousName)
+        {
+            events.Raise(dbContext, new ObjectRenamed(HomeObjectKind.Device, aggregate.Id));
+        }
     }
 
     public async Task AssignRoomAsync(Guid logicalDeviceId, Guid? roomId, CancellationToken cancellationToken = default)

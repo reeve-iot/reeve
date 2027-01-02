@@ -30,7 +30,7 @@ public sealed class SavedInputsStartTests
         await db.WorkflowStore().WorkflowVersions.Where(version => version.WorkflowId == workflowId)
             .ExecuteUpdateAsync(set => set.SetProperty(version => version.InputParametersJson, RoomParameter));
         var trigger = await machine.TriggerAsync(workflowId, BuiltInTriggerTypes.DeviceEvent, "{}");
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(DateTimeOffset.UtcNow),
+        var service = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), new TestClock(DateTimeOffset.UtcNow),
             TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]),
             findings: new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());

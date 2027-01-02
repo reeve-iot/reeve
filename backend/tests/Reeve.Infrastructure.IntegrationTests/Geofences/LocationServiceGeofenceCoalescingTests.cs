@@ -200,7 +200,7 @@ public class LocationServiceGeofenceCoalescingTests
         Events.Should().ContainSingle().Which.Entered.Should().BeTrue();
         fires.Clear();
 
-        var geofences = new GeofenceService(dbContext);
+        var geofences = new GeofenceService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         await geofences.UpdateGeofenceAsync(
             geofenceId, new UpdateGeofenceRequest("Home", AwayLat, AwayLon, 200), CancellationToken.None);
 

@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using Microsoft.EntityFrameworkCore;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 using Reeve.Domain.Entities;
@@ -8,7 +10,7 @@ namespace Reeve.Infrastructure.Plugins;
 public static class PluginInstallationWriter
 {
     public static async Task<PluginInstallation?> UpsertAsync(
-        ReeveDbContext db, Guid repositoryId, string pluginTypeId, string version,
+        ReeveDbContext db, IBusinessEvents events, Guid repositoryId, string pluginTypeId, string version,
         Guid installedByUserId, DateTimeOffset nowUtc, CancellationToken cancellationToken,
         SignatureStatus signatureStatus = SignatureStatus.Unknown, string? verifyingPublicKey = null,
         string? artifactSha256 = null, string? artifactManifestJson = null,
@@ -27,6 +29,7 @@ public static class PluginInstallationWriter
             row.SetSignature(signatureStatus, verifyingPublicKey);
             row.SetArtifactSnapshot(artifactSha256, artifactManifestJson);
             db.PluginInstallations.Add(row);
+            events.Raise(db, new PluginTypeChanged(pluginTypeId));
         }
         else if (row.RepositoryId != repositoryId)
         {

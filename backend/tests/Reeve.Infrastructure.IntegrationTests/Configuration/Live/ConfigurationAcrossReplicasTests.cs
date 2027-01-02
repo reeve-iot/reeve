@@ -71,7 +71,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         var owner = Guid.NewGuid();
         db.SeedUser(owner);
         await db.SaveChangesAsync();
-        var zones = new GeofenceService(db);
+        var zones = new GeofenceService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
 
         var school = await zones.CreateGeofenceAsync(owner, new CreateGeofenceRequest("School", 52, 21, 100));
         await SeenEverywhereAsync(areas => areas is [{ Latitude: 52 }]);

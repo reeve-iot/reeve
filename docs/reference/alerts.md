@@ -144,7 +144,7 @@ Delivery failures are logged and shown in the Delivery box. No alert kind is rai
 
 Plugins raise alerts through the plugin issue registry, which maps an issue code to a kind and its parameters (see [repairs](repairs.md#which-alert-an-issue-becomes)). Plugin issue identity, subject handling and `DocsUrl` validation are described in [Raise and clear](repairs.md#raise-and-clear). The host raises some codes through the same registry:
 
-- `device.collapse_stuck`, one per collapse row, from the background step `device-model-jobs`.
+- `device.collapse_stuck`, one per collapse row. The write that reschedules or ends a row with five or more attempts stores an event, and the alert is judged from the row then. Its message shows the error of the last failed attempt.
 - `device.report_rejected`, one per plugin source id, from the device event sink ([devices](devices.md)).
 - `oauth.reauth_required` (Error) on an instance whose sign-in can no longer be refreshed: the provider answered `invalid_grant`, the stored sign-in cannot be decrypted, or it ran out and holds no refresh token. It clears when a token refresh succeeds or an options flow saves new tokens. A failed raise is retried at the next attempt to refresh.
 
@@ -221,7 +221,7 @@ A Warning event in the automations box. A replica raises it the first time it re
 
 ### `workflow.script_plugin_missing`
 
-A Warning condition in the plugins box, one for the installation. The [device follow-ups](automation-and-workflows.md#device-follow-ups) raise it while C# scripting is on, no plugin of type `csharp-script` is installed, and the current version of at least one workflow holds the C# Script block. The message carries that count; starts of those workflows are refused with `script-plugin-missing`.
+A Warning condition in the plugins box, one for the installation. It is raised while C# scripting is on, no plugin of type `csharp-script` is installed, and the current version of at least one workflow holds the C# Script block. The message carries that count; starts of those workflows are refused with `script-plugin-missing`. It is counted again when the plugin is installed or removed, when a publish or delete changes a workflow with that block, and once at start, because the switch for C# scripting is set by the deployment.
 
 - It clears once the plugin is installed, no such workflow is left, or scripting is switched off.
 - It links to the plugin catalogue and is shown to holders of `integrations.manage`, who can follow the link.
@@ -230,21 +230,22 @@ A Warning condition in the plugins box, one for the installation. The [device fo
 
 A Warning condition in the automations box, one for the installation, raised while at least one workflow calls a workflow
 that has an execution timeout or a retry policy of more than one attempt. The message carries the count and at most five
-names, then "and N more". A workflow that calls a named one does not start either, and is not named. It is raised again when the set changes and clears when none is left. See
+names, then "and N more". A workflow that calls a named one does not start either, and is not named. It is counted again when a workflow that has the policy or calls a workflow is published or deleted, and when a policy changes. It is raised again when the set or a shown name changes and clears when none is left. See
 [the upgrade section](../operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy).
 
 ### `helper.reference_unresolved`
 
 A Warning condition in the automations box, one per expression helper with a reference that does not lead to a
-device or helper. The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive it from the stored
-dependencies and the current devices and helpers, not from the helper's evaluation state. It is raised again when the set of names
-changes, and clears when none is left or the helper is deleted.
+device or helper. It is derived from the stored dependencies and the current devices and helpers, not from the helper's
+evaluation state, when an expression is saved and when a device or helper it reads is removed or retired. It is raised
+again when the set of names changes, and clears when none is left or the helper is deleted.
 
 ### Missing references
 
 `automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to something that was removed: a device or a helper, and for an automation also a scene, a workflow it calls or a geofence. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
 
-- The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive them from state, so every delete path converges on them. They raise an alert that is absent or whose count, object name or, for an automation, names of called workflows changed, and clear one whose object no longer has a missing reference or no longer exists.
+- A save of the automation, scene or shared dashboard, a publish of a workflow and the removal of a device, helper, scene, workflow or geofence lead to a check of exactly the objects concerned. An alert is written when it is absent or its count, object name or, for an automation, names of called workflows changed, and cleared when its object no longer has a missing reference or no longer exists.
+- Removing a meter or a camera profile raises nothing: no automation, scene or dashboard refers to one by a check of these alerts.
 - They are shown to holders of `automations.manage`, `scenes.manage` and `dashboards.manage` respectively.
 - Automation alerts follow the automation owner rule. Scene alerts follow the scene's own read rule (hidden overrides and time windows), so a hidden scene's name never reaches System status.
 
@@ -272,12 +273,12 @@ occurrence fails or is not decided within 30 seconds.
 
 ### `home.location_missing`
 
-A Warning condition, one for the home. It is raised while the home has no location and at least one enabled automation has an enabled sun trigger. The message carries that count.
+A Warning condition, one for the home. It is raised while the home has no location and at least one enabled automation has an enabled sun trigger. The message carries that count. It is counted again when the home gets or loses its location, when such an automation is saved, switched, held, resumed or deleted while there is none, and once at start, because a managed location is set by the deployment.
 
 - It clears once the home has a location or no such trigger is left.
 - It links to the home settings and is shown to holders of `automations.manage`. Setting the location needs `home.manage`.
 
-Alert writes happen after the committed operation and its reload, notification and cache steps. A failed alert write is logged and does not fail the operation.
+The alerts of missing references, unresolved helper references, the home location, the C# Script plugin, called run policies and stuck collapses follow [business events](../architecture/cluster.md#business-events) stored by the write that changes them, so a failed delivery is repeated. A new name of a device, helper, scene, dashboard, automation or workflow is sent directly; if it is lost, the open alert keeps the old name until its next change. The [device follow-ups](automation-and-workflows.md#device-follow-ups) still check them all.
 
 ## Replica status reports
 

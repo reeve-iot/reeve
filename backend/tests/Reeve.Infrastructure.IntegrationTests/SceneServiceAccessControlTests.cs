@@ -27,7 +27,7 @@ public sealed class SceneServiceAccessControlTests
     private static SceneService CreateService(ReeveDbContext dbContext)
     {
         var authorization = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), Clock);
-        return new SceneService(dbContext, Clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), authorizationService: authorization, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        return new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), authorizationService: authorization, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
     }
 
     private static async Task<User> AddHouseholdMemberAsync(ReeveDbContext dbContext, string name)

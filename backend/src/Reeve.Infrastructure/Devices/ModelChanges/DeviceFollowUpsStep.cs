@@ -26,11 +26,11 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
         ("removed-device reference alerts", (services, stop) =>
             services.GetRequiredService<MissingReferenceAlerts>().ReconcileAsync(stop)),
         ("sun-trigger location alert", (services, stop) =>
-            services.GetRequiredService<SunTriggerLocationAlert>().ReconcileAsync(stop)),
+            services.GetRequiredService<SunTriggerLocationAlert>().SettleAsync(stop)),
         ("C# Script plugin alert", (services, stop) =>
-            services.GetRequiredService<ScriptPluginAlert>().ReconcileAsync(stop)),
+            services.GetRequiredService<ScriptPluginAlert>().SettleAsync(stop)),
         ("called-workflow run policy alert", (services, stop) =>
-            services.GetRequiredService<CalledRunPolicyAlert>().ReconcileAsync(stop)),
+            services.GetRequiredService<CalledRunPolicyAlert>().SettleAsync(stop)),
         ("helper reference alerts", (services, stop) =>
             services.GetRequiredService<HelperReferenceAlerts>().ReconcileAsync(stop)),
     ];

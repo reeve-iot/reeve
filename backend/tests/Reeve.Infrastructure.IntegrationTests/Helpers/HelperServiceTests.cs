@@ -152,7 +152,7 @@ public sealed class HelperServiceTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static HelperService BuildService(IServiceScopeFactory scopeFactory)
+    private static HelperService BuildService(IServiceScopeFactory scopeFactory, Reeve.Infrastructure.BusinessEvents.IBusinessEvents? events = null)
     {
         var clock = new TestClock(new DateTimeOffset(2026, 6, 23, 10, 0, 0, TimeSpan.Zero));
         var stateFeed = new InfrastructureDeviceStateFeed(
@@ -168,7 +168,7 @@ public sealed class HelperServiceTests
             new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
                 HelperContexts.Builder(scopeFactory, clock, HomeConfigs.Default),
-            new FakeLiveHelperValues(scopeFactory), HelperContexts.Devices(scopeFactory), HelperContexts.Helpers(scopeFactory));
+            new FakeLiveHelperValues(scopeFactory), HelperContexts.Devices(scopeFactory), HelperContexts.Helpers(scopeFactory), events ?? NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 
     private static string BuildConnectionString(ReeveDbContext seedContext)
@@ -179,6 +179,25 @@ public sealed class HelperServiceTests
                $"Database={dbName};Username=reeve;Password=reeve;" +
                "Include Error Detail=true;Pooling=false;Command Timeout=120";
     }
+    [Fact]
+    public async Task A_helper_save_tells_of_missing_references_and_a_delete_tells_of_the_removal_and_of_its_readers()
+    {
+        await using var fixture = await CycleFixture.CreateAsync(nameof(A_helper_save_tells_of_missing_references_and_a_delete_tells_of_the_removal_and_of_its_readers));
+        var events = new Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings.RecordedEvents();
+        var service = BuildService(new FreshContextScopeFactory(fixture.ConnectionString), events);
+
+        var read = await service.CreateAsync(Derived(fixture, "read_one", "1 > 0"), CancellationToken.None);
+        var reader = await service.CreateAsync(Derived(fixture, "reader", "${helper.read_one} == true"), CancellationToken.None);
+
+        events.Of<Reeve.Infrastructure.Alerts.Following.MissingReferencesChanged>().Should().BeEmpty();
+
+        await service.DeleteAsync(read.Id, CancellationToken.None);
+
+        events.Of<Reeve.Infrastructure.Alerts.Following.ObjectRemoved>().Should().ContainSingle().Which.Ids.Should().Equal(read.Id);
+        events.Of<Reeve.Infrastructure.Alerts.Following.MissingReferencesChanged>().Should().ContainSingle()
+            .Which.Ids.Should().Equal(reader.Id);
+    }
+
     [Fact]
     public async Task concurrent_creates_closing_a_cycle_cannot_both_commit()
     {

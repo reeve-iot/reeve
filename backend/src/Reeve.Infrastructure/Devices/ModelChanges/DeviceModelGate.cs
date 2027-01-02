@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Helpers;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -25,7 +27,8 @@ public sealed class DeviceModelGate(
     IDeviceRehomeAnnouncer rehomeAnnouncer,
     IDeviceExposureAnnouncer exposureAnnouncer,
     TimeProvider time,
-    ILogger<DeviceModelGate> logger) : IDeviceModelGate
+    ILogger<DeviceModelGate> logger,
+    IBusinessEvents events) : IDeviceModelGate
 {
     internal static CapabilityAvailabilityDescriptor? SelectDescriptorForPersistence(
         JsonDocument? storedJson, CapabilityAvailabilityDescriptor candidate, ModelChangePathResult path)
@@ -119,7 +122,7 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time);
+        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time, events);
         var replaced = collapse is null ? [] : await rekey.ResolveAsync(collapse, cancellationToken).ConfigureAwait(false);
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -395,7 +398,7 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time);
+        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time, events);
         var replaced = await rekey.ResolveAsync(collapse, cancellationToken).ConfigureAwait(false);
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -486,6 +489,7 @@ public sealed class DeviceModelGate(
             result.Source.PluginInstanceId, now, logger, cancellationToken).ConfigureAwait(false);
         await DeviceCapabilityRows.SyncAsync(db, result.Target.Id, sourceId, DeviceCapabilityRows.FromDescriptor(descriptor).ToList(),
             cancellationToken).ConfigureAwait(false);
+        await NoteRetiredAsync(old.IsRetired || returnId is not null, [oldDeviceId, result.Target.Id], cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         signal.Pulse();
         await rehomeAnnouncer.AnnounceAsync(new DeviceRehomeAnnouncement(oldDeviceId, old.FriendlyName, result.Target.Id,
@@ -507,6 +511,13 @@ public sealed class DeviceModelGate(
     {
         foreach (var id in new[] { oldDeviceId }.Concat(returnId is { } existingTarget ? [existingTarget] : []).Distinct().Order())
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {id} FOR NO KEY UPDATE", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task NoteRetiredAsync(bool retiredOrBroughtBack, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken)
+    {
+        if (!retiredOrBroughtBack) return;
+        await HelperReferenceAlerts.NoteDevicesAsync(db, events, deviceIds, cancellationToken).ConfigureAwait(false);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<LogicalDevice?> LoadReturnTargetAsync(Guid? returnId, CancellationToken cancellationToken) =>

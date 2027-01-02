@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +31,7 @@ namespace Reeve.Infrastructure.Scenes;
 
 public sealed partial class SceneService(
     ReeveDbContext db,
+    IBusinessEvents events,
     ISystemClock clock,
     IDeviceService deviceService,
     IAuditWriter auditWriter,
@@ -185,12 +188,18 @@ public sealed partial class SceneService(
             .Concat(turnsBypassOn ? hidden : []), cancellationToken);
 
         var now = clock.UtcNow;
+        var previousName = scene.Name;
         scene.Update(request.Name, request.Description, request.Icon, request.Color, now);
         scene.SetEnabled(request.IsEnabled, now);
         scene.SetBypassExecutorPermissions(request.BypassExecutorPermissions, now);
         if (actionsChanged)
         {
             ReplaceChangedActions(scene, proposed, now);
+        }
+
+        if (!string.Equals(scene.Name, previousName, StringComparison.Ordinal))
+        {
+            events.Raise(db, new ObjectRenamed(HomeObjectKind.Scene, scene.Id));
         }
 
         await SaveSceneAsync(scene, new AuditEntry(userId, "scene.updated", SceneAuditEntity, scene.Id, new { scene.Name }),
@@ -220,6 +229,7 @@ public sealed partial class SceneService(
         if (references is not null)
         {
             await findings.SettleAsync([new FindingObject(SceneObjectKind, scene.Id)], references, clock.UtcNow, cancellationToken);
+            await MissingReferenceNotes.NoteAsync(db, null, events, HomeObjectKind.Scene, [scene.Id], clock.UtcNow, cancellationToken);
         }
 
         await auditWriter.WriteAsync(audit, cancellationToken);
@@ -399,6 +409,7 @@ public sealed partial class SceneService(
         await EnsureCanAccessSceneAsync(userId, sceneId, cancellationToken);
 
         db.Scenes.Remove(scene);
+        events.Raise(db, new ObjectRemoved(HomeObjectKind.Scene, [scene.Id]));
         await SaveSceneAsync(scene, new AuditEntry(userId, "scene.deleted", SceneAuditEntity, scene.Id, new { scene.Name }),
             [], cancellationToken);
     }

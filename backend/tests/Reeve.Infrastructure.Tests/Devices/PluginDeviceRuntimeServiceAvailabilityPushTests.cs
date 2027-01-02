@@ -187,7 +187,8 @@ public sealed class PluginDeviceRuntimeServiceAvailabilityPushTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Start.AddMinutes(5));
         return new PluginDeviceRuntimeService(
-            db, clock, _availability,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, _availability,
             NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
     }
 

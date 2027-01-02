@@ -1,143 +1,175 @@
 using System.Globalization;
-using Microsoft.Extensions.Logging;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Auditing;
 using Reeve.Application.Devices.ModelChanges;
+using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.PluginAbstractions.Alerts;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Following;
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Repairs;
-using Reeve.PluginAbstractions.Repairs;
-using IssueSeverity = Reeve.PluginAbstractions.Repairs.IssueSeverity;
+using IssueSeverity = Reeve.Domain.Entities.IssueSeverity;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 public sealed class CollapseStuckAlerts(
+    ReeveDbContext db,
     ICollapseStuckFacts facts,
-    IPluginIssueRegistryFactory registries,
-    IOpenAlertReader openAlerts,
-    DeviceFollowUpsRequest followUps,
-    ILogger<CollapseStuckAlerts> logger) : ICollapseStuckAlerts
+    EfAlertRegistry alerts,
+    IBusinessEvents events,
+    IAuditWriter audit,
+    ISystemAlertBus alertBus,
+    ISystemClock clock) : ICollapseStuckAlerts, IFollow<CollapseJobChanged>
 {
     public const string Code = "device.collapse_stuck";
     public const int Threshold = 5;
 
     private const string Kind = "plugin.issue";
     private const string NoErrorRecorded = "none recorded, see the log of the backend";
+    private const int ErrorLength = 1000;
 
-    public Task RaiseAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken) =>
-        TryRaiseAsync(job, lastError, cancellationToken);
+    private sealed record Stored(Guid SourceId, Guid JobId, int Attempts, string LastError);
 
-    private async Task<Exception?> TryRaiseAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken)
+    public async Task StoreAsync(DeviceModelJob job, string? lastError, Func<Task> write, CancellationToken cancellationToken)
     {
-        if (job.SourceId is not { } sourceId || job.Attempts < Threshold) return null;
-        try
+        if (job.Attempts < Threshold)
         {
-            var replaced = CollapseWithRehome.ReadRequest(job.Options) is { } request
-                ? request.Replacements.Select(item => item.OldSourceId).Concat(request.ReplacedSourceIds).Distinct(StringComparer.Ordinal).ToList()
-                : [];
-            var read = await facts.ReadAsync(sourceId, replaced, cancellationToken).ConfigureAwait(false);
-            if (read is null) return null;
-            var names = read.ReplacedNames.Count > 0 ? string.Join(", ", read.ReplacedNames.Select(name => $"'{name}'")) : "the replaced devices";
-            await registries.Create(read.PluginInstanceId).RaiseIssueAsync(new IssueReport
-            {
-                Code = Code,
-                Severity = IssueSeverity.Error,
-                Subject = SubjectOf(job.Id),
-                Message = $"The collapse of {names} into '{read.DeviceName}' keeps failing, so triggers and commands on the replaced devices do not work. Last error: {lastError}",
-                FixHint = "The collapse keeps retrying at most hourly, and a cause that passes clears this alert by itself. " +
-                    "Otherwise remove the replaced devices: the next attempt then completes and clears it, and the references the collapse would have moved " +
-                    "must be repaired by hand. Report the last error.",
-                Metadata = new Dictionary<string, object?>
-                {
-                    ["sourceId"] = sourceId, ["jobId"] = job.Id, ["attempts"] = job.Attempts,
-                },
-            }, cancellationToken).ConfigureAwait(false);
-            return null;
+            await write().ConfigureAwait(false);
+            return;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "The stuck-collapse alert for source {SourceId} was not raised; the next failed attempt or run of the device follow-ups retries.", sourceId);
-            return ex;
-        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await write().ConfigureAwait(false);
+        events.Raise(db, new CollapseJobChanged(job.Id, Bounded(lastError)));
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task ClearAsync(DeviceModelJob job, CancellationToken cancellationToken)
+    async Task IFollow<CollapseJobChanged>.HandleAsync(CollapseJobChanged happened, IEventContext context, CancellationToken ct)
     {
-        try
-        {
-            foreach (var open in await OpenAsync(cancellationToken).ConfigureAwait(false))
-                if (open.JobId == job.Id) await ClearOpenAsync(open, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "The stuck-collapse alert of job {JobId} was not cleared; the device follow-ups are asked to clear it.", job.Id);
-            await AskForFollowUpsAsync(job.Id).ConfigureAwait(false);
-        }
+        var raised = await SettleAsync([happened.JobId], happened.LastError, ct).ConfigureAwait(false);
+        if (raised.Count > 0)
+            context.AfterCommit(token => PublishAsync(raised, token));
     }
 
-    private async Task AskForFollowUpsAsync(Guid jobId)
+    public async Task<IReadOnlyList<RepairsIssueRaisedEvent>> SettleAsync(IReadOnlyCollection<Guid> jobIds, string? lastError, CancellationToken cancellationToken)
     {
-        try
+        var ids = jobIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        var jobs = await db.DeviceModelJobs.AsNoTracking()
+            .Where(job => ids.Contains(job.Id) && job.Kind == DeviceModelJobKinds.Collapse
+                && ((job.State == DeviceModelJobStates.Queued && job.Attempts >= Threshold)
+                    || (job.State == DeviceModelJobStates.Running && job.Attempts > Threshold)))
+            .ToDictionaryAsync(job => job.Id, cancellationToken).ConfigureAwait(false);
+        var open = await OpenAsync(ids, cancellationToken).ConfigureAwait(false);
+        var raises = new List<AlertRaiseRequest>();
+        var clears = new List<string>();
+        foreach (var id in ids)
         {
-            await followUps.AskAsync().ConfigureAwait(false);
+            var request = jobs.TryGetValue(id, out var job)
+                ? await RequestForAsync(job, lastError ?? StoredError(open.GetValueOrDefault(id)), cancellationToken).ConfigureAwait(false)
+                : null;
+            if (request is not null) raises.Add(request);
+            else if (open.TryGetValue(id, out var row)) clears.Add(row.Fingerprint);
         }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "The device follow-ups could not be asked to clear the stuck-collapse alert of job {JobId}; their next run clears it.", jobId);
-        }
+
+        await alerts.SettleWithinAsync(raises, clears, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+        return await RecordAsync(ids, open, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
     {
-        var open = await OpenAsync(cancellationToken).ConfigureAwait(false);
-        var live = await facts.ReadLiveJobIdsAsync(open.Select(item => item.JobId).Distinct().ToList(), cancellationToken).ConfigureAwait(false);
-        var cleared = 0;
-        var failures = new List<Exception>();
-        foreach (var stale in open.Where(item => !live.Contains(item.JobId)))
-        {
-            try
-            {
-                await ClearOpenAsync(stale, cancellationToken).ConfigureAwait(false);
-                cleared++;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(ex, "The stuck-collapse alert of job {JobId} was not cleared.", stale.JobId);
-                failures.Add(ex);
-            }
-        }
-
-        var withAlert = open.Select(item => item.JobId).ToHashSet();
-        foreach (var job in await facts.ReadStuckJobsAsync(Threshold, cancellationToken).ConfigureAwait(false))
-        {
-            if (!withAlert.Contains(job.Id)
-                && await TryRaiseAsync(job, NoErrorRecorded, cancellationToken).ConfigureAwait(false) is { } failure)
-            {
-                failures.Add(failure);
-            }
-        }
-
-        return failures.Count == 0
-            ? cleared
-            : throw new AggregateException($"{failures.Count} stuck-collapse alerts were not written.", failures);
+        var open = await OpenAsync(null, cancellationToken).ConfigureAwait(false);
+        var stuck = await facts.ReadStuckJobsAsync(Threshold, cancellationToken).ConfigureAwait(false);
+        var ids = open.Keys.Concat(stuck.Select(job => job.Id)).Distinct().ToArray();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var raised = await SettleAsync(ids, null, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await PublishAsync(raised, cancellationToken).ConfigureAwait(false);
+        return ids.Length;
     }
 
-    private Task ClearOpenAsync(OpenStuckAlert open, CancellationToken cancellationToken)
-        => registries.Create(open.PluginInstanceId).ClearIssueAsync(Code, SubjectOf(open.JobId), cancellationToken);
-
-    private async Task<IReadOnlyList<OpenStuckAlert>> OpenAsync(CancellationToken cancellationToken)
+    private async Task PublishAsync(IReadOnlyList<RepairsIssueRaisedEvent> raised, CancellationToken cancellationToken)
     {
-        var rows = await openAlerts.ListOpenAsync([Kind], cancellationToken).ConfigureAwait(false);
-        var result = new List<OpenStuckAlert>();
+        foreach (var alert in raised)
+            await alertBus.PublishAsync(alert, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<RepairsIssueRaisedEvent>> RecordAsync(IReadOnlyCollection<Guid> jobIds,
+        IReadOnlyDictionary<Guid, AlertRow> before, CancellationToken cancellationToken)
+    {
+        var after = await OpenAsync(jobIds, cancellationToken).ConfigureAwait(false);
+        foreach (var (_, row) in before.Where(item => !after.ContainsKey(item.Key)))
+            await AuditAsync("repairs.issue.cleared", row, cancellationToken).ConfigureAwait(false);
+
+        var raised = new List<RepairsIssueRaisedEvent>();
+        foreach (var (jobId, row) in after)
+        {
+            if (before.TryGetValue(jobId, out var previous) && previous.Message == row.Message) continue;
+            await AuditAsync("repairs.issue.raised", row, cancellationToken).ConfigureAwait(false);
+            var record = row.ToRecord();
+            raised.Add(new RepairsIssueRaisedEvent(record.Id, record.PluginInstanceId!.Value, Code, record.Severity.ToString(),
+                record.Payload.Message, record.Payload.FixHint, null, clock.UtcNow));
+        }
+
+        return raised;
+    }
+
+    private Task AuditAsync(string action, AlertRow row, CancellationToken cancellationToken)
+    {
+        var record = row.ToRecord();
+        return audit.WriteAsync(new Reeve.Application.Auditing.AuditEntry(null, action, "PluginIssue", record.Id, new
+        {
+            pluginInstanceId = record.PluginInstanceId,
+            code = Code,
+            severity = record.Severity.ToString(),
+            initiatedBy = "system",
+        }), cancellationToken);
+    }
+
+    private async Task<Dictionary<Guid, AlertRow>> OpenAsync(IReadOnlyCollection<Guid>? jobIds, CancellationToken cancellationToken)
+    {
+        var rows = await db.AlertRows.AsNoTracking().Where(row => row.Kind == Kind && row.Active).ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var result = new Dictionary<Guid, AlertRow>();
         foreach (var row in rows)
         {
-            if (!row.Parameters.TryGetValue("code", out var code) || code != Code) continue;
-            if (row.Parameters.TryGetValue("pluginInstanceId", out var instance) && Guid.TryParse(instance, out var instanceId)
-                && row.Parameters.TryGetValue("subject", out var subject) && Guid.TryParse(subject, out var jobId))
-                result.Add(new OpenStuckAlert(instanceId, jobId));
+            var parameters = JsonSerializer.Deserialize<Dictionary<string, string>>(row.ParametersJson);
+            if (parameters?.GetValueOrDefault("code") == Code && Guid.TryParse(parameters.GetValueOrDefault("subject"), out var jobId)
+                && jobIds?.Contains(jobId) != false)
+                result[jobId] = row;
         }
+
         return result;
     }
 
-    private static string SubjectOf(Guid jobId) => jobId.ToString("D", CultureInfo.InvariantCulture);
+    private async Task<AlertRaiseRequest?> RequestForAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken)
+    {
+        if (job.SourceId is not { } sourceId) return null;
+        var replaced = CollapseWithRehome.ReadRequest(job.Options) is { } request
+            ? request.Replacements.Select(item => item.OldSourceId).Concat(request.ReplacedSourceIds).Distinct(StringComparer.Ordinal).ToList()
+            : [];
+        if (await facts.ReadAsync(sourceId, replaced, cancellationToken).ConfigureAwait(false) is not { } read) return null;
+        var names = read.ReplacedNames.Count > 0 ? string.Join(", ", read.ReplacedNames.Select(name => $"'{name}'")) : "the replaced devices";
+        var message = $"The collapse of {names} into '{read.DeviceName}' keeps failing, so triggers and commands on the replaced devices do not work. Last error: {lastError}";
+        const string FixHint = "The collapse keeps retrying at most hourly, and a cause that passes clears this alert by itself. " +
+            "Otherwise remove the replaced devices: the next attempt then completes and clears it, and the references the collapse would have moved " +
+            "must be repaired by hand. Report the last error.";
+        var fingerprint = PluginIssueAlerts.FingerprintOf(read.PluginInstanceId, Code, job.Id.ToString("D", CultureInfo.InvariantCulture));
+        var metadata = JsonSerializer.Serialize(new Stored(sourceId, job.Id, job.Attempts, lastError));
+        return new AlertRaiseRequest(fingerprint, IssueSeverity.Error,
+            new AlertPayload(message, FixHint, null, null, metadata), clock.UtcNow);
+    }
 
-    private sealed record OpenStuckAlert(Guid PluginInstanceId, Guid JobId);
+    private static string StoredError(AlertRow? row) =>
+        row?.ToRecord().Payload.MetadataJson is { } json && JsonSerializer.Deserialize<Stored>(json) is { LastError: { } error }
+            ? error
+            : NoErrorRecorded;
+
+    private static string? Bounded(string? error) => error is { Length: > ErrorLength } ? error[..ErrorLength] : error;
 }

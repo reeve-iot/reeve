@@ -24,7 +24,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -47,7 +47,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -63,7 +63,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var deviceId = Guid.NewGuid();
@@ -96,7 +96,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var deviceId = Guid.NewGuid();
@@ -139,7 +139,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var deviceId = Guid.NewGuid();
@@ -165,7 +165,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var deviceId = Guid.NewGuid();
@@ -217,7 +217,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         await dbContext.SaveChangesAsync();
@@ -239,7 +239,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -258,7 +258,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -289,7 +289,7 @@ public sealed class SceneServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(A_scene_reads_back_its_actions_in_the_order_it_was_saved_with));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
-        var service = new SceneService(dbContext, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var devices = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
@@ -330,7 +330,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var deviceId = Guid.NewGuid();
@@ -362,7 +362,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -378,7 +378,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -404,7 +404,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -424,7 +424,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -440,7 +440,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<Reeve.Application.Devices.IPrivilegedDeviceCommandDispatcher>(), Substitute.For<Reeve.Application.Devices.ICommandAssignmentPreflight>()));
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<Reeve.Application.Devices.IPrivilegedDeviceCommandDispatcher>(), Substitute.For<Reeve.Application.Devices.ICommandAssignmentPreflight>()));
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var deviceId = Guid.NewGuid();
@@ -473,7 +473,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -489,7 +489,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = SceneDispatchScopes.DeliveringDeviceService();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<Reeve.Application.Devices.IPrivilegedDeviceCommandDispatcher>(), Substitute.For<Reeve.Application.Devices.ICommandAssignmentPreflight>()));
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<Reeve.Application.Devices.IPrivilegedDeviceCommandDispatcher>(), Substitute.For<Reeve.Application.Devices.ICommandAssignmentPreflight>()));
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var deviceId1 = Guid.NewGuid();
@@ -546,7 +546,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
 
         var action = async () => await service.GenerateSceneDefinitionFromCurrentStateAsync(
@@ -562,7 +562,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
 
         var device1Id = Guid.NewGuid();
@@ -612,7 +612,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
 
         var accessibleId = Guid.NewGuid();
@@ -645,7 +645,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
 
         var deviceId = Guid.NewGuid();
@@ -672,7 +672,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
 
         var deviceId = Guid.NewGuid();
@@ -694,7 +694,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
 
         var deviceId = Guid.NewGuid();
@@ -744,7 +744,7 @@ public sealed class SceneServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_lists_only_enabled_scenes_as_records_ordered_by_name));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
-        var service = new SceneService(dbContext, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         Reeve.PluginAbstractions.Automations.ISceneService sdk = service;
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
@@ -769,7 +769,7 @@ public sealed class SceneServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<Reeve.Application.Devices.IPrivilegedDeviceCommandDispatcher>(), Substitute.For<Reeve.Application.Devices.ICommandAssignmentPreflight>()));
+        var service = new SceneService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<Reeve.Application.Devices.IPrivilegedDeviceCommandDispatcher>(), Substitute.For<Reeve.Application.Devices.ICommandAssignmentPreflight>()));
         Reeve.PluginAbstractions.Automations.ISceneService sdk = service;
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);

@@ -48,7 +48,7 @@ public sealed class PluginDeviceRuntimeServiceFindByExternalIdTests
     private static PluginDeviceRuntimeService CreateRuntime(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var clock = new TestClock(Now);
-        return new PluginDeviceRuntimeService(db, clock, new NoOpDeviceRealtimeNotifier(),
+        return new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
             IngestViewCaching.Standalone(clock));
     }

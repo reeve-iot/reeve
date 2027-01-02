@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Dashboard;
@@ -8,7 +10,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Dashboard;
 
-public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock systemClock) : IDashboardService
+public sealed class DashboardService(ReeveDbContext dbContext, IBusinessEvents events, ISystemClock systemClock) : IDashboardService
 {
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly ISystemClock systemClock = systemClock;
@@ -101,7 +103,7 @@ public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock syst
             systemClock.UtcNow);
 
         dbContext.SharedDashboards.Add(sharedDashboard);
-        await dbContext.SaveChangesAsync(ct);
+        await SaveNotingReferencesAsync(sharedDashboard.Id, ct);
 
         return (await WithMissingAsync(dbContext, [new SharedDashboardResponse(sharedDashboard.Id, sharedDashboard.Name, sharedDashboard.IsDefault,
             sharedDashboard.DefinitionJson, sharedDashboard.UpdatedAtUtc)], ct))[0];
@@ -123,7 +125,7 @@ public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock syst
 
         var dashboard = new SharedDashboard(Guid.NewGuid(), request.Name, request.DefinitionJson, false, systemClock.UtcNow);
         dbContext.SharedDashboards.Add(dashboard);
-        await dbContext.SaveChangesAsync(ct);
+        await SaveNotingReferencesAsync(dashboard.Id, ct);
 
         return (await WithMissingAsync(dbContext, [new SharedDashboardResponse(dashboard.Id, dashboard.Name, dashboard.IsDefault, dashboard.DefinitionJson, dashboard.UpdatedAtUtc)], ct))[0];
     }
@@ -135,8 +137,22 @@ public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock syst
 
         DashboardUrlSchemeValidator.ValidateDefinitionJson(request.DefinitionJson);
 
+        var previousName = dashboard.Name;
+        var previousDefinition = dashboard.DefinitionJson;
         dashboard.Update(request.Name, request.DefinitionJson, systemClock.UtcNow);
-        await dbContext.SaveChangesAsync(ct);
+        if (dashboard.Name != previousName)
+        {
+            events.Raise(dbContext, new ObjectRenamed(HomeObjectKind.Dashboard, dashboard.Id));
+        }
+
+        if (dashboard.DefinitionJson == previousDefinition)
+        {
+            await dbContext.SaveChangesAsync(ct);
+        }
+        else
+        {
+            await SaveNotingReferencesAsync(dashboard.Id, ct);
+        }
 
         return (await WithMissingAsync(dbContext, [new SharedDashboardResponse(dashboard.Id, dashboard.Name, dashboard.IsDefault, dashboard.DefinitionJson, dashboard.UpdatedAtUtc)], ct))[0];
     }
@@ -147,7 +163,16 @@ public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock syst
             ?? throw new DashboardNotFoundException(dashboardId);
 
         dbContext.SharedDashboards.Remove(dashboard);
+        events.Raise(dbContext, new ObjectRemoved(HomeObjectKind.Dashboard, [dashboardId]));
         await dbContext.SaveChangesAsync(ct);
+    }
+
+    private async Task SaveNotingReferencesAsync(Guid sharedDashboardId, CancellationToken ct)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        await MissingReferenceNotes.NoteAsync(dbContext, null, events, HomeObjectKind.Dashboard, [sharedDashboardId],
+            systemClock.UtcNow, ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task SetDefaultSharedDashboardAsync(Guid? dashboardId, CancellationToken ct = default)

@@ -137,7 +137,7 @@ public sealed class WorkflowService(
             {
                 ExpectedRevision = request.ExpectedRevision,
             },
-            cancellationToken), settlement).ConfigureAwait(false);
+            cancellationToken), settlement, settlements.RowAnnouncement(workflowId)).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.updated", WorkflowEntityType, result.Workflow.Id, new { result.Workflow.Name }), CancellationToken.None).ConfigureAwait(false);
         await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, CancellationToken.None).ConfigureAwait(false);

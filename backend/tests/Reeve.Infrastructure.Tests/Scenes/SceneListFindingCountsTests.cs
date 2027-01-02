@@ -23,7 +23,8 @@ public sealed class SceneListFindingCountsTests : IDisposable
     private readonly SceneService sut;
 
     public SceneListFindingCountsTests() => sut = new SceneService(
-        db, Substitute.For<ISystemClock>(), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+        db,
+        NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISystemClock>(), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
         findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: findings,
         scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
 

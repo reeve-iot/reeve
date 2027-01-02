@@ -29,7 +29,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var repositoryId = Guid.NewGuid();
         var actorId = Guid.NewGuid();
 
-        await PluginInstallationWriter.UpsertAsync(db, repositoryId, "my-plugin", "1.0.0", actorId, Now, default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", actorId, Now, default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -42,11 +42,12 @@ public sealed class PluginInstallationWriterTests : IDisposable
     public async Task An_update_moves_the_existing_record_instead_of_adding_one()
     {
         var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -62,11 +63,12 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var to = Guid.NewGuid();
         var secondInstaller = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, from, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), from, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             SignatureStatus.Verified, "key-a", new string('a', 64), "{}");
         await db.SaveChangesAsync();
 
-        await PluginInstallationWriter.UpsertAsync(db, to, "my-plugin", "3.0.0", secondInstaller, Now.AddHours(1), default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), to, "my-plugin", "3.0.0", secondInstaller, Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -86,15 +88,15 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var from = Guid.NewGuid();
         var to = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(db, from, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
-        await PluginInstallationWriter.UpsertAsync(db, Guid.NewGuid(), "other-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), from, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Guid.NewGuid(), "other-plugin", "1.0.0", Guid.NewGuid(), Now, default);
         db.PluginGrants.Add(new PluginGrant(from, "my-plugin", [], [], [], Now));
         db.PluginGrants.Add(new PluginGrant(to, "my-plugin", [], [], [], Now));
         var otherTypeGrant = new PluginGrant(from, "other-plugin", [], [], [], Now);
         db.PluginGrants.Add(otherTypeGrant);
         await db.SaveChangesAsync();
 
-        await PluginInstallationWriter.UpsertAsync(db, to, "my-plugin", "2.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), to, "my-plugin", "2.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
         await PluginInstallationWriter.RetireOtherGrantsAsync(db, to, "my-plugin", default);
         await db.SaveChangesAsync();
 
@@ -114,7 +116,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var to = Guid.NewGuid();
         var subscription = await SubscribedWithParkAsync(from, PluginAnomalyCodes.SourceRepositoryChanged);
 
-        await PluginInstallationWriter.UpsertAsync(db, to, "my-plugin", "2.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), to, "my-plugin", "2.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
         await PluginInstallationWriter.RetireOtherGrantsAsync(db, to, "my-plugin", default);
         await db.SaveChangesAsync();
 
@@ -123,7 +125,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
     private async Task<PluginAutoUpdateSubscription> SubscribedWithParkAsync(Guid repositoryId, string parkedCode)
     {
-        await PluginInstallationWriter.UpsertAsync(db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
         var subscription = new PluginAutoUpdateSubscription(Guid.NewGuid(), "my-plugin", repositoryId, "1.0.0",
             PluginAutoUpdateMode.FollowLatestMinor, Now);
         subscription.SetPendingApproval("1.1.0",
@@ -142,7 +144,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var to = Guid.NewGuid();
         var subscription = await SubscribedWithParkAsync(from, parkedFor);
 
-        await PluginInstallationWriter.UpsertAsync(db, to, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), to, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
         await db.SaveChangesAsync();
 
         subscription.RepositoryId.Should().Be(to, "the subscription follows the repository the type is now installed from");
@@ -155,7 +157,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var repositoryId = Guid.NewGuid();
         var subscription = await SubscribedWithParkAsync(repositoryId, PluginAnomalyCodes.SigningKeyChanged);
 
-        await PluginInstallationWriter.UpsertAsync(db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
         await db.SaveChangesAsync();
 
         subscription.PendingApprovalVersion.Should().Be("1.1.0");
@@ -166,11 +168,12 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         var firstInstaller = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(db, repositoryId, "my-plugin", "1.0.0", firstInstaller, Now, default);
+        await PluginInstallationWriter.UpsertAsync(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", firstInstaller, Now, default);
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -181,7 +184,8 @@ public sealed class PluginInstallationWriterTests : IDisposable
     public async Task An_upsert_for_the_bundled_sentinel_writes_no_row_and_returns_null()
     {
         var result = await PluginInstallationWriter.UpsertAsync(
-            db, PluginGrant.BundledRepositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), PluginGrant.BundledRepositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
 
         result.Should().BeNull("a bundled plugin ships in the image and has no installation row to write");
         (await db.PluginInstallations.CountAsync()).Should().Be(0);
@@ -193,7 +197,8 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var repositoryId = Guid.NewGuid();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             SignatureStatus.Verified, "key-a");
         await db.SaveChangesAsync();
 
@@ -207,12 +212,14 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             SignatureStatus.Verified, "key-a");
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default,
             SignatureStatus.Unsigned, null);
         await db.SaveChangesAsync();
 
@@ -226,12 +233,14 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             SignatureStatus.Verified, "key-a");
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -246,12 +255,14 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             SignatureStatus.Unsigned, null);
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default,
             SignatureStatus.Verified, "key-b");
         await db.SaveChangesAsync();
 
@@ -267,12 +278,14 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             SignatureStatus.Verified, "key-a");
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddHours(1), default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddHours(1), default,
             SignatureStatus.Unsigned, null);
         await db.SaveChangesAsync();
 
@@ -287,12 +300,14 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             SignatureStatus.Verified, "key-a");
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.Empty, Now.AddHours(1), default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.Empty, Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -307,11 +322,13 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "2.0.0-Beta", Guid.NewGuid(), Now, default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "2.0.0-Beta", Guid.NewGuid(), Now, default);
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "2.0.0-beta", Guid.Empty, Now.AddHours(1), default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "2.0.0-beta", Guid.Empty, Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -324,11 +341,13 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "  1.0.0  ", Guid.Empty, Now.AddHours(1), default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "  1.0.0  ", Guid.Empty, Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -342,7 +361,8 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var repositoryId = Guid.NewGuid();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -359,7 +379,8 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var repositoryId = Guid.NewGuid();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             artifactSha256: DigestA, artifactManifestJson: """{"pluginTypeId":"my-plugin"}""");
         await db.SaveChangesAsync();
 
@@ -373,11 +394,13 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default, artifactSha256: DigestA);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default, artifactSha256: DigestA);
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddHours(1), default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddHours(1), default,
             artifactSha256: DigestB);
         await db.SaveChangesAsync();
 
@@ -391,12 +414,14 @@ public sealed class PluginInstallationWriterTests : IDisposable
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
             artifactSha256: DigestA, artifactManifestJson: """{"version":"1.0.0"}""");
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
         var record = await db.PluginInstallations.SingleAsync();
@@ -419,7 +444,8 @@ public sealed class PluginInstallationWriterTests : IDisposable
         Reeve.Application.Auditing.IAuditWriter? audit = null)
     {
         await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId ?? RepositoryId, typeId, version, Guid.NewGuid(), Now.AddHours(atHour), default,
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), repositoryId ?? RepositoryId, typeId, version, Guid.NewGuid(), Now.AddHours(atHour), default,
             audit: audit);
         await db.SaveChangesAsync();
     }

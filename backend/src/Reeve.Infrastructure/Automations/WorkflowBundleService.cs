@@ -1,3 +1,6 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
+using Reeve.Infrastructure.Devices.MissingReferences;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -29,7 +32,8 @@ public sealed partial class WorkflowBundleService(
     IDeviceModelRevalidator modelRevalidator,
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets secrets,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities,
-    Reeve.Application.Scenes.ISceneService sceneService) : IWorkflowBundleService
+    Reeve.Application.Scenes.ISceneService sceneService,
+    IBusinessEvents events) : IWorkflowBundleService
 {
     private const long MaxBundleSizeBytes = 5 * 1024 * 1024;
     private const int MaxBundleFiles = 50;
@@ -337,6 +341,7 @@ public sealed partial class WorkflowBundleService(
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await MissingReferenceNotes.NoteAsync(db, null, events, HomeObjectKind.Scene, importedSceneIds, clock.UtcNow, cancellationToken);
             }
             catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505", ConstraintName: "IX_scenes_Name" })
             {

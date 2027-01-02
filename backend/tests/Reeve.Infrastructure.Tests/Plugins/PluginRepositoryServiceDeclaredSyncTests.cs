@@ -161,7 +161,8 @@ public sealed class PluginRepositoryServiceDeclaredSyncTests : IDisposable
         httpFactory.CreateClient(Arg.Any<string>()).Returns(_ => client);
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             authz,
             auditWriter,

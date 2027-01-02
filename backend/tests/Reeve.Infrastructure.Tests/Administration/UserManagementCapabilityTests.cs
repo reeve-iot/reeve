@@ -48,7 +48,8 @@ public sealed class UserManagementCapabilityTests : IAsyncDisposable
         authorization.EnsurePermissionAsync(default, default!, default)
             .ReturnsForAnyArgs(Task.FromException(new UnauthorizedAccessException("gate passed")));
         return new AdministrationService(
-            _dbContext, null!, null!, Substitute.For<IPasswordHasher>(), Substitute.For<IPasswordPolicyValidator>(),
+            _dbContext,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), null!, null!, Substitute.For<IPasswordHasher>(), Substitute.For<IPasswordPolicyValidator>(),
             authorization, Substitute.For<ISessionStore>(), Substitute.For<IHubCredentialRevocationNotifier>(),
             Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, capabilities, NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>(), SignInAudits.Recorded);
     }

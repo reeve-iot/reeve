@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Geofences;
 using Reeve.Contracts;
@@ -6,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Geofences;
 
-public sealed class GeofenceService(ReeveDbContext dbContext) : IGeofenceService
+public sealed class GeofenceService(ReeveDbContext dbContext, IBusinessEvents events) : IGeofenceService
 {
     private readonly ReeveDbContext dbContext = dbContext;
 
@@ -87,6 +89,7 @@ public sealed class GeofenceService(ReeveDbContext dbContext) : IGeofenceService
             ?? throw new KeyNotFoundException($"Geofence with ID {id} not found.");
 
         dbContext.Geofences.Remove(geofence);
+        events.Raise(dbContext, new ObjectRemoved(HomeObjectKind.Geofence, [id]));
         await SaveDroppingDirectionLatchAsync(id, cancellationToken);
     }
 

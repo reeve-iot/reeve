@@ -27,7 +27,7 @@ internal static class GateTestKit
         IDeviceRehomeAnnouncer announcer, IDeviceExposureAnnouncer exposureAnnouncer,
         TimeProvider? time = null) =>
         new(db, jobs, signal, Drafts(db), new WorkflowInputDeclarations(db.WorkflowStore()), announcer, exposureAnnouncer,
-            time ?? TimeProvider.System, NullLogger<DeviceModelGate>.Instance);
+            time ?? TimeProvider.System, NullLogger<DeviceModelGate>.Instance, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
 
     public static IWorkflowDraftRewriter Drafts(ReeveDbContext db) =>
         new WorkflowDraftRewriter(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, new WorkflowBlockRegistry([], [], true)));
@@ -36,6 +36,7 @@ internal static class GateTestKit
     {
         Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
         services.AddGateAnnouncementFakes();
+        services.TryAddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         services.TryAddSingleton(HandBuiltApplicationServices.WorkflowOptions);
         services.AddScoped(sp => Drafts(sp.GetRequiredService<ReeveDbContext>()));
         services.AddScoped<IWorkflowInputDeclarations>(sp => new WorkflowInputDeclarations(sp.GetRequiredService<ReeveDbContext>().WorkflowStore()));

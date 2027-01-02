@@ -1,7 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
@@ -19,16 +17,10 @@ public sealed class SunTriggerLocationAlertTests
     private static readonly HomeConfig Unlocated = new("Home", null, null, 100, "Etc/UTC", null, null);
     private static readonly HomeConfig Located = Unlocated with { Latitude = 52.2297, Longitude = 21.0122 };
 
-    private static SunTriggerLocationAlert Reconciler(ReeveDbContext db, HomeConfig home) => Reconciler(db, HomeConfigs.Of(home));
+    private static SunTriggerLocationAlert Reconciler(ReeveDbContext db, HomeConfig home) => Reconciler(db, HomeConfigs.Managed(home));
 
-    private static SunTriggerLocationAlert Reconciler(ReeveDbContext db, IFeatureConfig<HomeConfig> home)
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(db);
-        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new SunTriggerLocationAlert(db, home, new EfAlertRegistry(db),
-            new EfOpenAlertReader(scopes), new TestClock(Now), NullLogger<SunTriggerLocationAlert>.Instance);
-    }
+    private static SunTriggerLocationAlert Reconciler(ReeveDbContext db, IFeatureConfig<HomeConfig> home) =>
+        new(db, home, new EfAlertRegistry(db), new TestClock(Now));
 
     private static Task<List<AlertRow>> ActiveAsync(ReeveDbContext db) =>
         db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == SunTriggerLocationAlert.Kind).ToListAsync();
@@ -59,13 +51,13 @@ public sealed class SunTriggerLocationAlertTests
         db.AutomationHolds.Add(new AutomationHold(held, AutomationDisabledReasons.DeviceModel, null, Now));
         await db.SaveChangesAsync();
 
-        await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
-        await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
+        await Reconciler(db, Unlocated).SettleAsync(CancellationToken.None);
+        await Reconciler(db, Unlocated).SettleAsync(CancellationToken.None);
 
         var open = (await ActiveAsync(db)).Should().ContainSingle("a second pass adds no alert").Subject;
         open.Message.Should().Contain(": 2;", "only enabled sun triggers of automations that run wait for the location");
 
-        await Reconciler(db, Located).ReconcileAsync(CancellationToken.None);
+        await Reconciler(db, Located).SettleAsync(CancellationToken.None);
 
         (await ActiveAsync(db)).Should().BeEmpty();
     }
@@ -78,7 +70,7 @@ public sealed class SunTriggerLocationAlertTests
         db.SeedUser(userId);
         await AddAutomationAsync(db, userId, "Timer", automationEnabled: true, triggerEnabled: true, triggerType: "Cron");
 
-        await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
+        await Reconciler(db, Unlocated).SettleAsync(CancellationToken.None);
 
         (await ActiveAsync(db)).Should().BeEmpty();
     }
@@ -90,10 +82,10 @@ public sealed class SunTriggerLocationAlertTests
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         await AddAutomationAsync(db, userId, "Porch light", automationEnabled: true, triggerEnabled: true);
-        await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
+        await Reconciler(db, Unlocated).SettleAsync(CancellationToken.None);
 
         await AddAutomationAsync(db, userId, "Blinds", automationEnabled: true, triggerEnabled: true);
-        await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
+        await Reconciler(db, Unlocated).SettleAsync(CancellationToken.None);
 
         (await ActiveAsync(db)).Should().ContainSingle().Which.Message.Should().Contain(": 2;");
     }
@@ -106,11 +98,11 @@ public sealed class SunTriggerLocationAlertTests
         db.SeedUser(userId);
         await AddAutomationAsync(db, userId, "Porch light", automationEnabled: true, triggerEnabled: true);
 
-        await Reconciler(db, HomeConfigs.NotServing()).ReconcileAsync(CancellationToken.None);
+        await Reconciler(db, new StubHomeConfig(() => null, managed: true)).SettleAsync(CancellationToken.None);
         (await ActiveAsync(db)).Should().BeEmpty("it cannot tell whether the home has a location");
 
-        await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
-        await Reconciler(db, HomeConfigs.NotServing()).ReconcileAsync(CancellationToken.None);
+        await Reconciler(db, Unlocated).SettleAsync(CancellationToken.None);
+        await Reconciler(db, new StubHomeConfig(() => null, managed: true)).SettleAsync(CancellationToken.None);
         (await ActiveAsync(db)).Should().ContainSingle("nor whether the location was set since");
     }
 }

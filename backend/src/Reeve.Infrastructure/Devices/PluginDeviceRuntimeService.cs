@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -28,14 +30,17 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     private readonly IDeviceRealtimeNotifier availabilityNotifier;
     private readonly ILogger<PluginDeviceRuntimeService> logger;
     private readonly Plugins.DeviceIngestViewCache ingestViews;
+    private readonly IBusinessEvents events;
 
     public PluginDeviceRuntimeService(
         ReeveDbContext dbContext,
+        IBusinessEvents events,
         ISystemClock clock,
         IDeviceRealtimeNotifier availabilityNotifier,
         ILogger<PluginDeviceRuntimeService> logger,
         Plugins.DeviceIngestViewCache ingestViews)
     {
+        this.events = events;
         this.ingestViews = ingestViews;
         this.dbContext = dbContext;
         this.clock = clock;
@@ -110,6 +115,11 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
 
             aggregate.RecordSourceCapabilities(source.Id, domainCapabilities, now);
             RecordHealth(aggregate, source.Id, (DomainSourceHealth)health, now);
+
+            if (!createdLogicalDevice && aggregate.FriendlyName != previousFriendlyName)
+            {
+                events.Raise(dbContext, new ObjectRenamed(HomeObjectKind.Device, aggregate.Id));
+            }
 
             try
             {

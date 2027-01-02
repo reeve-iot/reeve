@@ -20,7 +20,7 @@ public sealed class SceneRemovedDeviceTests
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
 
     private static SceneService Service(Persistence.ReeveDbContext db) =>
-        new(db, new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+        new(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
             findings: Substitute.For<IObjectFindings>(), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
 

@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Alerts.Following;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
@@ -50,12 +52,50 @@ internal sealed class WorkflowSettlement(
             Write.Removed => await OfRemovalAsync(id, cancellationToken).ConfigureAwait(false),
             _ => throw new InvalidOperationException($"The write {written.GetType().Name} of a workflow has no settlement."),
         };
-        if (settle is null)
-            return _ => Task.CompletedTask;
+        var before = await FactsAsync(id, cancellationToken).ConfigureAwait(false);
+        if (settle is not null)
+            await findings.LockAsync(cancellationToken).ConfigureAwait(false);
 
-        await findings.LockAsync(cancellationToken).ConfigureAwait(false);
-        return settle;
+        return async token =>
+        {
+            if (settle is not null)
+                await settle(token).ConfigureAwait(false);
+            await AnnounceAsync(id, before, token).ConfigureAwait(false);
+        };
     }
+
+    private sealed record Facts(Guid? CurrentVersionId, bool HasPolicy, bool HoldsBlock);
+
+    private async Task<Facts?> FactsAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var row = await workflowDb.Workflows.AsNoTracking().Where(workflow => workflow.Id == id)
+            .Select(workflow => new
+            {
+                workflow.CurrentVersionId,
+                HasPolicy = workflow.ExecutionTimeoutSeconds != null || workflow.RetryPolicyJson != null,
+                Definition = workflow.CurrentVersion == null ? null : workflow.CurrentVersion.DefinitionJson,
+            })
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return row is null ? null : new Facts(row.CurrentVersionId, row.HasPolicy, HoldsBlock(row.Definition));
+    }
+
+    private static bool HoldsBlock(string? definition) =>
+        definition is not null && (definition.Contains("SubWorkflow", StringComparison.OrdinalIgnoreCase)
+            || WorkflowScriptingSwitch.Holds(definition));
+
+    private async Task AnnounceAsync(Guid id, Facts? before, CancellationToken cancellationToken)
+    {
+        var after = written is Write.Removed ? null : await FactsAsync(id, cancellationToken).ConfigureAwait(false);
+        if (FactsMatter(before, after))
+            events.Raise(db, new WorkflowFactsChanged([id]));
+        if (written is Write.Removed)
+            events.Raise(db, new ObjectRemoved(HomeObjectKind.Workflow, [id]));
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool FactsMatter(Facts? before, Facts? after) =>
+        before?.CurrentVersionId != after?.CurrentVersionId
+        && new[] { before, after }.Any(facts => facts is { HoldsBlock: true } or { HasPolicy: true });
 
     private async Task<Func<CancellationToken, Task>?> OfPromotionAsync(
         Guid id, Write.DraftPromoted promoted, CancellationToken cancellationToken)
@@ -101,6 +141,8 @@ internal sealed class WorkflowSettlement(
         await findings.SettleAsync(objects, references, now, cancellationToken).ConfigureAwait(false);
         var settlement = await AutomationHoldSettlement
             .SettleDetailedAsync(db, events, automationIds, HoldSettling.PlaceAndLift, now, cancellationToken, publish)
+            .ConfigureAwait(false);
+        await MissingReferenceNotes.NoteAsync(db, workflowDb, events, HomeObjectKind.Automation, automationIds, now, cancellationToken)
             .ConfigureAwait(false);
         Cascade = CascadeOf(settlement);
     }

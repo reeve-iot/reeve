@@ -294,31 +294,15 @@ public sealed class DeviceModelJobRunnerTests
 
         Received.InOrder(() =>
         {
+            stuck.StoreAsync(job, "sources changed", Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>());
             store.ScheduleRetryAsync(job.Id, job.Attempts, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
-            stuck.RaiseAsync(job, "sources changed", Arg.Any<CancellationToken>());
         });
-        await stuck.DidNotReceiveWithAnyArgs().ClearAsync(default!, default);
-    }
-
-    [Theory]
-    [InlineData(DeviceModelJobRetryOutcome.NotRunning)]
-    [InlineData(DeviceModelJobRetryOutcome.Merged)]
-    public async Task A_failed_collapse_attempt_that_did_not_requeue_its_row_raises_no_stuck_alert(DeviceModelJobRetryOutcome outcome)
-    {
-        var job = CollapseJob();
-        Due(job);
-        CollapseFails(job);
-        store.ScheduleRetryAsync(job.Id, job.Attempts, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(outcome);
-
-        await DrainAsync();
-
-        await stuck.DidNotReceiveWithAnyArgs().RaiseAsync(default!, default!, default);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_completed_collapse_clears_the_stuck_alert_whether_or_not_it_had_anything_to_apply(bool applied)
+    public async Task A_completed_collapse_is_stored_with_no_error_whether_or_not_it_had_anything_to_apply(bool applied)
     {
         var job = CollapseJob();
         Due(job);
@@ -326,14 +310,18 @@ public sealed class DeviceModelJobRunnerTests
 
         await DrainAsync();
 
-        await stuck.Received(1).ClearAsync(job, Arg.Any<CancellationToken>());
-        await stuck.DidNotReceiveWithAnyArgs().RaiseAsync(default!, default!, default);
+        await stuck.Received(1).StoreAsync(job, null, Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>());
+        await store.Received(1).TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
+
+    private void WriteThroughStuckAlerts() =>
+        stuck.StoreAsync(default!, default, default!, default).ReturnsForAnyArgs(call => call.Arg<Func<Task>>()?.Invoke() ?? Task.CompletedTask);
 
     private Task DrainAsync() => Runner().DrainAsync(Kinds, CancellationToken.None);
 
     private DeviceModelJobRunner Runner()
     {
+        WriteThroughStuckAlerts();
         var services = new ServiceCollection()
             .AddSingleton(store).AddSingleton(revalidator).AddSingleton(redescribe).AddSingleton(collapse).AddSingleton(stuck)
             .BuildServiceProvider();

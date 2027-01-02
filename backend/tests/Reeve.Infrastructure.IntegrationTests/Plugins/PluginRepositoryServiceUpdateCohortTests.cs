@@ -442,7 +442,8 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                 ? [PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove]
                 : [PermissionCodes.IntegrationsManage]));
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(), consent, authz, auditWriter ?? Substitute.For<IAuditWriter>(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(), consent, authz, auditWriter ?? Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),

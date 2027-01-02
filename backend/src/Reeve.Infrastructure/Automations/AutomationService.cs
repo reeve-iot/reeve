@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Infrastructure.BusinessEvents;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -37,6 +38,7 @@ namespace Reeve.Infrastructure.Automations;
 
 public sealed class AutomationService(
     ReeveDbContext db,
+    Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig> homeConfig,
     WorkflowDbContext workflowDb,
     ISystemClock clock,
     TriggerConfigProtector triggerConfigProtector,
@@ -187,6 +189,7 @@ public sealed class AutomationService(
                 cancellationToken).ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             holds = (await SettleDerivedAsync(automation, now, cancellationToken).ConfigureAwait(false)).Holds;
+            await NoteAsync(automation.Id, HasSunTrigger(addedTriggers), now, cancellationToken).ConfigureAwait(false);
             await audit.CreatedAsync(userId, automation, addedTriggers, cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -264,8 +267,12 @@ public sealed class AutomationService(
         var now = clock.UtcNow;
         if (automation.Holds.Count > 0)
             events.Raise(db, new AutomationHoldsChanged([automationId], [], now));
+        var hadSunTrigger = await HasStoredSunTriggerAsync(automationId, cancellationToken).ConfigureAwait(false);
         db.Automations.Remove(automation);
+        events.Raise(db, new ObjectRemoved(HomeObjectKind.Automation, [automationId]));
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await SunTriggerLocationAlert.NoteAsync(db, homeConfig, events, [automationId], hadSunTrigger, cancellationToken)
+            .ConfigureAwait(false);
         await findings.SettleAsync([new FindingObject(AutomationObjectType, automationId)], [], now, cancellationToken)
             .ConfigureAwait(false);
         await audit.DeletedAsync(userId, automation, cancellationToken).ConfigureAwait(false);
@@ -286,6 +293,8 @@ public sealed class AutomationService(
                 if (automation.Holds.Count > 0)
                     events.Raise(db, new AutomationHoldsChanged([automationId], [], now));
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                await SunTriggerLocationAlert.NoteAsync(db, homeConfig, events, [automationId], HasSunTrigger(automation.Triggers),
+                    cancellationToken).ConfigureAwait(false);
                 await audit.EnabledChangedAsync(userId, automationId, isEnabled, cancellationToken).ConfigureAwait(false);
             }
 
@@ -372,6 +381,7 @@ public sealed class AutomationService(
         automation.Update(draft.Name, draft.Description, automation.WorkflowId, automation.InputParametersJson, now, draft.FolderId);
         if (automation.Name != previousName && automation is { IsEnabled: true, Holds.Count: > 0 })
             events.Raise(db, new AutomationHoldsChanged([automation.Id], [], now));
+        NoteRename(automation, previousName);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await audit.UpdatedAsync(userId, automation, [], cancellationToken).ConfigureAwait(false);
         return Written.Untouched(automation);
@@ -381,6 +391,7 @@ public sealed class AutomationService(
     {
         var now = clock.UtcNow;
         var previousName = automation.Name;
+        var hadSunTrigger = HasSunTrigger(automation.Triggers);
         if (draft.ForgetsInputsBaseline(automation))
             await db.AutomationHolds
                 .Where(hold => hold.AutomationId == automation.Id && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged)
@@ -391,6 +402,9 @@ public sealed class AutomationService(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         var (holds, settled) = await SettleDerivedAsync(automation, now, cancellationToken).ConfigureAwait(false);
+        NoteRename(automation, previousName);
+        await NoteAsync(automation.Id, hadSunTrigger || HasSunTrigger(automation.Triggers), now, cancellationToken)
+            .ConfigureAwait(false);
         if (automation.Name != previousName && automation.IsEnabled && holds.Length > 0 && !settled)
         {
             events.Raise(db, new AutomationHoldsChanged([automation.Id], [], now));
@@ -400,6 +414,29 @@ public sealed class AutomationService(
         await AuditAsync(userId, automation, draft.Triggers, changes, cancellationToken).ConfigureAwait(false);
         return new Written(automation, holds, changes);
     }
+
+    private void NoteRename(Automation automation, string previousName)
+    {
+        if (automation.Name != previousName)
+        {
+            events.Raise(db, new ObjectRenamed(HomeObjectKind.Automation, automation.Id));
+        }
+    }
+
+    private async Task NoteAsync(Guid automationId, bool hasSunTrigger, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await MissingReferenceNotes.NoteAsync(db, workflowDb, events, HomeObjectKind.Automation, [automationId], now, cancellationToken)
+            .ConfigureAwait(false);
+        await SunTriggerLocationAlert.NoteAsync(db, homeConfig, events, [automationId], hasSunTrigger, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static bool HasSunTrigger(IEnumerable<AutomationTrigger> triggers) =>
+        triggers.Any(trigger => SunTriggerLocationAlert.IsSun(trigger.TriggerTypeId));
+
+    private async Task<bool> HasStoredSunTriggerAsync(Guid automationId, CancellationToken cancellationToken) =>
+        HasSunTrigger(await db.AutomationTriggers.AsNoTracking().Where(trigger => trigger.AutomationId == automationId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false));
 
     private static void Stamp(Automation automation, AutomationDraft draft, DateTimeOffset now)
     {

@@ -1,3 +1,6 @@
+using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Alerts.Following;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
@@ -41,6 +44,7 @@ public sealed partial class HelperService : IHelperService
     private readonly IServiceScopeFactory scopeFactory;
     private readonly InfrastructureDeviceStateFeed stateFeed;
     private readonly ISystemClock clock;
+    private readonly IBusinessEvents events;
     private readonly IOptions<HelpersOptions> options;
     private readonly IExpressionDependencyWalker _dependencyWalker;
     private readonly IHelperEvaluationRequests _evaluationRequests;
@@ -61,8 +65,10 @@ public sealed partial class HelperService : IHelperService
         HelperEvaluationContextBuilder contextBuilder,
         ILiveHelperValues values,
         IConfigView<DeviceState> devices,
-        IConfigView<HelperState> helpers)
+        IConfigView<HelperState> helpers,
+        IBusinessEvents events)
     {
+        this.events = events;
         this.scopeFactory = scopeFactory;
         this.stateFeed = stateFeed;
         this.clock = clock;
@@ -139,18 +145,19 @@ public sealed partial class HelperService : IHelperService
                 entity.Id,
                 deps,
                 (input.Name, input.AttachedToLogicalDeviceId),
-                () =>
+                async () =>
                 {
                     dbContext.Helpers.Add(entity);
                     AddDependencyRows(dbContext, entity.Id, deps, now);
-                    return dbContext.SaveChangesAsync(cancellationToken);
+                    await NoteReferencesAsync(dbContext, [entity.Id, .. await ReadersOfNameAsync(dbContext, entity, cancellationToken)
+                        .ConfigureAwait(false)], cancellationToken).ConfigureAwait(false);
                 },
                 cancellationToken).ConfigureAwait(false);
         }
         else
         {
             dbContext.Helpers.Add(entity);
-            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await SaveNotingReadersAsync(dbContext, entity, [], cancellationToken).ConfigureAwait(false);
         }
 
         if (input.Type == HelperType.ExpressionDerived)
@@ -206,7 +213,7 @@ public sealed partial class HelperService : IHelperService
         var validatedConfig = ValidateAndCanonicaliseConfig(newValueType ?? entity.Type, input.ConfigJson);
         var validatedValue = newValueType is { } graded ? HelperValueGrading.ValidateAndCoerceValue(graded, input.ValueJson!, validatedConfig) : null;
         var now = clock.UtcNow;
-        entity.UpdateMetadata(input.DisplayName, KeptIfEqual(entity.ConfigJson, validatedConfig), now);
+        UpdateMetadata(dbContext, entity, input.DisplayName, validatedConfig, now);
 
         var oldTerm = HelperTerms.Of(entity);
         var newTerm = NewTermOf(newValueType, retyping, input);
@@ -229,11 +236,7 @@ public sealed partial class HelperService : IHelperService
                 .ConfigureAwait(false);
         }
 
-        if (previousValue is not null && entity.ValueJson != previousValue)
-            await EmitChangeAsync(entity, previousValue, entity.ValueJson, cancellationToken).ConfigureAwait(false);
-
-        if (newDeps != null)
-            await PublishDependencyRegistrationAsync(entity.Id, null, newDeps, cancellationToken).ConfigureAwait(false);
+        await AnnounceUpdateAsync(entity, previousValue, newDeps, cancellationToken).ConfigureAwait(false);
 
         var depsForDto = newDeps?.ToList()
             ?? await dbContext.HelperExpressionDependencies
@@ -248,6 +251,27 @@ public sealed partial class HelperService : IHelperService
 
         var readings = await _values.ReadAnsweringAsync([id], cancellationToken).ConfigureAwait(false);
         return WithHeld(dto, readings.GetValueOrDefault(id));
+    }
+
+    private void UpdateMetadata(
+        ReeveDbContext dbContext, Helper entity, string displayName, string config, DateTimeOffset now)
+    {
+        var previousDisplayName = entity.DisplayName;
+        entity.UpdateMetadata(displayName, KeptIfEqual(entity.ConfigJson, config), now);
+        if (entity.DisplayName != previousDisplayName)
+        {
+            events.Raise(dbContext, new ObjectRenamed(HomeObjectKind.Helper, entity.Id));
+        }
+    }
+
+    private async Task AnnounceUpdateAsync(
+        Helper entity, string? previousValue, IReadOnlySet<string>? newDependencies, CancellationToken cancellationToken)
+    {
+        if (previousValue is not null && entity.ValueJson != previousValue)
+            await EmitChangeAsync(entity, previousValue, entity.ValueJson, cancellationToken).ConfigureAwait(false);
+
+        if (newDependencies != null)
+            await PublishDependencyRegistrationAsync(entity.Id, null, newDependencies, cancellationToken).ConfigureAwait(false);
     }
 
     private static string KeptIfEqual(string stored, string sent) =>
@@ -328,7 +352,7 @@ public sealed partial class HelperService : IHelperService
                     WriteValueWithItsType(dbContext, entity);
                 }
 
-                await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                await NoteReferencesAsync(dbContext, [entity.Id], cancellationToken).ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -446,9 +470,58 @@ public sealed partial class HelperService : IHelperService
             .ConfigureAwait(false)
             ?? throw new HelperNotFoundDomainException($"Helper '{id}' not found.");
 
+        IReadOnlyList<Guid> readers = HelperDependencyGraph.IsRelational(dbContext)
+            ? await MissingReferenceReadersAsync(dbContext, entity, cancellationToken).ConfigureAwait(false)
+            : [];
         dbContext.Helpers.Remove(entity);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        events.Raise(dbContext, new ObjectRemoved(HomeObjectKind.Helper, [id]));
+        await SaveNotingReadersAsync(dbContext, entity, [id, .. readers], cancellationToken).ConfigureAwait(false);
         _treeCache.Remove(id);
+    }
+
+    private static async Task<IReadOnlyList<Guid>> MissingReferenceReadersAsync(
+        ReeveDbContext dbContext, Helper entity, CancellationToken cancellationToken) =>
+        [
+            .. await ObjectMentions.HelpersAsync(dbContext, [entity.Id], cancellationToken).ConfigureAwait(false),
+            .. await ReadersOfNameAsync(dbContext, entity, cancellationToken).ConfigureAwait(false),
+        ];
+
+    private static async Task<IReadOnlyList<Guid>> ReadersOfNameAsync(
+        ReeveDbContext dbContext, Helper entity, CancellationToken cancellationToken)
+    {
+        if (entity.AttachedToLogicalDeviceId is not null)
+            return [];
+
+        var key = HelperDependencyKeys.HelperPrefix + entity.Name;
+        return await dbContext.HelperExpressionDependencies.AsNoTracking()
+            .Where(dependency => dependency.DependencyKey == key)
+            .Select(dependency => dependency.HelperId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task SaveNotingReadersAsync(
+        ReeveDbContext dbContext, Helper entity, IReadOnlyCollection<Guid> readers,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await BeginDependencyWriteTransactionAsync(dbContext, cancellationToken).ConfigureAwait(false);
+        IReadOnlyCollection<Guid> noted = readers.Count > 0
+            ? readers
+            : await ReadersOfNameAsync(dbContext, entity, cancellationToken).ConfigureAwait(false);
+        await NoteReferencesAsync(dbContext, [.. noted.Distinct()], cancellationToken).ConfigureAwait(false);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task NoteReferencesAsync(
+        ReeveDbContext dbContext, IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken)
+    {
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (!HelperDependencyGraph.IsRelational(dbContext))
+            return;
+
+        await MissingReferenceNotes.NoteAsync(dbContext, null, events,
+            HomeObjectKind.Helper, helperIds, clock.UtcNow, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async Task<HelperDto?> GetAsync(Guid id, CancellationToken cancellationToken)

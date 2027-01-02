@@ -22,6 +22,7 @@ public sealed class HouseholdHomeManagedTests
 
     private HouseholdService Service(IFeatureConfig<HomeConfig> homeConfig) => new(
         new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options),
+        NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
         _authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
         homeConfig, Substitute.For<ICurrentUserAccessor>(), new RecordingDefinitionAnnouncer());
 

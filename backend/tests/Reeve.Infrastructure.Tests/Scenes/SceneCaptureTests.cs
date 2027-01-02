@@ -239,7 +239,8 @@ public sealed class SceneCaptureTests
         deviceService.GetTypedDeviceAsync(UserId, DeviceId, Arg.Any<CancellationToken>()).Returns(device);
 
         return new SceneService(
-            CreateDb(), Substitute.For<ISystemClock>(), deviceService, Substitute.For<IAuditWriter>(),
+            CreateDb(),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISystemClock>(), deviceService, Substitute.For<IAuditWriter>(),
             findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());

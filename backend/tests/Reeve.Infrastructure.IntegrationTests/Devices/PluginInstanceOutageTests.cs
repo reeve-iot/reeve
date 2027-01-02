@@ -182,7 +182,8 @@ public sealed class PluginInstanceOutageTests
             .Options))
         {
             var driver = new PluginDeviceRuntimeService(
-                driverDb, _clock, new NoOpDeviceRealtimeNotifier(), NullLogger<PluginDeviceRuntimeService>.Instance,
+                driverDb,
+                NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), _clock, new NoOpDeviceRealtimeNotifier(), NullLogger<PluginDeviceRuntimeService>.Instance,
                 provider.GetRequiredService<DeviceIngestViewCache>());
             await driver.RecordSourceHealthAsync(_alone, aloneSource, ContractSourceHealth.Offline, _clock.UtcNow);
         }

@@ -45,7 +45,7 @@ public sealed class HelperServiceTests : IAsyncDisposable
             HelperContexts.Builder(_scopeFactory, _clock, HomeConfigs.Default),
             _values,
             HelperContexts.Devices(_scopeFactory),
-            HelperContexts.Helpers(_scopeFactory));
+            HelperContexts.Helpers(_scopeFactory), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 
     private readonly string _dbName = Guid.NewGuid().ToString();

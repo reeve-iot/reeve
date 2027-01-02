@@ -171,7 +171,8 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
 
         return new PluginRepositoryService(
-            db, source ?? new DbTrustedKeysSource(db), new TrustedKeysFeature(managed),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), source ?? new DbTrustedKeysSource(db), new TrustedKeysFeature(managed),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db), authz, audit,
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
@@ -484,7 +485,8 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db,
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db), authz, Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),

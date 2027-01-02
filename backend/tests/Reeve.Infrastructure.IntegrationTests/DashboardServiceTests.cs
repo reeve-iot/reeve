@@ -24,7 +24,7 @@ public sealed class DashboardServiceTests
         dbContext.UserDashboards.Add(new UserDashboard(Guid.NewGuid(), user2.Id, "D2", "{}", 0, clock.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var result = await service.GetUserDashboardsAsync(user1.Id);
 
@@ -38,7 +38,7 @@ public sealed class DashboardServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(CreateUserDashboard_PersistsAndReturnsResponse));
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var user = await CreateUserAsync(dbContext, "user", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var response = await service.CreateUserDashboardAsync(user.Id, new CreateUserDashboardRequest("New Dashboard", "{\"widgets\":[]}"));
 
@@ -53,7 +53,7 @@ public sealed class DashboardServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateUserDashboard_ThrowsNotFound_WhenDoesNotExist));
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var user = await CreateUserAsync(dbContext, "user", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var action = () => service.UpdateUserDashboardAsync(user.Id, Guid.NewGuid(), new UpdateUserDashboardRequest("Updated", "{}", 0));
 
@@ -71,7 +71,7 @@ public sealed class DashboardServiceTests
         dbContext.UserDashboards.Add(dashboard);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var action = () => service.UpdateUserDashboardAsync(user2.Id, dashboard.Id, new UpdateUserDashboardRequest("Updated", "{}", 0));
 
@@ -88,7 +88,7 @@ public sealed class DashboardServiceTests
         dbContext.UserDashboards.Add(dashboard);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         await service.DeleteUserDashboardAsync(user.Id, dashboard.Id);
 
@@ -106,7 +106,7 @@ public sealed class DashboardServiceTests
         dbContext.SharedDashboards.AddRange(d1, d2, d3);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         await service.SetDefaultSharedDashboardAsync(d2.Id);
 
@@ -123,7 +123,7 @@ public sealed class DashboardServiceTests
         dbContext.SharedDashboards.Add(defaultShared);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var result = await service.GetTabConfigAsync(user.Id, includeShared: true);
 
@@ -143,7 +143,7 @@ public sealed class DashboardServiceTests
         dbContext.UserPinnedDashboards.Add(new UserPinnedDashboard(user.Id, pinnedEarlier.Id, 0));
         await dbContext.SaveChangesAsync();
 
-        var result = await new DashboardService(dbContext, clock).GetTabConfigAsync(user.Id, includeShared: false);
+        var result = await new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock).GetTabConfigAsync(user.Id, includeShared: false);
 
         result.Should().BeEmpty();
         dbContext.UserPinnedDashboards.Should().NotContain(p => p.UserId == user.Id && p.SharedDashboardId == defaultShared.Id);
@@ -159,7 +159,7 @@ public sealed class DashboardServiceTests
         dbContext.SharedDashboards.Add(shared);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         await service.PinSharedDashboardAsync(user.Id, new PinSharedDashboardRequest(shared.Id));
 
@@ -178,7 +178,7 @@ public sealed class DashboardServiceTests
         dbContext.UserPinnedDashboards.Add(pinned);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         await service.UnpinSharedDashboardAsync(user.Id, shared.Id);
 
@@ -196,7 +196,7 @@ public sealed class DashboardServiceTests
         dbContext.UserDashboards.Add(dashboard);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var action = () => service.PublishUserDashboardAsync(user.Id, dashboard.Id);
 
@@ -216,7 +216,7 @@ public sealed class DashboardServiceTests
         dbContext.UserDashboards.Add(dashboard);
         await dbContext.SaveChangesAsync();
 
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var response = await service.PublishUserDashboardAsync(user.Id, dashboard.Id);
 
@@ -243,7 +243,7 @@ public sealed class DashboardServiceTests
         dbContext.SharedDashboards.Add(dashboard);
         await dbContext.SaveChangesAsync();
 
-        var result = (await new DashboardService(dbContext, clock).GetSharedDashboardsAsync()).Single(item => item.Id == dashboard.Id);
+        var result = (await new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock).GetSharedDashboardsAsync()).Single(item => item.Id == dashboard.Id);
 
         result.MissingReferences.Select(item => (item.Kind, item.TargetId)).Should().BeEquivalentTo(new[]
         {
@@ -263,7 +263,7 @@ public sealed class DashboardServiceTests
         dbContext.UserDashboards.Add(new UserDashboard(Guid.NewGuid(), user.Id, "Empty", "{}", 1, clock.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var result = await new DashboardService(dbContext, clock).GetUserDashboardsAsync(user.Id);
+        var result = await new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock).GetUserDashboardsAsync(user.Id);
 
         result.Single(item => item.Name == "Mine").MissingReferences.Should().ContainSingle()
             .Which.Should().Be(new MissingReferenceResponse("widget:root/root-container/w0", "device", removedDevice));
@@ -277,7 +277,7 @@ public sealed class DashboardServiceTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var definition = Definition(("device", "deviceId", Guid.NewGuid()));
-        var service = new DashboardService(dbContext, clock);
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock);
 
         var created = await service.CreateUserDashboardAsync(admin.Id, new CreateUserDashboardRequest("Mine", definition));
         var updated = await service.UpdateUserDashboardAsync(admin.Id, created.Id, new UpdateUserDashboardRequest("Mine", definition, 0));

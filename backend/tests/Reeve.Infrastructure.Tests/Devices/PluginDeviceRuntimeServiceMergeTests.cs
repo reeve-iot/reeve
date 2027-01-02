@@ -31,7 +31,7 @@ public sealed class PluginDeviceRuntimeServiceMergeTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(now);
-        return new PluginDeviceRuntimeService(db, clock, new NoOpDeviceRealtimeNotifier(), logger ?? NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
+        return new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, new NoOpDeviceRealtimeNotifier(), logger ?? NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
     }
 
     private static PluginDeviceRuntimeDiscoveryRequest BuildRequest(Guid instanceId, string externalId, string friendlyName) =>
