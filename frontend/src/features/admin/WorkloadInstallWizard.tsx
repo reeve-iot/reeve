@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -19,6 +19,7 @@ import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
+import { useSeedQuery } from '../../lib/useSeedQuery'
 import {
   type CreatePluginInstanceRequest,
   type InstallPluginFromRepositoryRequest,
@@ -414,7 +415,7 @@ export function WorkloadInstallWizard({
   const updateForInstanceId = targetInstance?.pluginInstanceId
   const isUpdate = targetInstance !== null
   const createsFirstInstance = target.kind === 'install'
-  const currentWorkloadsQuery = useQuery({
+  const currentWorkloadsQuery = useSeedQuery({
     queryKey: workloadQueryKeys.list(updateForInstanceId ?? ''),
     queryFn: ({ signal }) => apiClient.workloads.list(updateForInstanceId!, signal),
     enabled: open && isUpdate,

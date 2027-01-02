@@ -813,7 +813,9 @@ function grantStateOf(data: PluginPermissionsResponse | undefined) {
 
 export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, updateBlockedTitle, operationRunning = false, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
   const initialMode = (autoUpdateMode ?? 'None') as PluginAutoUpdateMode
-  const [mode, setMode] = useState<PluginAutoUpdateMode>(initialMode)
+  const [chosenMode, setMode] = useState<PluginAutoUpdateMode | null>(null)
+  if (chosenMode === initialMode) setMode(null)
+  const mode = chosenMode ?? initialMode
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [approvalNotice, setApprovalNotice] = useState<string | null>(null)
   const [reviewContext, setReviewContext] = useState<

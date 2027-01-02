@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../../test/userEvent'
 import { http, HttpResponse } from 'msw'
@@ -360,6 +360,20 @@ describe('PhysicalDeviceDetailPage — rename', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('heading', { name: 'Hall plug' })).toBeInTheDocument()
+  })
+
+  it('keeps the open rename and offers to try again when the device cannot be read again', async () => {
+    await renderApp({ path: STANDBY })
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename Kitchen Light Cloud' }))
+    const field = await screen.findByLabelText('Name')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Half typed')
+
+    server.use(http.get('/api/devices/sources/:sourceId', () => new HttpResponse(null, { status: 500 })))
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.physicalDevice(testIds.sourceKitchenGh) }))
+
+    expect(await screen.findByRole('button', { name: 'Try again', hidden: true })).toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).toHaveValue('Half typed')
   })
 
   it('offers a plain Rename that does not claim the name stays on this page', async () => {

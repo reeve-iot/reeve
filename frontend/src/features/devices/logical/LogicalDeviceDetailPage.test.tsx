@@ -1,6 +1,6 @@
 import { answerDevice, seedDevices } from '../../../test/devices'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, cleanup, within } from '@testing-library/react'
+import { screen, waitFor, cleanup, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../../test/userEvent'
 
@@ -142,6 +142,20 @@ describe('LogicalDeviceDetailPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('device-rename-button')).toBeInTheDocument()
     })
+  })
+
+  it('keeps the open rename and offers to try again when the device cannot be read again', async () => {
+    await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
+    await userEvent.click(await screen.findByTestId('device-rename-button'))
+    const field = await screen.findByRole('textbox')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Half typed')
+
+    server.use(http.get('/api/logical-devices/:id', () => new HttpResponse(null, { status: 500 })))
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.logicalDevices.detail(testIds.logicalKitchenLight) }))
+
+    expect(await screen.findByRole('button', { name: 'Try again', hidden: true })).toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue('Half typed')
   })
 
   it('opens the same rename from the pencil beside the device name', async () => {

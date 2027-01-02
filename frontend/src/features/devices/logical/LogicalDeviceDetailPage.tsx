@@ -56,6 +56,7 @@ import { pluralize } from '../../../lib/plural'
 import { useDebouncedSearchInput } from '../../admin/useDebouncedSearchInput'
 import { useSeedQuery, markForSeeding } from '../../../lib/useSeedQuery'
 import { queryClient } from '../../../lib/queryClient'
+import { ReadAgainError } from '../../../components/ReadAgainError'
 import { RetryButton } from '../../../components/RetryButton'
 
 const healthColorMap: Record<SourceHealth, 'success' | 'warning' | 'error' | 'default'> = {
@@ -239,7 +240,7 @@ function useLogicalDevicePage() {
 
   const typedSurfaceError = typedQuery.error ?? historyQuery.error
   const typedSurfaceIsPending = typedQuery.isPending || historyQuery.isPending
-  const typedSurface = !typedSurfaceError && typed && history ? { typed, history } : null
+  const typedSurface = typed && history && (!typedSurfaceError || typed.details) ? { typed, history } : null
 
   const permissions = user?.permissions ?? []
   const canManage = permissions.includes('devices.manage')
@@ -364,7 +365,7 @@ function renderGlance(page: LogicalPage, device: LogicalDevice, activeSource: De
 
 function renderOverviewSurface(page: LogicalPage, glance: React.ReactNode) {
   const { typedSurfaceError, typedSurfaceIsPending, typedSurface, typed, typedQuery, historyQuery } = page
-  if (typedSurfaceError) {
+  if (typedSurfaceError && !typedSurface) {
     return (
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, lg: 8 }}>
@@ -412,7 +413,18 @@ function renderOverviewSurface(page: LogicalPage, glance: React.ReactNode) {
       {typed ? <BasicDeviceActivityCard device={typed} /> : null}
     </Stack>
   )
-  return <TypedDeviceControls typed={typedSurface.typed} glance={side} />
+  return (
+    <>
+      <ReadAgainError
+        error={typedSurfaceError}
+        onRetry={() => {
+          void typedQuery.refetch()
+          void historyQuery.refetch()
+        }}
+      />
+      <TypedDeviceControls typed={typedSurface.typed} glance={side} />
+    </>
+  )
 }
 
 function renderOverview(page: LogicalPage, device: LogicalDevice, glance: React.ReactNode) {
@@ -803,8 +815,10 @@ function renderLogicalDevice(page: LogicalPage, device: LogicalDevice) {
   const sources = renderSources(page, device, sortedSources)
   const tabs = buildTabs(page, device, overview, sources)
 
+  const { deviceQuery } = page
   return (
     <Stack spacing={3} sx={{ p: 3 }}>
+      <ReadAgainError error={deviceQuery.error} onRetry={deviceQuery.refetch} />
       {renderHeader(page, device, activeSource, roomName)}
 
       {renderRetiredNotice(device)}
@@ -843,7 +857,7 @@ export function LogicalDeviceDetailPage() {
   const page = useLogicalDevicePage()
   const { deviceQuery, device } = page
 
-  if (deviceQuery.error) return renderLoadError(deviceQuery.error, deviceQuery.refetch)
+  if (deviceQuery.error && !device) return renderLoadError(deviceQuery.error, deviceQuery.refetch)
 
   if (!device) return renderLoading()
 

@@ -250,6 +250,10 @@ A form or dialog that copies an answer into its own state reads it with `useSeed
 
 A save closes the gap until `changed` arrives: where the response has the shape of the read, write it into the cache; otherwise mark that one entry with `markForSeeding`.
 
+A page that already shows an answer keeps it when a later read fails, and shows the error beside it with "Try again" (`components/ReadAgainError.tsx`).
+
+Dashboards carry no version, so the last save wins. "Edit dashboard" is off while the layout is being read again, and a rename sends the layout as read after the last change.
+
 A write whose only effect is announced by nobody reads its own list again.
 
 ### Preferences and favourites

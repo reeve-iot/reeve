@@ -23,6 +23,7 @@ import type { MatterBridgeStatusResponse } from '../../../contracts/generated/pl
 import { MatterBridgeShell } from './shared'
 import { MatterBridgeDeploymentCard } from './MatterBridgeDeployment'
 import { preflightTone, toneToChipColor } from './format'
+import { ReadAgainError } from '../../../components/ReadAgainError'
 import { useSeedQuery } from '../../../lib/useSeedQuery'
 import { RetryButton } from '../../../components/RetryButton'
 
@@ -103,7 +104,7 @@ export function MatterBridgeOverviewPage() {
     },
   })
 
-  if (statusQuery.error) {
+  if (statusQuery.error && !statusQuery.data) {
     return (
       <MatterBridgeShell
         title="Bridge overview"
@@ -132,6 +133,7 @@ export function MatterBridgeOverviewPage() {
       deploymentShown
     >
       <MatterBridgeDeploymentCard />
+      <ReadAgainError error={statusQuery.error} onRetry={statusQuery.refetch} />
       <Card elevation={1} sx={{ borderRadius: 2 }}>
         <CardContent sx={{ p: 3 }}>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>

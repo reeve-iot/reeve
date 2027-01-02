@@ -36,7 +36,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '../../auth/authStore'
-import { useCanViewSharedDashboards, useTabConfig } from '../hooks/useDashboardData'
+import { personalDashboardsQuery, useCanViewSharedDashboards, useTabConfig } from '../hooks/useDashboardData'
 import { adoptCreatedDashboard } from '../hooks/adoptCreatedDashboard'
 import { apiClient } from '../../../lib/api'
 import { SharedDashboardBrowser } from './SharedDashboardBrowser'
@@ -289,21 +289,17 @@ export const DashboardTabBar: React.FC<DashboardTabBarProps> = ({
   }
 
   const updatePersonalMutation = useMutation({
-    mutationFn: ({ id, name, definitionJson, sortOrder }: { id: string; name: string; definitionJson: string; sortOrder: number }) =>
-      apiClient.dashboards.updatePersonal(id, { name, definitionJson, sortOrder }),
+    mutationFn: async ({ id, name, sortOrder }: { id: string; name: string; sortOrder: number }) => {
+      const held = await queryClient.fetchQuery({ ...personalDashboardsQuery, staleTime: Infinity })
+      const dashboard = held.find((candidate) => candidate.id === id)
+      if (!dashboard) throw new Error('This dashboard no longer exists.')
+      return apiClient.dashboards.updatePersonal(id, { name, definitionJson: dashboard.definitionJson, sortOrder })
+    },
   })
 
   const handleRename = (tab: TabWithInfo, newName: string) => {
     if (tab.dashboardType === 'personal' && newName !== tab.name) {
-      const dashboard = personalDashboards?.find(d => d.id === tab.dashboardId)
-      if (dashboard) {
-        updatePersonalMutation.mutate({
-          id: tab.dashboardId,
-          name: newName,
-          definitionJson: dashboard.definitionJson,
-          sortOrder: tab.sortOrder
-        })
-      }
+      updatePersonalMutation.mutate({ id: tab.dashboardId, name: newName, sortOrder: tab.sortOrder })
     }
   }
 
