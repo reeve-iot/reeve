@@ -159,7 +159,9 @@ public sealed class HelpersControllerExpressionReadsTests
         var answer = await Controller().PreviewExpression(new PreviewHelperExpressionRequest(Body), CancellationToken.None);
 
         shown.Should().BeEquivalentTo([other]);
-        Refusal(answer).Should().BeOfType<HelperErrorResponse>().Which.Message.Should().Be("No device is named 'abc'.");
+        var answered = answer.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PreviewHelperExpressionResponse>().Subject;
+        answered.Ok.Should().BeFalse();
+        answered.Error!.Message.Should().Be("No device is named 'abc'.");
         preview.ReceivedCalls().Should().BeEmpty();
     }
 

@@ -183,7 +183,8 @@ looked up as a name first and then as an id.
 Save and preview store an expression with ids: a device name becomes the id of the device, and
 `${helper.<device>.<name>}` becomes `${helper.<helper id>}`. The name of a standalone helper stays, because it cannot
 change. A name is looked up among the live devices you can view. A name that none of them has, or more than one has, is
-refused, and so is a device name that has no helper of the given name.
+refused, and so is a device name that has no helper of the given name. A save answers `400`. The preview runs while you
+type, so it answers `200` with `ok` false and the reason, and it reports a syntax error before a name.
 
 A reference by id survives a rename and a second device of the same name, and it can name a device whose name cannot be
 written. When devices are merged, or a device is replaced by a new one because its type changed, Reeve writes the new

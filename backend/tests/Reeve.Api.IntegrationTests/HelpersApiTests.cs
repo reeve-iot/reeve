@@ -45,7 +45,8 @@ public sealed class HelpersApiTests : IDisposable
 
         var preview = await _client.PostAsJsonAsync(
             "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${device.Hidden.light.isOn}"));
-        preview.StatusCode.Should().Be(HttpStatusCode.BadRequest,
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ok").GetBoolean().Should().BeFalse(
             "holding helpers.manage widens which helpers a user manages, not which devices they may read");
         var absent = await _client.PostAsJsonAsync(
             "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${device.Absent.light.isOn}"));
@@ -317,6 +318,25 @@ public sealed class HelpersApiTests : IDisposable
         result.GetProperty("type").GetString().Should().Be("Boolean");
         result.GetProperty("value").GetBoolean().Should().BeTrue(
             "vacation_mode was set to 'true' so ${helper.vacation_mode} should resolve to true");
+    }
+
+    [Fact]
+    public async Task A_helper_expression_reads_an_attached_helper_by_the_names_typed()
+    {
+        await _factory.ResetDatabaseAsync();
+        await _factory.SeedHouseholdMemberAsync();
+        var pluginId = await _factory.CreatePluginInstanceAsync("test", "Test Plugin");
+        var deviceId = await _factory.CreateLogicalDeviceAsync("Light", "KitchenLight", null, pluginId, "ext-1");
+        var createResponse = await _client.PostAsJsonAsync(
+            "api/helpers", new CreateHelperRequest("Number", "brightness", "Brightness", "75", "{}", deviceId));
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var previewResponse = await _client.PostAsJsonAsync(
+            "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${helper.KitchenLight.brightness}"));
+
+        var result = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
+        result.GetProperty("ok").GetBoolean().Should().BeTrue();
+        result.GetProperty("value").GetDouble().Should().Be(75);
     }
 
     [Fact]

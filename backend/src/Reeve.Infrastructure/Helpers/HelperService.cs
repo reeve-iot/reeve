@@ -627,9 +627,9 @@ public sealed partial class HelperService : IHelperService
     public async Task<HelperExpressionStorage> StoreExpressionAsync(
         string expressionBody, HelperDeviceVisibility visible, CancellationToken cancellationToken)
     {
-        var uses = expressionBody.Length > ExpressionLimits.MaxExpressionLength
-            ? []
-            : HelperExpressionIds.DeviceUses(expressionBody);
+        var uses = expressionBody.Length <= ExpressionLimits.MaxExpressionLength && Parses(expressionBody)
+            ? HelperExpressionIds.DeviceUses(expressionBody)
+            : [];
         if (uses.Count == 0)
             return new HelperExpressionStorage.Stored(expressionBody);
 
@@ -723,6 +723,19 @@ public sealed partial class HelperService : IHelperService
                 typed.Refusal is { } refusal ? $"{refusal.RuleId}: {refusal.Message}" : "The expression does not type.");
         if (!HelperResultTypes.Admits(declared, typed.Tree.Term))
             throw new HelperInvalidValueDomainException(HelperResultTypes.Mismatch(declared, typed.Tree.Term));
+    }
+
+    private static bool Parses(string expressionBody)
+    {
+        try
+        {
+            ExpressionParser.Parse(expressionBody);
+            return true;
+        }
+        catch (ExpressionSyntaxException)
+        {
+            return false;
+        }
     }
 
     private static void EnsureExpressionParses(string expressionBody)

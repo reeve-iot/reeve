@@ -42,7 +42,8 @@ public sealed class HelpersController(
         expressionPreviewService;
 
     /// <summary>Evaluates a candidate against the worker's own context, so preview and saved value cannot
-    /// disagree. The generic <c>/api/expressions/preview</c> has no device state and answers null.</summary>
+    /// disagree. The generic <c>/api/expressions/preview</c> has no device state and answers null. An expression that does not
+    /// parse, and a name that fits no device or several, answer 200 with <c>ok</c> false and the reason.</summary>
     [HttpPost("preview-expression")]
     [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.HelpersManage)]
@@ -55,7 +56,11 @@ public sealed class HelpersController(
         if (request == null)
             return BadRequest(new HelperErrorResponse("bad_request", "Request body is required."));
 
-        var (body, refused) = await StoredFormAsync(request.ExpressionBody, cancellationToken);
+        var (body, refused) = await StoredFormAsync(
+            request.ExpressionBody,
+            alreadyStored: null,
+            message => Ok(new PreviewHelperExpressionResponse(false, null, null, new PreviewHelperExpressionError(message, null, null))),
+            cancellationToken);
         if (refused is not null)
             return refused;
 
@@ -138,7 +143,7 @@ public sealed class HelpersController(
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
-        var (body, refused) = await StoredFormAsync(request.ExpressionBody, cancellationToken);
+        var (body, refused) = await StoredFormAsync(request.ExpressionBody, alreadyStored: null, InvalidExpression, cancellationToken);
         if (refused is not null)
             return refused;
 
@@ -373,15 +378,11 @@ public sealed class HelpersController(
         if (stored is not null && sent!.Trim() == stored)
             return (null, null);
 
-        var (body, refused) = await StoredFormAsync(sent, cancellationToken);
-        if (refused is not null)
-            return (null, refused);
-
-        return (stored is not null && body!.Trim() == stored ? null : body, null);
+        return await StoredFormAsync(sent, stored, InvalidExpression, cancellationToken);
     }
 
     private async Task<(string? Body, ActionResult? Refusal)> StoredFormAsync(
-        string? expressionBody, CancellationToken cancellationToken)
+        string? expressionBody, string? alreadyStored, Func<string, ActionResult> unnamed, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(expressionBody))
             return (expressionBody, null);
@@ -389,13 +390,16 @@ public sealed class HelpersController(
         var storage = await helperService.StoreExpressionAsync(expressionBody, ViewableAsync, cancellationToken);
         return storage switch
         {
+            HelperExpressionStorage.Stored stored when stored.Body.Trim() == alreadyStored => (null, null),
             HelperExpressionStorage.Stored stored =>
                 (stored.Body, await RefuseHiddenDeviceReadsAsync(stored.Body, cancellationToken)),
-            HelperExpressionStorage.Refused refused =>
-                (null, BadRequest(new HelperErrorResponse(HelperInvalidValueKey, MessageOf(refused)))),
+            HelperExpressionStorage.Refused refused => (null, unnamed(MessageOf(refused))),
             _ => throw new InvalidOperationException($"Unknown expression storage {storage.GetType().Name}."),
         };
     }
+
+    private BadRequestObjectResult InvalidExpression(string message) =>
+        BadRequest(new HelperErrorResponse(HelperInvalidValueKey, message));
 
     private static string MessageOf(HelperExpressionStorage.Refused refused) => (refused.Reference, refused.Fault) switch
     {

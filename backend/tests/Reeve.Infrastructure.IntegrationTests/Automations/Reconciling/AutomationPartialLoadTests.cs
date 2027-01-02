@@ -53,8 +53,9 @@ public sealed class AutomationPartialLoadTests : IAsyncLifetime
         var held = await AutomationStateLoader.LoadAsync(pass.Db, CancellationToken.None);
         await rig.Db.AutomationTriggers.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, false));
 
+        await using var later = await SnapshotPass.BeginAsync(rig.Db);
         var read = await AutomationStateLoader.Parts.ReadAsync(
-            pass.Db, held, new HashSet<Type> { typeof(AutomationTrigger) }, CancellationToken.None);
+            later.Db, held, new HashSet<Type> { typeof(AutomationTrigger) }, CancellationToken.None);
 
         read.Automations.Should().BeSameAs(held.Automations);
         read.Triggers.Should().ContainSingle().Which.IsEnabled.Should().BeFalse();
