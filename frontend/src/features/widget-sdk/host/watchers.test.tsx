@@ -10,7 +10,7 @@ import { flushPending, settleQueries } from '../../../test/settle'
 import { signInWith } from '../../../test/widgetWatch'
 import { useDataHub } from '../../realtime/useDataHub'
 import { noteRealtimeConnected, noteRealtimeLost, noteRealtimeUpToDate, resetRealtimeConnection } from '../../devices/realtimeConnectionStore'
-import { BASIC_AVAILABILITY_REFETCH_MS } from '../../devices/typedDevicesQuery'
+import { patchDevice } from '../../devices/deviceStore'
 import type { HostDeviceView } from '../contract/refs'
 import type { Snapshot, Stop } from '../contract/sdk'
 import { widgetHostFor } from './widgetHost'
@@ -39,28 +39,10 @@ function detail(id: string, overrides: Record<string, unknown> = {}) {
   }
 }
 
-function listed(id: string, silent: boolean, deviceType = 'Sensor') {
-  return {
-    id,
-    sourceId: 'source',
-    deviceType,
-    friendlyName: 'Listed',
-    availability: 'Online',
-    freshness: 'fresh',
-    effectiveAccess: { deviceId: id, canView: true, canControl: true, resolutionSource: 'RolePermissions', overrideMode: null },
-    isControllable: false,
-    capabilities: [],
-    unmappedProperties: [],
-    silent,
-  }
-}
-
 const backend = {
   overrides: {} as Record<string, unknown>,
   deleted: new Set<string>(),
   failing: false,
-  listing: [] as ReturnType<typeof listed>[],
-  listFailing: false,
   bulkRequests: [] as string[][],
   listRequests: 0,
 }
@@ -93,10 +75,6 @@ function observers(id: string): number {
   return queryClient.getQueryCache().find({ queryKey: queryKeys.typedDevice(id), exact: true })?.getObserversCount() ?? 0
 }
 
-function listObservers(): number {
-  return queryClient.getQueryCache().find({ queryKey: queryKeys.typedDevices, exact: true })?.getObserversCount() ?? 0
-}
-
 function reread(id: string) {
   return queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(id), exact: true })
 }
@@ -112,8 +90,6 @@ beforeEach(() => {
   backend.overrides = {}
   backend.deleted = new Set()
   backend.failing = false
-  backend.listing = []
-  backend.listFailing = false
   backend.bulkRequests = []
   backend.listRequests = 0
   server.use(
@@ -127,8 +103,7 @@ beforeEach(() => {
     }),
     http.get('/api/devices', () => {
       backend.listRequests += 1
-      if (backend.listFailing) return new HttpResponse(null, { status: 500 })
-      return HttpResponse.json(backend.listing)
+      return HttpResponse.json([])
     }),
   )
 })
@@ -312,19 +287,15 @@ describe('device watchers', () => {
   it('asks the server nothing after a sign-out and keeps the last snapshot', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     backend.overrides = { deviceType: 'Sensor' }
-    backend.listing = [listed(first, false)]
     const watched = watch(first)
-    await vi.waitFor(() => expect(value(watched.last()).silent).toBe(false))
-    await vi.advanceTimersByTimeAsync(BASIC_AVAILABILITY_REFETCH_MS)
-    await vi.waitFor(() => expect(backend.listRequests).toBe(2))
+    await ready(watched)
     await settleQueries(queryClient)
     const snapshot = watched.last()
 
     tearDownSessionState()
-    await vi.advanceTimersByTimeAsync(3 * BASIC_AVAILABILITY_REFETCH_MS)
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
 
     expect(backend.bulkRequests).toHaveLength(1)
-    expect(backend.listRequests).toBe(2)
     expect(queryClient.getQueryCache().getAll()).toEqual([])
     expect(watched.last()).toBe(snapshot)
   })
@@ -499,68 +470,28 @@ describe('a push while the device is being read', () => {
 })
 
 describe('silence of a watched device', () => {
-  it('reads the list once for several sensors and lets the list decide', async () => {
-    backend.overrides = { deviceType: 'Sensor' }
-    backend.listing = [listed(first, false), listed(second, true)]
+  it.each([
+    ['Sensor', true, true],
+    ['GasDetector', true, true],
+    ['SmokeCoDetector', undefined, false],
+    ['Light', true, false],
+  ])('of a %s that says silent: %s is %s, and asks for no list', async (deviceType, silent, expected) => {
+    backend.overrides = { deviceType, silent }
 
-    const reporting = watch(first)
-    const quiet = watch(second)
-    const unlisted = watch(deviceId(3))
+    const view = value(await ready(watch(first)))
 
-    await vi.waitFor(() => expect(value(reporting.last()).silent).toBe(false))
-    expect(value(quiet.last()).silent).toBe(true)
-    expect(value(quiet.last()).model.silent).toBe(true)
-    expect(value(unlisted.last()).silent).toBe(true)
-    expect(backend.listRequests).toBe(1)
+    expect(view.silent).toBe(expected)
+    expect(view.model.silent).toBe(expected)
+    expect(backend.listRequests).toBe(0)
   })
 
-  it.each(['SmokeCoDetector', 'GasDetector'])('calls a %s silent only when the list says so', async (deviceType) => {
-    backend.overrides = { deviceType }
-    backend.listing = [listed(second, true, deviceType)]
-
-    const unlisted = watch(first)
-    const quiet = watch(second)
-
-    await vi.waitFor(() => expect(value(quiet.last()).silent).toBe(true))
-    expect(value(unlisted.last()).silent).toBe(false)
-  })
-
-  it('follows a push to the list', async () => {
+  it('follows a push that says the device went silent', async () => {
     backend.overrides = { deviceType: 'Sensor' }
-    backend.listing = [listed(first, false)]
     const watched = watch(first)
     await vi.waitFor(() => expect(value(watched.last()).silent).toBe(false))
 
-    queryClient.setQueryData(queryKeys.typedDevices, [listed(first, true)])
+    patchDevice(queryClient, first, (device) => ({ ...device, silent: true }))
 
     await vi.waitFor(() => expect(value(watched.last()).silent).toBe(true))
-  })
-
-  it('stays ready when only the list cannot be read', async () => {
-    backend.overrides = { deviceType: 'Sensor' }
-    backend.listFailing = true
-
-    const watched = watch(first)
-
-    await ready(watched)
-    await vi.waitFor(() => expect(backend.listRequests).toBe(1))
-    await settleQueries(queryClient)
-    expect(value(watched.last()).silent).toBe(true)
-  })
-
-  it('reads a list again that was removed from the cache, and lets go of it at the end', async () => {
-    backend.overrides = { deviceType: 'Sensor' }
-    backend.listing = [listed(first, false)]
-    const watched = watch(first)
-    await vi.waitFor(() => expect(value(watched.last()).silent).toBe(false))
-
-    queryClient.removeQueries({ queryKey: queryKeys.typedDevices, exact: true })
-
-    await vi.waitFor(() => expect(backend.listRequests).toBe(2))
-    await vi.waitFor(() => expect(value(watched.last()).silent).toBe(false))
-    expect(listObservers()).toBe(1)
-    watched.stop()
-    expect(listObservers()).toBe(0)
-    expect(observers(first)).toBe(0)
   })
 })

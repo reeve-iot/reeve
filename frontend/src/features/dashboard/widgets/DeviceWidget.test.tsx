@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { DeviceWidget } from './DeviceWidget'
 import { testIds } from '../../../test/fixtures'
 import { setupUser } from '../../../test/userEvent'
@@ -6,7 +6,7 @@ import { render } from '../../../test/render'
 import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { DeviceWidget as DeviceWidgetType } from '../types'
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import * as media from '../../devices/camera/useCameraMedia'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -16,8 +16,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { render as rtlRender } from '@testing-library/react'
 import { ApiError } from '../../../lib/apiErrors'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
-import { BASIC_AVAILABILITY_REFETCH_MS } from '../../devices/typedDevicesQuery'
+import type { TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
 
 function renderWithNoRetry(ui: React.ReactElement) {
   const queryClient = new QueryClient({
@@ -148,66 +147,35 @@ describe('DeviceWidget of a leak sensor', () => {
       unmappedProperties: [],
     } as unknown as TypedDeviceDetail
   }
-  const listed = (overrides: Partial<TypedDeviceSummary> = {}) => ({ ...detail(false), ...overrides }) as TypedDeviceSummary
   const leakTile = () => screen.findByTestId('sensor-leakDetected')
+
+  function answer(device: TypedDeviceDetail) {
+    return vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([device])
+  }
 
   afterEach(() => vi.restoreAllMocks())
 
-  it('says Dry while the device list knows the sensor still reports', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(false)])
-    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([listed()])
+  it('says Dry for a sensor that still reports, and asks for no device list', async () => {
+    const listRead = vi.spyOn(apiClient.devices, 'getTypedDevices')
+    answer(detail(false))
     renderWithNoRetry(<DeviceWidget widget={widget} />)
 
     expect(await screen.findByText('Dry')).toBeInTheDocument()
+    expect(listRead).not.toHaveBeenCalled()
   })
 
-  it.each([
-    { name: 'lists the sensor as silent', list: () => Promise.resolve([listed({ silent: true })]) },
-    { name: 'does not hold the sensor', list: () => Promise.resolve([]) },
-    { name: 'cannot be read', list: () => Promise.reject(new ApiError('Server error', 500)) },
-  ])('never says Dry when the device list $name', async ({ list }) => {
-    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(false)])
-    const listRead = vi.spyOn(apiClient.devices, 'getTypedDevices').mockImplementation(list)
+  it('never says Dry for a silent sensor', async () => {
+    answer({ ...detail(false), silent: true })
     renderWithNoRetry(<DeviceWidget widget={widget} />)
 
-    await waitFor(() => expect(listRead).toHaveBeenCalled())
-    await act(async () => { await Promise.allSettled(listRead.mock.results.map((result) => result.value as Promise<unknown>)) })
     expect(await leakTile()).toHaveTextContent('Unknown')
     expect(screen.queryByText('Dry')).not.toBeInTheDocument()
   })
 
   it('keeps the leak a silent sensor reported last', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(true)])
-    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([listed({ silent: true })])
+    answer({ ...detail(true), silent: true })
     renderWithNoRetry(<DeviceWidget widget={widget} />)
 
     expect(await leakTile()).toHaveTextContent('Wet')
-  })
-
-  it('reads no device list for a device that is not a sensor', async () => {
-    const listRead = vi.spyOn(apiClient.devices, 'getTypedDevices')
-    renderWithNoRetry(<DeviceWidget widget={{ ...widget, deviceId: testIds.kitchenLight }} />)
-
-    expect(await screen.findByTestId('LightbulbOutlinedIcon')).toBeInTheDocument()
-    expect(listRead).not.toHaveBeenCalled()
-  })
-
-  describe('while nobody touches the page', () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
-    })
-    afterEach(() => vi.useRealTimers())
-
-    it('stops saying Dry once a periodic re-read of the list says the sensor went silent', async () => {
-      vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([detail(false)])
-      vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValueOnce([listed()]).mockResolvedValue([listed({ silent: true })])
-      renderWithNoRetry(<DeviceWidget widget={widget} />)
-      expect(await screen.findByText('Dry')).toBeInTheDocument()
-
-      await act(() => vi.advanceTimersByTimeAsync(BASIC_AVAILABILITY_REFETCH_MS + 1_000))
-
-      expect(await screen.findByText('Unknown')).toBeInTheDocument()
-      expect(screen.queryByText('Dry')).not.toBeInTheDocument()
-    })
   })
 })

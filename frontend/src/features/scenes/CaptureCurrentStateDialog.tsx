@@ -16,12 +16,12 @@ import {
 } from '@mui/material'
 import { useState, useMemo } from 'react'
 import type { CreateSceneDeviceActionRequest } from '../../contracts/generated/automations'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { apiClient } from '../../lib/api'
+import type { Device } from '../devices/deviceStore'
 
 interface CaptureCurrentStateDialogProps {
   open: boolean
-  devices: TypedDeviceSummary[]
+  devices: Device[]
   onConfirm: (actions: CreateSceneDeviceActionRequest[]) => void
   onCancel: () => void
 }

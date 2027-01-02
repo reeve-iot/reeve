@@ -1,10 +1,12 @@
-import { queryOptions } from '@tanstack/react-query'
+import type { UseQueryOptions } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/apiErrors'
 import { queryKeys } from '../../lib/queryKeys'
 import type { TypedDeviceDetail } from '../../contracts/typedDeviceContracts'
+import { deviceOfDetail, type Device } from './deviceStore'
 
 const BULK_READ_LIMIT = 100
+const DETAILS_STALE_MS = 30_000
 
 interface PendingRead {
   promise: Promise<TypedDeviceDetail>
@@ -55,9 +57,19 @@ export function readDeviceJoined(deviceId: string): Promise<TypedDeviceDetail> {
   return read.promise
 }
 
-export function typedDeviceQueryOptions(deviceId: string) {
-  return queryOptions({
-    queryKey: queryKeys.typedDevice(deviceId),
-    queryFn: () => readDeviceJoined(deviceId),
-  })
+export function deviceQueryOptions(deviceId: string): UseQueryOptions<Device> {
+  const queryKey = queryKeys.typedDevice(deviceId)
+  return {
+    queryKey,
+    queryFn: async ({ client }) => {
+      const detail = await readDeviceJoined(deviceId)
+      return deviceOfDetail(detail, client.getQueryData<Device>(queryKey))
+    },
+    gcTime: Infinity,
+    staleTime: (query) => (query.state.data?.details ? DETAILS_STALE_MS : 0),
+  }
+}
+
+export function deviceCoreQueryOptions(deviceId: string): UseQueryOptions<Device> {
+  return { ...deviceQueryOptions(deviceId), staleTime: Infinity }
 }

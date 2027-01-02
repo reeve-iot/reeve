@@ -3,8 +3,8 @@ import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import { memo, useCallback, useId, useState } from 'react'
 
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { DeviceTile } from './DeviceTile'
+import type { Device } from '../devices/deviceStore'
 
 const REVEAL_LABEL = 'Show all'
 
@@ -17,8 +17,8 @@ function revealLabel(count: number): string {
 export interface RoomSectionProps {
   title: string
   headingId?: string
-  devices: TypedDeviceSummary[]
-  onOpenDevice: (device: TypedDeviceSummary, sectionHeadingId: string) => void
+  devices: Device[]
+  onOpenDevice: (device: Device, sectionHeadingId: string) => void
   initialVisibleCount?: number
 }
 
@@ -36,7 +36,7 @@ export const RoomSection = memo(function RoomSection({
     setRevealed(true)
   }, [])
   const openDevice = useCallback(
-    (device: TypedDeviceSummary) => {
+    (device: Device) => {
       onOpenDevice(device, headingId)
     },
     [onOpenDevice, headingId],

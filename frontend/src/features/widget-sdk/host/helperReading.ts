@@ -1,7 +1,7 @@
 import { QueryObserver, replaceEqualDeep, type QueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
-import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
+import { deviceCoreQueryOptions } from '../../devices/joinedDeviceRead'
 import { helperQueryOptions } from '../../helpers/helperRealtime'
 import type { HelperRef, HelperView } from '../contract/refs'
 import { canChangeHelper, deviceDecidingAccess, helperView, type HelperAccess } from './helperView'
@@ -12,7 +12,7 @@ function currentAccess(): HelperAccess {
 }
 
 function observeDevice(client: QueryClient, id: string, changed: () => void) {
-  return { id, ...observe(() => new QueryObserver(client, typedDeviceQueryOptions(id)), changed) }
+  return { id, ...observe(() => new QueryObserver(client, deviceCoreQueryOptions(id)), changed) }
 }
 
 export function openHelperReading(client: QueryClient, changed: () => void, { id }: HelperRef): Reading<HelperView> {

@@ -20,7 +20,7 @@ import { pickMostDistantColor } from '../../dashboard/widgets/chartColors'
 import { useChartTheme } from '../../dashboard/widgets/chartTheme'
 import { formatCanonicalToken } from '../controls/capabilityRendering'
 import { metricImportance } from '../controls/sensorCapabilityTreatments'
-import { typedDevicesQueryOptions } from '../typedDevicesQuery'
+import { deviceCoreQueryOptions } from '../joinedDeviceRead'
 import { chartsControls, readableSeriesName, selectResidentSeries, type HistoryChartSurface } from './residentHistorySeries'
 import { buildTimeAxis, hasPlottableData, isSingleReading, planUnitCharts, plotSeriesFromChart } from './historyChartPlan'
 import { UnitHistoryChart } from './UnitHistoryChart'
@@ -53,11 +53,7 @@ function useDeviceHistory(deviceId: string, timeRangeHours: number, surface: His
     queryKey: queryKeys.analyticsProperties,
     queryFn: ({ signal }) => apiClient.analytics.getNumericProperties(signal),
   })
-  const { data: device, isPending: devicePending } = useQuery({
-    ...typedDevicesQueryOptions,
-    select: (devices) => devices.find((candidate) => candidate.id === deviceId) ?? null,
-    enabled: isResident,
-  })
+  const { data: device = null, isPending: devicePending } = useQuery({ ...deviceCoreQueryOptions(deviceId), enabled: isResident })
 
   const allDeviceProperties = properties?.filter((p) => p.deviceId === deviceId) ?? []
   const plottableProperties = isResident

@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { patchDevice, type Device } from '../../devices/deviceStore'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { render } from '../../../test/render'
@@ -360,7 +361,9 @@ describe('RoomSummaryWidget', () => {
     const statusBand = () => within(screen.getByLabelText('Room status'))
     const patchSensor = (patch: Partial<TypedDeviceSummary>) =>
       act(() => {
-        queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) => current?.map((device) => ({ ...device, ...patch }) as TypedDeviceSummary))
+        for (const id of queryClient.getQueryData<string[]>(queryKeys.typedDevices) ?? []) {
+          patchDevice(queryClient, id, (device) => ({ ...device, ...patch }) as Device)
+        }
       })
 
     afterEach(() => vi.restoreAllMocks())

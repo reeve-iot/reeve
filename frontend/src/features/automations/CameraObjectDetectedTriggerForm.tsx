@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
@@ -8,7 +7,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { validateCooldownSeconds, validateMinConfidence } from './cameraTriggerConfig'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { useStableEmit } from './useStableEmit'
 import { DecimalField } from '../../components/DecimalField'
 
@@ -68,7 +67,7 @@ export function CameraObjectDetectedTriggerForm({
   onChange,
   disabled,
 }: CameraObjectDetectedTriggerFormProps) {
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const [config, setConfig] = useState<CameraObjectDetectedConfig>(() => parseConfig(configurationJson))
 

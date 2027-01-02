@@ -61,6 +61,8 @@ Changed:
   and you edit the expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow expression is not
   converted: a workflow that names `${helper.<device>.<helper>}` does not start until you write the helper's id
   ([upgrading](docs/operations/upgrading.md#workflows-that-read-a-helper-of-a-device-by-name)).
+- **A device shows one state everywhere.** The web application keeps one copy of each device, so a tile, a list, a widget
+  and the device page cannot disagree.
 - **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,
   `physicalDeviceRemoved`, `logicalDeviceActiveSourceChanged`, `deviceModelFindingsChanged`, `AlertsChanged` and
   `WorkloadStatusChanged` no longer exist; [`changed`](docs/reference/signalr.md#what-changed) on the device hub replaces

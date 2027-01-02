@@ -95,7 +95,6 @@ function buildDevices(): TypedDeviceSummary[] {
 
 
 let getTypedDevices: ReturnType<typeof vi.spyOn>
-let getTypedDevice: ReturnType<typeof vi.spyOn>
 let getTypedDevicesBulk: ReturnType<typeof vi.spyOn>
 let listRooms: ReturnType<typeof vi.spyOn>
 let getHome: ReturnType<typeof vi.spyOn>
@@ -163,7 +162,6 @@ beforeEach(() => {
   getTypedDevices = vi
     .spyOn(apiClient.devices, 'getTypedDevices')
     .mockResolvedValue(buildDevices() as never)
-  getTypedDevice = vi.spyOn(apiClient.devices, 'getTypedDevice')
   getTypedDevicesBulk = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk')
   listRooms = vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(ROOMS as never)
   getHome = vi.spyOn(apiClient.home, 'get').mockResolvedValue(homeIn('Etc/UTC') as never)
@@ -202,7 +200,6 @@ describe('room-grouped Start home', () => {
 
     expect(getTypedDevices).toHaveBeenCalled()
     expect(client.getQueryData(queryKeys.typedDevices)).toHaveLength(3)
-    expect(getTypedDevice).not.toHaveBeenCalled()
     expect(getTypedDevicesBulk).not.toHaveBeenCalled()
   })
 
@@ -522,7 +519,7 @@ describe('shared device state', () => {
       return Promise.resolve([off])
     }) as never)
     const confirmation = createDeferred<TypedDeviceSummary>()
-    getTypedDevice.mockReturnValue(confirmation.promise as never)
+    getTypedDevicesBulk.mockReturnValue(confirmation.promise.then((answer) => [answer]) as never)
 
     renderHome()
 
@@ -538,9 +535,9 @@ describe('shared device state', () => {
     await user.click(within(favourites).getByRole('switch'))
 
     await waitFor(() => {
-      expect(getTypedDevice).toHaveBeenCalledTimes(1)
+      expect(getTypedDevicesBulk).toHaveBeenCalledTimes(1)
     })
-    expect(getTypedDevice.mock.calls[0]?.[0]).toBe(LAMPA_SALON_ID)
+    expect(getTypedDevicesBulk.mock.calls[0]?.[0]).toEqual([LAMPA_SALON_ID])
     expect(fetches).toBe(1)
 
     await waitFor(() => {

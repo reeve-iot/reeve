@@ -5,14 +5,15 @@ import Checkbox from '@mui/material/Checkbox'
 import FormGroup from '@mui/material/FormGroup'
 import Typography from '@mui/material/Typography'
 import { useQuery } from '@tanstack/react-query'
-import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
+import { deviceQueryOptions } from '../../devices/joinedDeviceRead'
 import type { DeviceWidget } from '../types'
 import type { SettingsFormProps } from '../definitions/widgetDefinition'
 
 function HiddenCapabilities({ draft: d, onChange }: SettingsFormProps<DeviceWidget>) {
-  const { data: device, isError } = useQuery(typedDeviceQueryOptions(d.deviceId))
+  const { data: device, isError } = useQuery(deviceQueryOptions(d.deviceId))
   const update = (updates: Partial<DeviceWidget>) => onChange({ ...d, ...updates })
-  if (!device) {
+  const capabilities = device?.details?.capabilities
+  if (!capabilities) {
     return isError ? (
       <Typography variant="caption" color="errorText">
         Device capabilities unavailable.
@@ -21,14 +22,14 @@ function HiddenCapabilities({ draft: d, onChange }: SettingsFormProps<DeviceWidg
       <CircularProgress size={20} aria-label="Loading capabilities" />
     )
   }
-  if (device.capabilities.length === 0) {
+  if (capabilities.length === 0) {
     return (
       <Typography variant="caption" color="textSecondary">
         No capabilities found for this device.
       </Typography>
     )
   }
-  return device.capabilities.map((cap) => (
+  return capabilities.map((cap) => (
     <FormControlLabel
       key={cap.capabilityKey}
       control={

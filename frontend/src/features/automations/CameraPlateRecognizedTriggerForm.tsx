@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
@@ -14,7 +13,7 @@ import {
   parsePlateLines,
   validatePlateList,
 } from './cameraTriggerConfig'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { useStableEmit } from './useStableEmit'
 
 interface CameraPlateRecognizedConfig {
@@ -57,7 +56,7 @@ export function CameraPlateRecognizedTriggerForm({
   onChange,
   disabled,
 }: CameraPlateRecognizedTriggerFormProps) {
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const [config, setConfig] = useState<CameraPlateRecognizedConfig>(() => parseConfig(configurationJson))
 
