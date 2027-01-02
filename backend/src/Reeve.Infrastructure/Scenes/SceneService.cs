@@ -85,7 +85,8 @@ public sealed partial class SceneService(
             return await SummariesAsync(scenes, cancellationToken);
         }
 
-        var hidden = await DevicesHiddenFromAsync(userId, scenes.SelectMany(s => s.DeviceActions).Select(a => a.LogicalDeviceId), cancellationToken);
+        var existing = HeldDevices(scenes.SelectMany(s => s.DeviceActions).Select(a => a.LogicalDeviceId));
+        var hidden = await DevicesHiddenFromAsync(userId, existing.Keys, cancellationToken);
         return await SummariesAsync(scenes, cancellationToken, hidden);
     }
 
@@ -192,7 +193,7 @@ public sealed partial class SceneService(
         var devices = await ReadDevicesAsync(held.Concat(request.Actions.Select(a => a.DeviceId)), cancellationToken);
         EnsureAllExist(request.Actions.Select(a => a.DeviceId).Where(id => !held.Contains(id)), devices);
 
-        var hidden = await DevicesHiddenFromAsync(userId, held, cancellationToken);
+        var hidden = await DevicesHiddenFromAsync(userId, held.Where(devices.ContainsKey), cancellationToken);
         var proposed = KeepHiddenActions(stored, request.Actions, hidden);
         return new SceneChange(devices, hidden, proposed,
             !stored.Select(Identity).SequenceEqual(proposed),
@@ -361,8 +362,7 @@ public sealed partial class SceneService(
             return hidden;
         }
 
-        var devices = deviceState.Current.Devices;
-        var ids = deviceIds.Distinct().Where(devices.ContainsKey).ToArray();
+        var ids = deviceIds.Distinct().ToArray();
         if (ids.Length == 0)
         {
             return hidden;
