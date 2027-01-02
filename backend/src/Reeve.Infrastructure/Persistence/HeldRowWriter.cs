@@ -13,14 +13,17 @@ internal enum HeldRowResult
 
 internal readonly record struct HeldRow<TRow>(TRow Row, bool ValueStored);
 
+internal static class HeldRowTimings
+{
+    public static readonly TimeSpan ChangeWindow = TimeSpan.FromMilliseconds(250);
+    public static readonly TimeSpan TimeOnlyInterval = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan ShortestArm = TimeSpan.FromMilliseconds(1);
+}
+
 internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
     where TKey : notnull
     where TRow : class
 {
-    private static readonly TimeSpan ChangeWindow = TimeSpan.FromMilliseconds(250);
-    private static readonly TimeSpan TimeOnlyInterval = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan ShortestArm = TimeSpan.FromMilliseconds(1);
-
     private readonly TimeProvider time;
     private readonly long origin;
     private readonly Lock gate = new();
@@ -73,12 +76,12 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
             entry.Held = row;
             if (!changed)
             {
-                entry.DueAt ??= entry.SettledAt + TimeOnlyInterval is { } later && later > now ? later : now + ChangeWindow;
+                entry.DueAt ??= entry.SettledAt + HeldRowTimings.TimeOnlyInterval is { } later && later > now ? later : now + HeldRowTimings.ChangeWindow;
             }
             else if (!entry.Changed)
             {
                 entry.ValueStored = false;
-                var soon = now + ChangeWindow;
+                var soon = now + HeldRowTimings.ChangeWindow;
                 entry.DueAt = entry.DueAt is { } due && due < soon ? due : soon;
                 entry.Changed = true;
             }
@@ -148,13 +151,22 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
 
     public void Dispose()
     {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (!disposing)
+        {
+            return;
+        }
+
         lock (gate)
         {
             disposed = true;
             timer.Dispose();
         }
-
-        GC.SuppressFinalize(this);
     }
 
     protected IReadOnlyList<TRow> UnwrittenRows()
@@ -240,7 +252,7 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
                     entry.DueAt = null;
                 }
             }
-            else if (entry.InFlight is null && entry.ValueStored && now - entry.SettledAt > TimeOnlyInterval)
+            else if (entry.InFlight is null && entry.ValueStored && now - entry.SettledAt > HeldRowTimings.TimeOnlyInterval)
             {
                 (idle ??= []).Add(key);
             }
@@ -354,7 +366,7 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
             entry.SettledAt = now;
             if (entry.Held is not null && !entry.Changed)
             {
-                entry.DueAt = now + TimeOnlyInterval;
+                entry.DueAt = now + HeldRowTimings.TimeOnlyInterval;
             }
         }
 
@@ -368,7 +380,7 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
             entry.InFlight = null;
             entry.Held ??= row;
             entry.Changed |= changed;
-            entry.DueAt = now + ChangeWindow;
+            entry.DueAt = now + HeldRowTimings.ChangeWindow;
         }
     }
 
@@ -415,7 +427,7 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
     {
         armedFor = due;
         var wait = TimeSpan.FromMilliseconds(Math.Ceiling((due - now).TotalMilliseconds));
-        timer.Change(wait > ShortestArm ? wait : ShortestArm, Timeout.InfiniteTimeSpan);
+        timer.Change(wait > HeldRowTimings.ShortestArm ? wait : HeldRowTimings.ShortestArm, Timeout.InfiniteTimeSpan);
     }
 
     private sealed class Entry
