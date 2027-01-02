@@ -446,9 +446,10 @@ much as after. See
 [scripting is unsandboxed](constraints.md#scripting-is-unsandboxed-and-the-permission-is-the-control).
 
 While the block is not registered, a start of a version that holds it, including via a sub-workflow, is refused with
-`script-plugin-missing`, naming the plugin. The per-minute alert reconciliation raises the condition alert
-`workflow.script_plugin_missing` with the number of workflows whose current version holds the block while scripting is
-on and no `csharp-script` installation exists, and clears it once one does or no such workflow is left.
+`script-plugin-missing`, naming the plugin. The condition alert
+`workflow.script_plugin_missing` shows the number of workflows whose current version holds the block while scripting is
+on and no `csharp-script` installation exists
+([alerts](../reference/alerts.md#workflowscript_plugin_missing)).
 
 A wake is not admitted again. A run parked ahead of a `CSharpScript` node that wakes while the block is not registered,
 because the plugin is not installed, its pool is starting or has crashed, or its registration was refused, waits for the
@@ -549,10 +550,8 @@ every reader that asks whether an automation runs uses it, and queries start fro
 [alerts follow](device-model.md#alerts-follow-the-write). It locks the automation rows, judges all reasons together and
 reads again under the lock, so two replicas or two mechanisms serialise and lifting one reason never starts an
 automation another one still stops. Placing is immediate. Lifting happens only in the closing step of an operation (the
-end of a save or publish, a device scan, the removal of a device, the `automation holds` sweep), so the operation itself starts nothing before it
-has judged the whole change. The sweep runs on its own, in the [device
-follow-ups](../reference/automation-and-workflows.md#device-follow-ups), and may lift a hold just before the operation
-finds a new fault; the automation is then held again. The sweep also repairs a settlement that failed. See
+end of a save or publish, a device scan, the removal of a device), so the operation itself starts nothing before it
+has judged the whole change. A settlement that follows an event is delivered again when it fails. See
 [switch and holds](../reference/automation-and-workflows.md#switch-and-holds).
 
 The automations domain follows `devices.removed`: in one transaction it settles the holds of the automations that name
@@ -563,9 +562,9 @@ when its target has no row (a retired device is still a row). One batched reader
 automation triggers, bound inputs, the blocks of the bound workflow's current version that name a device, helper, scene
 or workflow by a literal id, and dashboard widgets. Scene actions keep their device id with no foreign key.
 
-Every object with a missing reference shows it in its list and detail, and the
-[device follow-ups](../reference/automation-and-workflows.md#device-follow-ups) reconcile one Condition alert per
-automation, scene and shared dashboard. For an automation the reader also follows the calls of the bound workflow
+Every object with a missing reference shows it in its list and detail. A write that changes what is missing stores an
+event, and the alerts domain keeps one Condition alert per automation,
+scene and shared dashboard. For an automation the reader also follows the calls of the bound workflow
 through the same closure as model findings, and reads the helper, scene and workflow ids of each called workflow of the
 same owner. Devices inside a called workflow, wired or expression targets, raw vendor blocks and custom-widget bindings
 are not scanned and surface when a run fails. Device ids are never reused, so

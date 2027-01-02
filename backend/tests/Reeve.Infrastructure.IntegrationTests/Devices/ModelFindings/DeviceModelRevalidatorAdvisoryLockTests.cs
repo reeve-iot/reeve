@@ -255,20 +255,6 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
     }
 
     [Fact]
-    public async Task A_lost_alert_write_of_a_resumed_automation_is_repaired_by_the_reconciliation()
-    {
-        await using var stage = await ArrangeAsync(nameof(A_lost_alert_write_of_a_resumed_automation_is_repaired_by_the_reconciliation));
-        await using var db = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
-        await ScanAsync(db, stage.DeviceA, stage.Automation.Id, broken: true);
-        await RaisedDisabledAsync(db, stage.Automation.Id, ResumeNow);
-        await ScanAsync(db, stage.DeviceA, stage.Automation.Id, broken: false);
-
-        await RecordedEvents.Disabled(db, ResumeNow.AddMinutes(1)).ReconcileAsync(CancellationToken.None);
-
-        (await DisabledAlertActiveAsync(db)).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_resume_delivered_after_a_newer_hold_leaves_the_alert_open()
     {
         await using var stage = await ArrangeAsync(nameof(A_resume_delivered_after_a_newer_hold_leaves_the_alert_open));

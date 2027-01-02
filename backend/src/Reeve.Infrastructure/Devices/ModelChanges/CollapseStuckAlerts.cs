@@ -156,18 +156,6 @@ public sealed class CollapseStuckAlerts(
         return await RecordAsync(ids, open, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
-    {
-        var open = await OpenAsync(null, cancellationToken).ConfigureAwait(false);
-        var stuck = await facts.ReadStuckJobsAsync(Threshold, cancellationToken).ConfigureAwait(false);
-        var ids = open.Keys.Concat(stuck.Select(job => job.Id)).Distinct().ToArray();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var raised = await SettleAsync(ids, null, cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        await PublishAsync(raised, cancellationToken).ConfigureAwait(false);
-        return ids.Length;
-    }
-
     private async Task PublishAsync(IReadOnlyList<RepairsIssueRaisedEvent> raised, CancellationToken cancellationToken)
     {
         foreach (var alert in raised)

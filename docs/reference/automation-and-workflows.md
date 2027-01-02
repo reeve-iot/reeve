@@ -1132,8 +1132,8 @@ carries `MissingReferences`, `AutomationResponse.MissingReferences` lists them, 
 `HasMissingDeviceReference`. A run that fails on a removed target (`device.not-found`, a missing device or a missing
 helper) is logged as one warning with the workflow, trigger, node and message and no stack.
 
-The [device follow-ups](#device-follow-ups) reconcile one Condition alert per automation, scene and shared dashboard
-with a missing reference (see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
+Each automation, scene and shared dashboard with a missing reference has one Condition alert
+ (see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
 dashboards and automations that miss a device or a helper, replacing the user's edits to them.
 
 ## Troubleshooting
@@ -1187,10 +1187,8 @@ Holds are placed and lifted whether the switch is on or off. Switching on or off
 automation switched on during a hold starts when the last hold is lifted.
 
 A hold is placed at once. It is lifted at the end of the operation that removes the cause: a save of the automation or
-a trigger, a publish, rollback or deletion of a workflow, a scan after a device change, the removal of a device, or the
-[device follow-ups](#device-follow-ups). The operation itself lifts only at its end, after it has judged the whole
-change. The follow-ups run on their own, so when a save or publish swaps one fault for another they may lift the old
-hold just before the new fault is found: the automation then runs for that moment and is held again.
+a trigger, a publish, rollback or deletion of a workflow, a scan after a device change, or the removal of a device. The
+operation lifts only at its end, after it has judged the whole change.
 
 A switched-on automation that stops running gets an `automation.disabled` audit row and alert (see
 [alerts](alerts.md#automationdisabled)).
@@ -1252,9 +1250,8 @@ All devices deleted together are judged at once. The same removal lifts a `devic
 deleted device. An automation the removal stops gets the `automation.disabled` [alert](alerts.md#automationdisabled) and
 no `automation.references_missing`.
 
-The `device-follow-ups` [maintenance step](#device-follow-ups) places the hold after an automation was published,
-imported or saved with a reference that was already missing. It knows the name of a deleted device only on a replica
-that was running when the device was deleted.
+A save, import or publish that leaves an automation with a reference to an already deleted device places the hold
+together with the write. Such a hold does not name the device.
 
 A fire does not check for removed devices. The hold is normally placed within seconds of the removal, and a
 replica refuses fires once it has loaded it
@@ -1270,17 +1267,3 @@ A merge re-points the merged device's references before it deletes the merged de
 target's id. Published versions are not rewritten, so an automation whose published workflow names the merged device is
 held after the merge commits until its rewritten draft is published.
 
-### Device follow-ups
-
-The `device-follow-ups` step first places and lifts [holds](#switch-and-holds) for every automation. It then raises and
-clears the alerts about devices, missing references, automations that are held, a missing home location, a missing C#
-Script plugin, called workflows with their own run policy and
-[helpers with a reference that cannot be found](helpers.md#references-that-cannot-be-found). It has no period. It runs
-after a restart, a minute after a run that failed, and after a
-change of what it judges: a device, a helper, a geofence, an automation or its triggers, the name, current version or
-run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
-or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
-database, past Reeve, is seen with the next change made through Reeve or after a restart. An alert that cannot be
-written does not stop the others; the run fails and is tried again. The alert about an automation the step has just
-stopped is the exception: a failure to write it is logged and not tried again, and the automation itself still shows why
-it does not run.

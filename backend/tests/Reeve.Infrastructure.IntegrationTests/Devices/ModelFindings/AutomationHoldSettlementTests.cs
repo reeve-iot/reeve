@@ -11,7 +11,6 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelFindings;
-using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.Automations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
@@ -36,19 +35,19 @@ public sealed class AutomationHoldSettlementTests
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
         await AddErrorAsync(stage);
-        var placed = await SweepAsync(stage);
+        var placed = await SettleHoldsAsync(stage);
         placed.Should().ContainSingle().Which.Should().BeOfType<HoldChange.Stopped>().Which.Holds.Select(hold => hold.Reason)
             .Should().Equal(Removed, Model);
 
         await (deviceReturnsFirst ? ReturnTriggerDeviceAsync(stage) : ClearErrorAsync(stage));
-        var first = await SweepAsync(stage);
+        var first = await SettleHoldsAsync(stage);
 
         first.Should().ContainSingle().Which.Should().BeOfType<HoldChange.Reworded>();
         (await RunsAsync(stage)).Should().BeFalse();
         (await ResumedAuditRowsAsync(stage)).Should().Be(0);
 
         await (deviceReturnsFirst ? ClearErrorAsync(stage) : ReturnTriggerDeviceAsync(stage));
-        var second = await SweepAsync(stage);
+        var second = await SettleHoldsAsync(stage);
 
         second.Should().ContainSingle().Which.Should().BeOfType<HoldChange.Resumed>();
         (await RunsAsync(stage)).Should().BeTrue();
@@ -61,10 +60,10 @@ public sealed class AutomationHoldSettlementTests
         var stage = await SeedAsync();
         var events = new RecordedEvents();
         await AddErrorAsync(stage);
-        await SweepAsync(stage, events);
+        await SettleHoldsAsync(stage, events);
         await RemoveTriggerDeviceAsync(stage);
 
-        await SweepAsync(stage, events);
+        await SettleHoldsAsync(stage, events);
 
         await using var db = Open(stage);
         await events.DeliverAsync(db, Now);
@@ -78,7 +77,7 @@ public sealed class AutomationHoldSettlementTests
     {
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
-        await SweepAsync(stage);
+        await SettleHoldsAsync(stage);
         var ranDuringTheScan = true;
         var findings = Substitute.For<IObjectFindings>();
         findings.SettleAsync(Arg.Any<IReadOnlyCollection<FindingObject>>(), Arg.Any<IReadOnlyCollection<DeviceReference>>(),
@@ -111,7 +110,7 @@ public sealed class AutomationHoldSettlementTests
     {
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
-        await SweepAsync(stage);
+        await SettleHoldsAsync(stage);
         await using var db = Open(stage);
         var before = await db.StoredAutomationAsync(stage.AutomationId);
         var events = new RecordedEvents();
@@ -131,7 +130,7 @@ public sealed class AutomationHoldSettlementTests
     {
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
-        await SweepAsync(stage);
+        await SettleHoldsAsync(stage);
         await using var db = Open(stage);
         var events = new RecordedEvents();
 
@@ -150,7 +149,7 @@ public sealed class AutomationHoldSettlementTests
     {
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
-        await SweepAsync(stage);
+        await SettleHoldsAsync(stage);
         (await RunsAsync(stage)).Should().BeFalse();
         await using var db = Open(stage);
 
@@ -166,7 +165,7 @@ public sealed class AutomationHoldSettlementTests
     {
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
-        await SweepAsync(stage);
+        await SettleHoldsAsync(stage);
         using var caller = new CancellationTokenSource();
         var auditWriter = Substitute.For<IAuditWriter>();
         auditWriter.When(writer => writer.WriteAsync(Arg.Any<Reeve.Application.Auditing.AuditEntry>(), Arg.Any<CancellationToken>()))
@@ -235,13 +234,13 @@ public sealed class AutomationHoldSettlementTests
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
         await using var held = await AutomationLockProbe.HoldAsync(stage.Database, stage.AutomationId);
-        var sweep = Task.Run(() => SweepAsync(stage));
+        var settlement = Task.Run(() => SettleHoldsAsync(stage));
         await using var scanDb = ModelFindingSaveScanTests.GatedContext(stage.Database, null);
         var scan = Task.Run(() => ScanBrokenAsync(scanDb, stage));
-        await AutomationLockProbe.WaitUntilWaitingOnALockAsync(stage.Database, Task.WhenAll(sweep, scan), waiters: 2);
+        await AutomationLockProbe.WaitUntilWaitingOnALockAsync(stage.Database, Task.WhenAll(settlement, scan), waiters: 2);
 
         await held.ReleaseAsync();
-        var changes = (await sweep).Concat((await scan).Changes).ToList();
+        var changes = (await settlement).Concat((await scan).Changes).ToList();
 
         changes.OfType<HoldChange.Stopped>().Should().ContainSingle();
         changes.OfType<HoldChange.Reworded>().Should().ContainSingle();
@@ -312,7 +311,7 @@ public sealed class AutomationHoldSettlementTests
         var second = await AddSecondTriggerAsync(stage, "light.brightness");
         await ScanAsync(stage, stage.OtherDevice, events);
         await RemoveTriggerDeviceAsync(stage);
-        await SweepAsync(stage, events);
+        await SettleHoldsAsync(stage, events);
         (await HeldForAsync(stage)).Should().BeEquivalentTo(Removed, Model);
         await using var db = Open(stage);
 
@@ -417,7 +416,7 @@ public sealed class AutomationHoldSettlementTests
         if (cause == Removed)
         {
             await RemoveTriggerDeviceAsync(stage);
-            await SweepAsync(stage, events);
+            await SettleHoldsAsync(stage, events);
         }
         else
         {
@@ -535,13 +534,12 @@ public sealed class AutomationHoldSettlementTests
         await db.SaveChangesAsync();
     }
 
-    private static async Task<IReadOnlyList<HoldChange>> SweepAsync(Stage stage, RecordedEvents? events = null)
+    private static async Task<IReadOnlyList<HoldChange>> SettleHoldsAsync(Stage stage, RecordedEvents? events = null)
     {
         await using var db = Open(stage);
-        var clock = new TestClock(Now);
-        var devices = DeviceState.Load([], DeviceState.Load([new DeviceRow(stage.TriggerDevice, "Hall lamp", "Light", null, [])]));
-        return await new AutomationHoldSweep(db, events ?? new RecordedEvents(), new FakeConfigView<DeviceState>(devices), clock)
-            .RunAsync(CancellationToken.None);
+        return await AutomationHoldSettlement.SettleAsync(db, events ?? new RecordedEvents(), [stage.AutomationId],
+            HoldSettling.PlaceAndLift, Now, CancellationToken.None,
+            nameOf: device => device == stage.TriggerDevice ? "Hall lamp" : null);
     }
 
     private static Task<ScanResult> ScanBrokenAsync(ReeveDbContext db, Stage stage)

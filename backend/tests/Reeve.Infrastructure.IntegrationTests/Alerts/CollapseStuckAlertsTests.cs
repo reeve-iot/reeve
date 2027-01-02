@@ -33,13 +33,11 @@ public sealed class CollapseStuckAlertsTests
 
     private static readonly CollapseStuckFacts Facts = new(Instance, "strip", "Strip", ["Plug A"]);
 
-    private static CollapseStuckAlerts Alerts(ReeveDbContext db, IBusinessEvents events, DeviceModelJob? stuck = null,
-        IAuditWriter? audit = null, ISystemAlertBus? bus = null, CollapseStuckFacts? facts = null, bool sourceGone = false)
+    private static CollapseStuckAlerts Alerts(ReeveDbContext db, IBusinessEvents events, IAuditWriter? audit = null, ISystemAlertBus? bus = null, CollapseStuckFacts? facts = null, bool sourceGone = false)
     {
         var read = Substitute.For<ICollapseStuckFacts>();
         read.ReadAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(sourceGone ? null : facts ?? Facts);
-        read.ReadStuckJobsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(stuck is null ? [] : [stuck]);
         return new CollapseStuckAlerts(db, read, new EfAlertRegistry(db), events,
             audit ?? Substitute.For<IAuditWriter>(), bus ?? Substitute.For<ISystemAlertBus>(), new TestClock(Now));
     }
@@ -194,16 +192,5 @@ public sealed class CollapseStuckAlertsTests
         await SettleAsync(db, job.Id, null);
 
         (await ActiveAsync(db)).Should().ContainSingle().Which.Message.Should().Contain("other trouble");
-    }
-
-    [Fact]
-    public async Task The_pass_raises_for_a_job_past_the_threshold_that_never_reported_a_failure()
-    {
-        await using var db = await CreateAsync("collapse-pass");
-        var job = await JobAsync(db, 6);
-
-        await Alerts(db, new RecordedEvents(), job).ReconcileAsync(CancellationToken.None);
-
-        (await ActiveAsync(db)).Should().ContainSingle().Which.Message.Should().Contain("none recorded");
     }
 }

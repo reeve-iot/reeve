@@ -30,7 +30,6 @@ using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.Workflows;
-using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -1112,9 +1111,8 @@ public sealed class WorkflowServiceTests
             }
 
             stage.Db.ChangeTracker.Clear();
-            var devices = DeviceState.Load([], DeviceState.Load([new DeviceRow(lamp, "Hall lamp", "Light", null, [])]));
-            await new AutomationHoldSweep(stage.Db, stage.Events, new FakeConfigView<DeviceState>(devices), _clock)
-                .RunAsync(CancellationToken.None);
+            await AutomationHoldSettlement.SettleAsync(stage.Db, stage.Events, [stage.AutomationId], HoldSettling.PlaceAndLift,
+                _clock.UtcNow, CancellationToken.None, nameOf: _ => "Hall lamp");
         }
 
         return (lamp, other, trigger.Id);

@@ -58,26 +58,6 @@ internal sealed class BrokenDependencyAlerts(ReeveDbContext db, EfAlertRegistry 
         await alerts.SettleWithinAsync(raises, clears, clock.UtcNow, cancellationToken);
     }
 
-    public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
-    {
-        var withErrors = await db.DeviceModelFindings.AsNoTracking()
-            .Where(finding => finding.ClearedAtUtc == null && finding.Severity == FindingSeverity.Error)
-            .Select(finding => finding.DeviceId).Distinct().ToListAsync(cancellationToken);
-        var parameters = await db.AlertRows.AsNoTracking().Where(row => row.Kind == Kind && row.Active)
-            .Select(row => row.ParametersJson).ToListAsync(cancellationToken);
-        var ids = new HashSet<Guid>(withErrors);
-        foreach (var json in parameters)
-        {
-            var values = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-            if (values is not null && values.TryGetValue("deviceId", out var raw) && Guid.TryParse(raw, out var id)) ids.Add(id);
-        }
-
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await SettleAsync(ids.Order().ToArray(), cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return ids.Count;
-    }
-
     private async Task<Dictionary<Guid, Subject>> ReadSubjectsAsync(Guid[] ids, CancellationToken cancellationToken)
     {
         var devices = await db.LogicalDevices.AsNoTracking().Where(item => ids.Contains(item.Id))

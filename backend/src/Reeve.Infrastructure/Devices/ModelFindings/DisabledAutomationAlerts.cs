@@ -47,24 +47,6 @@ internal sealed class DisabledAutomationAlerts(ReeveDbContext db, EfAlertRegistr
         await alerts.SettleWithinAsync(raises, clears, clock.UtcNow, cancellationToken);
     }
 
-    public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
-    {
-        var parameters = await db.AlertRows.AsNoTracking().Where(row => row.Kind == DisabledKind && row.State == AlertState.Open)
-            .Select(row => row.ParametersJson).ToListAsync(cancellationToken);
-        var ids = (await db.Automations.AsNoTracking().Where(item => item.IsEnabled && item.Holds.Any())
-            .Select(item => item.Id).ToListAsync(cancellationToken)).ToHashSet();
-        foreach (var json in parameters)
-        {
-            var values = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-            if (values is not null && values.TryGetValue("automationId", out var raw) && Guid.TryParse(raw, out var id)) ids.Add(id);
-        }
-
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await SettleAsync(ids.Order().ToArray(), [], cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return ids.Count;
-    }
-
     private static AlertFingerprint Fingerprint(string kind, Guid automationId) =>
         AlertFingerprint.Create(AlertKindCatalog.All[kind], new Dictionary<string, string?> { ["automationId"] = automationId.ToString("D") });
 

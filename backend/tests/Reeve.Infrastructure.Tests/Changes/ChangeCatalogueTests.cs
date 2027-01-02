@@ -53,7 +53,7 @@ public sealed class ChangeCatalogueTests
         { typeof(DeviceCurrentState), ["TypedStateJson"], [] },
         { typeof(DeviceCurrentState), ["CapabilityDescriptorJson"], [ConfigGroup.Matter] },
         { typeof(RuntimeSettingsEntity), ["Value"], [ConfigGroup.Workloads] },
-        { typeof(Workflow), ["CurrentVersionId"], [ConfigGroup.Workflows, ConfigGroup.References] },
+        { typeof(Workflow), ["CurrentVersionId"], [ConfigGroup.Workflows] },
         { typeof(Workflow), ["Revision"], [] },
     };
 
@@ -61,12 +61,12 @@ public sealed class ChangeCatalogueTests
     {
         {
             typeof(LogicalDevice),
-            [ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.References, ConfigGroup.Matter, ConfigGroup.BabyMonitor]
+            [ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.Matter, ConfigGroup.BabyMonitor]
         },
-        { typeof(Scene), [ConfigGroup.Matter, ConfigGroup.References, ConfigGroup.Access] },
+        { typeof(Scene), [ConfigGroup.Matter, ConfigGroup.Access] },
         { typeof(User), [ConfigGroup.Access, ConfigGroup.Geofences, ConfigGroup.Deliveries, ConfigGroup.BabyMonitor] },
         { typeof(Home), [ConfigGroup.Home, ConfigGroup.Devices] },
-        { typeof(WorkflowVersion), [ConfigGroup.Workflows, ConfigGroup.References] },
+        { typeof(WorkflowVersion), [ConfigGroup.Workflows] },
     };
 
     public static TheoryData<Type, string, ChangeKind[]> AnnouncedColumns => new()
@@ -151,7 +151,7 @@ public sealed class ChangeCatalogueTests
     {
         var changes = Added(typeof(AutomationHold));
 
-        changes.Groups.Should().BeEquivalentTo([ConfigGroup.Automations, ConfigGroup.References]);
+        changes.Groups.Should().BeEquivalentTo([ConfigGroup.Automations]);
         changes.Changes.Should().Equal(new Change(ChangeKind.Automation, Row));
     }
 

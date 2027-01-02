@@ -56,13 +56,12 @@ public sealed class LogicalDeviceServiceTests
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), switches ?? new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
     }
 
-    private async Task SweepHoldsAsync(string dbName)
+    private async Task SettleHoldAsync(string dbName, Guid automationId)
     {
         using var db = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        await new Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSweep(db,
-            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
-            new FakeConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>(Reeve.Infrastructure.Devices.Reconciling.DeviceState.Load([])),
-            _clock).RunAsync(CancellationToken.None);
+        await Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSettlement.SettleAsync(db,
+            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), [automationId],
+            Reeve.Application.Devices.ModelFindings.HoldSettling.PlaceAndLift, _clock.UtcNow, CancellationToken.None);
     }
 
     [Fact]
@@ -851,9 +850,9 @@ public sealed class LogicalDeviceServiceTests
     }
 
     [Fact]
-    public async Task RemoveAsync_lets_the_next_sweep_lift_the_hold_the_device_findings_caused()
+    public async Task RemoveAsync_lets_the_settlement_lift_the_hold_the_device_findings_caused()
     {
-        var dbName = nameof(RemoveAsync_lets_the_next_sweep_lift_the_hold_the_device_findings_caused);
+        var dbName = nameof(RemoveAsync_lets_the_settlement_lift_the_hold_the_device_findings_caused);
         using var dbContext = TestDbContextFactory.Create(dbName);
         var service = CreateService(dbContext);
         var userId = Guid.NewGuid();
@@ -872,16 +871,16 @@ public sealed class LogicalDeviceServiceTests
 
         await service.RemoveAsync(id);
 
-        await SweepHoldsAsync(dbName);
+        await SettleHoldAsync(dbName, automation.Id);
 
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
         AutomationRun.RunsNow(await freshContext.StoredAutomationAsync(automation.Id)).Should().BeTrue();
     }
 
     [Fact]
-    public async Task RemoveAsync_of_a_retired_device_lets_the_next_sweep_lift_the_hold_its_replaced_finding_caused()
+    public async Task RemoveAsync_of_a_retired_device_lets_the_settlement_lift_the_hold_its_replaced_finding_caused()
     {
-        var dbName = nameof(RemoveAsync_of_a_retired_device_lets_the_next_sweep_lift_the_hold_its_replaced_finding_caused);
+        var dbName = nameof(RemoveAsync_of_a_retired_device_lets_the_settlement_lift_the_hold_its_replaced_finding_caused);
         using var dbContext = TestDbContextFactory.Create(dbName);
         var service = CreateService(dbContext);
         var userId = Guid.NewGuid();
@@ -904,7 +903,7 @@ public sealed class LogicalDeviceServiceTests
 
         await service.RemoveAsync(retired.Id);
 
-        await SweepHoldsAsync(dbName);
+        await SettleHoldAsync(dbName, automation.Id);
 
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
         AutomationRun.RunsNow(await freshContext.StoredAutomationAsync(automation.Id)).Should().BeTrue();

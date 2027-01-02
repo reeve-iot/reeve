@@ -46,7 +46,6 @@ public static class ConfigurationGroups
         .AddDeploymentsConfigGroup()
         .AddDeliveriesConfigGroup()
         .AddUpkeepConfigGroup()
-        .AddReferencesConfigGroup()
         .AddGeofencesConfigGroup()
         .AddBabyMonitorConfigGroup();
 }

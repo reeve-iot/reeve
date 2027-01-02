@@ -129,8 +129,7 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Devices.MissingReferences.DeviceKeptForMetersAlerts>();
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
-        services.AddScoped<Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSweep>();
-        Reeve.Infrastructure.Devices.ModelChanges.DeviceFollowUpsRegistration.AddDeviceFollowUps(services);
+        services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService, Reeve.Infrastructure.Alerts.Following.DeploymentAlertsAtStart>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelRedescribeHandler,
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
         services.AddSingleton<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobRunner>();

@@ -1196,15 +1196,6 @@ tables for a workload row the state does not know yet. The fresh/stale label of 
 after a start read `Deployments` without a second look at the tables. Other screens and the actions of a person read the
 tables. The session-outage pass judges from the state and reads the tables once more before it marks a device offline.
 
-**References.** The `References` group holds what the [device
-follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the current
-version and run policy of each workflow, the names of scenes, shared dashboards and automations, the device of each
-scene action, when each shared dashboard was last changed, the holds of automations and the open findings of the
-device model. Every replica asks for a run of the step after it has loaded a change of this group, of the devices,
-helpers, automations or installed plugins, or of the home; the step joins the requests. The state of the devices keeps
-the last name of a device that was removed while the replica runs, so that the alert about a held automation can name
-it.
-
 ### Saves are announced after they commit
 
 `ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ChangeInterceptor`. It

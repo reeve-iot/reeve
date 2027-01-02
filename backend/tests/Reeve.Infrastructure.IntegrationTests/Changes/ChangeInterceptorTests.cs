@@ -197,7 +197,7 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
 
         await db.LogicalDevices.Where(device => device.Id == deviceId).ExecuteDeleteAsync();
 
-        await AnnouncedAsync(ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.References);
+        await AnnouncedAsync(ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers);
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public sealed class ChangeInterceptorTests : IAsyncLifetime
         db.LogicalDevices.Remove(await db.LogicalDevices.SingleAsync(device => device.Id == deviceId));
         await db.SaveChangesAsync();
 
-        await AnnouncedAsync(ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers, ConfigGroup.References);
+        await AnnouncedAsync(ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers);
     }
 
     [Fact]

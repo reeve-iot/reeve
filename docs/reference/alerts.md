@@ -157,7 +157,6 @@ Derived from the device's open Error findings.
 - Every write that changes which Error findings are open (a model event, saving an automation, scene or workflow) stores an event, as does every device removal. The host then reads the findings of these devices again. A failed delivery is repeated.
 - It raises one alert per device, or clears it. The count is the number of affected objects. The detail lists up to 50 findings with object type, id and code.
 - A retired device keeps its `device.replaced` findings, so the alert names the replacement. A device whose row is gone has no findings, so the alert clears.
-- The [device follow-ups](automation-and-workflows.md#device-follow-ups) repeat the check for every device with an open Error finding or an active alert whenever they run, and a run whose write failed is tried again after a minute.
 
 ### `automation.disabled`
 
@@ -169,7 +168,7 @@ it. A hold on a switched-off automation raises nothing.
 - The alert message is "Automation '{name}' is on hold: {reason}." The reason is the detail of each hold, joined with "; ". A hold without a detail uses a plain sentence ("a device it uses changed", "a device it uses was removed", "its workflow's inputs changed").
 - A detail holds up to 1024 characters. For a device change it is the message of the oldest open Error finding that blocks the automation, directly or through its workflows, plus "(and N more)". It names the device and the missing capability or channel. For a removed device it names the device, and for an inputs change the changed parameters. The audit row keeps the stored reason constants and the details.
 - When a further hold is placed, one of several is lifted or a detail changes, the text of the open alert follows. This delivers nothing again and writes no audit row.
-- Switching the automation off, lifting its last hold or deleting it clears the alert. So do the [device follow-ups](automation-and-workflows.md#device-follow-ups) for an automation that is switched off or has no hold. The history stays in the `automation.disabled` and `automation.resumed` audit rows.
+- Switching the automation off, lifting its last hold or deleting it clears the alert. The history stays in the `automation.disabled` and `automation.resumed` audit rows.
 - Switching a held automation on raises no alert: nothing stopped.
 - When the last hold of a switched-on automation is lifted, the host raises the Info event `automation.resumed`, marks it not active at once, and resolves the `automation.disabled` alert unless the automation is held again.
 
@@ -278,7 +277,7 @@ A Warning condition, one for the home. It is raised while the home has no locati
 - It clears once the home has a location or no such trigger is left.
 - It links to the home settings and is shown to holders of `automations.manage`. Setting the location needs `home.manage`.
 
-The alerts of missing references, unresolved helper references, the home location, the C# Script plugin, called run policies and stuck collapses follow [business events](../architecture/cluster.md#business-events) stored by the write that changes them, so a failed delivery is repeated. A new name of a device, helper, scene, dashboard, automation or workflow is sent directly; if it is lost, the open alert keeps the old name until its next change. The [device follow-ups](automation-and-workflows.md#device-follow-ups) still check them all.
+The alerts of missing references, unresolved helper references, the home location, the C# Script plugin, called run policies and stuck collapses follow [business events](../architecture/cluster.md#business-events) stored by the write that changes them, so a failed delivery is repeated. A new name of a device, helper, scene, dashboard, automation or workflow is sent directly; if it is lost, the open alert keeps the old name until its next change.
 
 ## Replica status reports
 

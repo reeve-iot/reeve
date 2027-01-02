@@ -18,7 +18,6 @@ using ReeveWorkflow.Core.Hosting;
 using System.Text.Json;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices.ModelFindings;
-using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

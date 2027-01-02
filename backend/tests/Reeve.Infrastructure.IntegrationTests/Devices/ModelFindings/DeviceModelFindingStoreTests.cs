@@ -91,7 +91,12 @@ public sealed class DeviceModelFindingStoreTests
         await store.ReconcileDeviceAsync(rehome.From.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
             new HashSet<DeviceModelReferenceKey>(), [finding], ScanScope.Complete)), null, Now.AddMinutes(2), HoldSettling.PlaceAndLift, CancellationToken.None);
 
-        await RecordedEvents.Broken(db, Now.AddMinutes(3)).ReconcileAsync(CancellationToken.None);
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await RecordedEvents.Broken(db, Now.AddMinutes(3)).SettleAsync([rehome.From.Id], CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
 
         var alert = await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "device.dependencies_broken");
         alert.Active.Should().BeTrue();

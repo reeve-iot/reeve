@@ -46,31 +46,6 @@ public sealed class MissingReferenceAlerts(
         await alerts.SettleWithinAsync([.. raises.Values], clears, now, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task ReconcileAsync(CancellationToken cancellationToken)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        await SettleAllAsync(HomeObjectKind.Automation, db.Automations.Select(item => item.Id), "automationId", cancellationToken)
-            .ConfigureAwait(false);
-        await SettleAllAsync(HomeObjectKind.Scene, db.Scenes.Select(item => item.Id), "sceneId", cancellationToken).ConfigureAwait(false);
-        await SettleAllAsync(HomeObjectKind.Dashboard, db.SharedDashboards.Select(item => item.Id), "dashboardId", cancellationToken)
-            .ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task SettleAllAsync(HomeObjectKind kind, IQueryable<Guid> existing, string parameter,
-        CancellationToken cancellationToken)
-    {
-        var ids = await existing.ToListAsync(cancellationToken).ConfigureAwait(false);
-        var code = kind switch
-        {
-            HomeObjectKind.Automation => AutomationKind,
-            HomeObjectKind.Scene => SceneKind,
-            _ => DashboardKind,
-        };
-        var open = await OpenAlertSubjects.ReadAsync(db, code, parameter, cancellationToken).ConfigureAwait(false);
-        await SettleAsync(kind, [.. ids, .. open], cancellationToken).ConfigureAwait(false);
-    }
-
     private async Task SettleRemovedAsync(HomeObjectKind kind, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
     {
         var mentions = await ObjectMentions.OfAsync(db, workflowDb, kind, ids, cancellationToken).ConfigureAwait(false);

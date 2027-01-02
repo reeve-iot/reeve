@@ -16,7 +16,6 @@ public sealed class DeviceStepsTests(MaintenanceStepWorld world) : IClassFixture
     [InlineData("device-model-jobs")]
     [InlineData("device-redescribe")]
     [InlineData("device-model-retention")]
-    [InlineData("device-follow-ups")]
     [InlineData("device-history-orphans")]
     [InlineData("media-paths")]
     public async Task The_registered_step_runs_against_the_real_services_and_is_done(string name)
