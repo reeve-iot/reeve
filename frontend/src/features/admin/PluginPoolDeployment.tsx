@@ -16,6 +16,7 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import { RetryButton } from '../../components/RetryButton'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
@@ -627,7 +628,6 @@ export function PoolsUpdateSection({ applications }: { applications: Application
     queryKey: queryKeys.pluginPoolsUpdate,
     queryFn: ({ signal }) => apiClient.pluginPools.updatePreview(signal),
     enabled: applications.length > 0 && !updatingTo,
-    retry: false,
   })
   const preview = previewQuery.data
   const reviewable = applications.length > 0 && !updatingTo && !previewQuery.error && preview != null && !preview.automatic
@@ -651,7 +651,12 @@ export function PoolsUpdateSection({ applications }: { applications: Application
 
   if (previewQuery.error) {
     return (
-      <Alert severity="warning" sx={{ my: 2 }} data-testid="pools-update-unavailable">
+      <Alert
+        severity="warning"
+        sx={{ my: 2 }}
+        data-testid="pools-update-unavailable"
+        action={<RetryButton onRetry={previewQuery.refetch} />}
+      >
         {errorMessage(previewQuery.error, "The pools' update could not be read.")}
       </Alert>
     )
