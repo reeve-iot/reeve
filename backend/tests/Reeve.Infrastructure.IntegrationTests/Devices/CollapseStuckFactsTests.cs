@@ -101,5 +101,5 @@ public sealed class CollapseStuckFactsTests
     }
 
     private static DeviceModelJob Collapse(Guid sourceId)
-        => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, sourceId, Guid.NewGuid(), "{}", null, null, null, DateTimeOffset.UtcNow);
+        => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, sourceId, Guid.NewGuid(), "{}", null, null, DateTimeOffset.UtcNow);
 }

@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Nodes;
@@ -748,7 +749,7 @@ public sealed class WorkflowServiceTests
         await db.SaveChangesAsync();
         var events = new RecordedEvents();
         await using var delivery = TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}", ensureFresh: false);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock);
+        var revalidator = new TestRevalidation(db, events, [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock);
         await revalidator.RevalidateDeviceAsync(device, Reeve.Application.Devices.ModelFindings.RevalidationMode.Structural, null, null, CancellationToken.None);
         (await RunsAsync(db, automationId)).Should().BeFalse();
         await events.DeliverAsync(delivery, _clock.UtcNow);
@@ -1097,7 +1098,7 @@ public sealed class WorkflowServiceTests
         await stage.Db.SaveChangesAsync();
         if (reason == AutomationDisabledReasons.DeviceModel)
         {
-            await new DeviceModelRevalidator(new EfDeviceModelFindingStore(stage.Db, stage.Events),
+            await new TestRevalidation(stage.Db, stage.Events,
                     [new AutomationTriggerReferenceSource(stage.Db)], _clock)
                 .RevalidateDeviceAsync(lamp, RevalidationMode.Structural, null, null, CancellationToken.None);
         }

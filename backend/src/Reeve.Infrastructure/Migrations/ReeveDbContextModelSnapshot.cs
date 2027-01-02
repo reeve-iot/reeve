@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102015002_StoreExpressionDeviceIds";
+    public override string LastMigrationId => "20270102063336_ReplaceModelScanJobsWithEvents";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1275,10 +1275,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("attempts");
 
-                b.PrimitiveCollection<string[]>("ChangedKeys")
-                    .HasColumnType("text[]")
-                    .HasColumnName("changed_keys");
-
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
@@ -1335,16 +1331,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("DeviceId")
-                    .IsUnique()
-                    .HasDatabaseName("ux_device_model_jobs_passthrough_open_device")
-                    .HasFilter("kind = 'revalidate' AND model_event_id IS NULL AND state = 'queued'");
-
-                b.HasIndex("ModelEventId")
-                    .IsUnique()
-                    .HasDatabaseName("ux_device_model_jobs_revalidate_event")
-                    .HasFilter("kind = 'revalidate' AND model_event_id IS NOT NULL");
-
                 b.HasIndex("SourceId")
                     .IsUnique()
                     .HasDatabaseName("ux_device_model_jobs_redescribe_open_source")
@@ -1352,11 +1338,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("State", "NextAttemptAtUtc", "CreatedAtUtc")
                     .HasDatabaseName("ix_device_model_jobs_claim");
-
-                b.HasIndex(new[] { "DeviceId" }, "ux_device_model_jobs_settle_open_device")
-                    .IsUnique()
-                    .HasDatabaseName("ux_device_model_jobs_settle_open_device")
-                    .HasFilter("kind = 'settle' AND state = 'queued'");
 
                 b.ToTable("device_model_jobs", "core");
             });

@@ -811,7 +811,6 @@ public sealed class PhysicalDeviceServiceTests
         return new LogicalDeviceService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
@@ -826,7 +825,6 @@ public sealed class PhysicalDeviceServiceTests
         => new(
             dbContext,
             modelGate ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,

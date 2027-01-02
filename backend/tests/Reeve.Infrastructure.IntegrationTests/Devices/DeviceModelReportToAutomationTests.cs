@@ -26,16 +26,16 @@ public sealed class DeviceModelReportToAutomationTests
     private sealed record Seeded(string Name, Guid DeviceId, Guid SourceId, Guid AutomationId, Guid? SecondSourceId = null);
 
     [Fact]
-    public async Task A_report_that_drops_a_capability_holds_the_automation_using_it_once_its_job_ran()
+    public async Task A_report_that_drops_a_capability_holds_the_automation_using_it_once_the_change_is_delivered()
     {
-        var seeded = await SeedAsync(nameof(A_report_that_drops_a_capability_holds_the_automation_using_it_once_its_job_ran),
+        var seeded = await SeedAsync(nameof(A_report_that_drops_a_capability_holds_the_automation_using_it_once_the_change_is_delivered),
             "light.brightness");
 
         await ReportAsync(seeded, Descriptor(DeviceType.Light, "light.isOn"));
         await using (var before = Open(seeded))
             (await before.StoredAutomationAsync(seeded.AutomationId)).Holds
-                .Should().BeEmpty("the report only queued the scan");
-        await DrainJobsAsync(seeded);
+                .Should().BeEmpty("the report only raised the change");
+        await ModelChangeRows.DeliverAsync(() => Open(seeded), Now);
 
         await using var db = Open(seeded);
         var automation = await db.StoredAutomationAsync(seeded.AutomationId);
@@ -47,8 +47,6 @@ public sealed class DeviceModelReportToAutomationTests
         open[0].ObjectId.Should().Be(seeded.AutomationId);
         open[0].Severity.Should().Be(FindingSeverity.Error);
         open[0].Code.Should().Be("device.capability.missing");
-        (await db.DeviceModelJobs.AsNoTracking().Where(item => item.DeviceId == seeded.DeviceId).ToListAsync())
-            .Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
     [Fact]
@@ -58,7 +56,7 @@ public sealed class DeviceModelReportToAutomationTests
             "light.isOn");
 
         await ReportAsync(seeded, Descriptor(DeviceType.Switch, "switch.state"));
-        await DrainJobsAsync(seeded);
+        await ModelChangeRows.DeliverAsync(() => Open(seeded), Now);
         await using (var retired = Open(seeded))
         {
             (await retired.LogicalDevices.AsNoTracking().SingleAsync(item => item.Id == seeded.DeviceId)).RetiredAtUtc.Should().NotBeNull();
@@ -68,7 +66,7 @@ public sealed class DeviceModelReportToAutomationTests
         }
 
         await ReportAsync(seeded, Descriptor(DeviceType.Light, "light.isOn"));
-        await DrainJobsAsync(seeded);
+        await ModelChangeRows.DeliverAsync(() => Open(seeded), Now);
 
         await using var db = Open(seeded);
         (await db.LogicalDevices.AsNoTracking().SingleAsync(item => item.Id == seeded.DeviceId)).RetiredAtUtc.Should().BeNull();
@@ -80,13 +78,13 @@ public sealed class DeviceModelReportToAutomationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_settle_row_turns_a_passthrough_warning_no_source_resolves_into_an_error_and_holds_the_automation(bool twoSources)
+    public async Task A_settle_change_turns_a_passthrough_warning_no_source_resolves_into_an_error_and_holds_the_automation(bool twoSources)
     {
         var seeded = await SeedAsync($"settle-{twoSources}", "light.brightness", storedKeys: ["light.isOn"],
             secondSourceKeys: twoSources ? ["light.isOn"] : null);
 
-        await EnqueueAsync(seeded, store => store.EnqueueRevalidateAsync(seeded.DeviceId, null, null, CancellationToken.None));
-        await DrainJobsAsync(seeded);
+        await ChangedAsync(seeded, new ModelChangeCause.Passthrough(null));
+        await ModelChangeRows.DeliverAsync(() => Open(seeded), Now);
         await using (var warned = Open(seeded))
         {
             (await warned.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync())
@@ -94,8 +92,8 @@ public sealed class DeviceModelReportToAutomationTests
             (await warned.StoredAutomationAsync(seeded.AutomationId)).Holds.Should().BeEmpty("a warning holds nothing");
         }
 
-        await EnqueueAsync(seeded, store => store.EnqueueSettleAsync(seeded.DeviceId, CancellationToken.None));
-        await DrainJobsAsync(seeded);
+        await ChangedAsync(seeded, new ModelChangeCause.Settle());
+        await ModelChangeRows.DeliverAsync(() => Open(seeded), Now);
 
         await using var db = Open(seeded);
         var open = await db.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync();
@@ -104,30 +102,30 @@ public sealed class DeviceModelReportToAutomationTests
         var automation = await db.StoredAutomationAsync(seeded.AutomationId);
         automation.IsEnabled.Should().BeTrue();
         automation.HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
-        (await db.DeviceModelJobs.AsNoTracking().ToListAsync()).Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
     [Fact]
-    public async Task A_settle_row_gives_nothing_for_a_reference_another_source_still_declares()
+    public async Task A_settle_change_gives_nothing_for_a_reference_another_source_still_declares()
     {
-        var seeded = await SeedAsync(nameof(A_settle_row_gives_nothing_for_a_reference_another_source_still_declares),
+        var seeded = await SeedAsync(nameof(A_settle_change_gives_nothing_for_a_reference_another_source_still_declares),
             "light.brightness", storedKeys: ["light.isOn"], secondSourceKeys: ["light.isOn"]);
-        await EnqueueAsync(seeded, store => store.EnqueueRevalidateAsync(seeded.DeviceId, null, null, CancellationToken.None));
-        await DrainJobsAsync(seeded);
+        await ChangedAsync(seeded, new ModelChangeCause.Passthrough(null));
+        await ModelChangeRows.DeliverAsync(() => Open(seeded), Now);
         await SetDescriptorAsync(seeded, seeded.SecondSourceId!.Value, Descriptor(DeviceType.Light, "light.isOn", "light.brightness"));
 
-        await EnqueueAsync(seeded, store => store.EnqueueSettleAsync(seeded.DeviceId, CancellationToken.None));
-        await DrainJobsAsync(seeded);
+        await ChangedAsync(seeded, new ModelChangeCause.Settle());
+        await ModelChangeRows.DeliverAsync(() => Open(seeded), Now);
 
         await using var db = Open(seeded);
         (await db.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync()).Should().BeEmpty();
         AutomationRun.RunsNow(await db.StoredAutomationAsync(seeded.AutomationId)).Should().BeTrue();
     }
 
-    private static async Task EnqueueAsync(Seeded seeded, Func<EfDeviceModelJobStore, Task> enqueue)
+    private static async Task ChangedAsync(Seeded seeded, ModelChangeCause cause)
     {
         await using var db = Open(seeded);
-        await enqueue(new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System));
+        new ModelChangeRows().Raise(db, new DeviceModelChanged(seeded.DeviceId, cause));
+        await db.SaveChangesAsync();
     }
 
     private static async Task SetDescriptorAsync(Seeded seeded, Guid sourceId, CapabilityAvailabilityDescriptor descriptor)
@@ -150,29 +148,6 @@ public sealed class DeviceModelReportToAutomationTests
             .ApplyAsync(seeded.SourceId, ModelChangeOrigin.Discovery, incoming, CancellationToken.None);
     }
 
-    private static async Task DrainJobsAsync(Seeded seeded)
-    {
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(Now);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddScoped(_ => Open(seeded));
-        services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
-        services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
-        services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
-        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings.RecordedEvents());
-        services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
-        services.AddSingleton(clock);
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
-        services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
-        services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
-        services.AddSingleton(UnwatchedCollapseJobs.Create());
-        await using var provider = services.BuildServiceProvider();
-        var runner = new DeviceModelJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance);
-
-        await runner.DrainAsync([DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse], CancellationToken.None);
-    }
 
     private static async Task<Seeded> SeedAsync(string testName, string triggerKey, string[]? storedKeys = null,
         string[]? secondSourceKeys = null)

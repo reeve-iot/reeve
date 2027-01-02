@@ -814,7 +814,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext,
                 () => RemoveSourceAsync(scope.ServiceProvider, dbContext, resolution, deviceSourceId, removal, cancellationToken),
                 cancellationToken);
-            if (removal.ModelRemovalRecorded) scope.ServiceProvider.GetRequiredService<IDeviceModelJobSignal>().Pulse();
             if (removal is { ActiveSourceSwitched: true, LogicalDevice: { } remaining }) QueueSwitches([remaining.Id]);
 
             await FinishSourceRemovalAsync(scope.ServiceProvider, dbContext, deviceSourceId, removal, cancellationToken);
@@ -836,6 +835,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             .FirstOrDefaultAsync(cancellationToken);
         if (ownerId == Guid.Empty) return;
         dbContext.ChangeTracker.Clear();
+        await gate.LockChannelLabelsAsync([ownerId], cancellationToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {ownerId} FOR UPDATE", cancellationToken);
         var logicalDevice = await dbContext.LogicalDevices
@@ -862,7 +862,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         else
         {
             await gate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, cancellationToken);
-            removal.ModelRemovalRecorded = true;
             await CollapseStuckAlerts.NoteSourcesAsync(dbContext, services.GetRequiredService<IBusinessEvents>(),
                 dbContext.DeviceSources.Where(item => item.Id == source.Id), cancellationToken);
             var previousActiveSourceId = logicalDevice.ActiveSourceId;
@@ -871,6 +870,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await gate.SettleChannelLabelsAsync(cancellationToken);
     }
 
     private async Task FinishSourceRemovalAsync(IServiceProvider services, ReeveDbContext dbContext, string deviceSourceId,
@@ -920,7 +920,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         public IReadOnlyList<string> KeptForMeters { get; set; } = [];
 
-        public bool ModelRemovalRecorded { get; set; }
 
         public bool ActiveSourceSwitched { get; set; }
     }

@@ -167,10 +167,10 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task Removing_one_of_two_sources_records_one_event_and_one_job()
+    public async Task Removing_one_of_two_sources_records_one_event_and_one_model_change()
     {
         var guard = new RemovalGuard();
-        await using var arranged = await ArrangeSinkAsync(nameof(Removing_one_of_two_sources_records_one_event_and_one_job), guard);
+        await using var arranged = await ArrangeSinkAsync(nameof(Removing_one_of_two_sources_records_one_event_and_one_model_change), guard);
         var otherInstanceId = Guid.NewGuid();
         arranged.SeedContext.SeedPluginInstance(otherInstanceId);
         arranged.SeedContext.ChangeTracker.Clear();
@@ -183,7 +183,7 @@ public sealed class DeviceRemovalHistoryTests
         arranged.SeedContext.ChangeTracker.Clear();
 
         var eventsBefore = await arranged.SeedContext.DeviceModelEvents.AsNoTracking().CountAsync(modelEvent => modelEvent.DeviceId == arranged.DeviceId);
-        var jobsBefore = await arranged.SeedContext.DeviceModelJobs.AsNoTracking().CountAsync(job => job.DeviceId == arranged.DeviceId);
+        var changesBefore = (await Reeve.Infrastructure.IntegrationTests.Devices.ModelChangeRows.OfAsync(arranged.SeedContext, arranged.DeviceId)).Count;
 
         await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
 
@@ -192,7 +192,7 @@ public sealed class DeviceRemovalHistoryTests
             .Where(modelEvent => modelEvent.DeviceId == arranged.DeviceId && modelEvent.Origin == "source-removed").ToListAsync();
         removalEvents.Should().ContainSingle();
         (await arranged.SeedContext.DeviceModelEvents.AsNoTracking().CountAsync(modelEvent => modelEvent.DeviceId == arranged.DeviceId)).Should().Be(eventsBefore + 1);
-        (await arranged.SeedContext.DeviceModelJobs.AsNoTracking().CountAsync(job => job.DeviceId == arranged.DeviceId)).Should().Be(jobsBefore + 1);
+        (await Reeve.Infrastructure.IntegrationTests.Devices.ModelChangeRows.OfAsync(arranged.SeedContext, arranged.DeviceId)).Should().HaveCount(changesBefore + 1);
     }
 
     [Fact]
@@ -580,7 +580,6 @@ public sealed class DeviceRemovalHistoryTests
         var service = new PluginManagementService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
@@ -622,7 +621,7 @@ public sealed class DeviceRemovalHistoryTests
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelChangeRows());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
         services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();

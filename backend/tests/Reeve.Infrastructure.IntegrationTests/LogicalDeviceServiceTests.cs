@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.IntegrationTests.Devices;
 using System.Security.Claims;
 using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
@@ -48,7 +49,6 @@ public sealed class LogicalDeviceServiceTests
         return new LogicalDeviceService(
             dbContext,
             modelGate ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
@@ -936,7 +936,7 @@ public sealed class LogicalDeviceServiceTests
         await gate.DidNotReceiveWithAnyArgs().RecordSourceRemovedInTransactionAsync(default, default, default);
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
         (await freshContext.DeviceModelEvents.CountAsync(e => e.DeviceId == id)).Should().Be(0);
-        (await freshContext.DeviceModelJobs.CountAsync(j => j.DeviceId == id)).Should().Be(0);
+        (await ModelChangeRows.OfAsync(freshContext, id)).Should().BeEmpty();
     }
 
     [Fact]

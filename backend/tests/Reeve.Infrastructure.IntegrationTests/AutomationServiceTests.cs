@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using AwesomeAssertions;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
@@ -60,7 +61,7 @@ public sealed class AutomationServiceTests
         await db.SaveChangesAsync();
         var clock = Substitute.For<Reeve.Application.Abstractions.ISystemClock>();
         clock.UtcNow.Returns(_clock.UtcNow);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), [new AutomationTriggerReferenceSource(db)], clock);
+        var revalidator = new TestRevalidation(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), [new AutomationTriggerReferenceSource(db)], clock);
         await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
         var service = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,

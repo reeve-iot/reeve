@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,7 +31,7 @@ public sealed class DeviceModelEventTests : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             var reference = new DeviceReference("scene", Guid.NewGuid(), "action:one", device.Id, "light.isOn", null, null,
                 DeviceReferenceKind.Write);
-            await new EfDeviceModelFindingStore(db, scope.ServiceProvider.GetRequiredService<IBusinessEvents>()).ReconcileDeviceAsync(
+            await new TestScan(db, scope.ServiceProvider.GetRequiredService<IBusinessEvents>()).ReconcileDeviceAsync(
                 device.Id,
                 (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(),
                     [new DeviceModelFindingProposal(reference, "device.capability.missing", FindingSeverity.Error, "Missing")],

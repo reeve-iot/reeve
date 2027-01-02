@@ -8,7 +8,9 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Cameras.Motion;
+using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -114,8 +116,10 @@ internal static class BabyMonitorTestSeed
         var result = LogicalDevice.RehomeSource(camera, camera.Sources.Single().Id, DeviceTypes.Sensor, null, Guid.NewGuid(), camera.UpdatedAtUtc.AddSeconds(1));
         db.LogicalDevices.Add(result.Target);
         await db.SaveChangesAsync();
-        await scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>()
-            .RevalidateDeviceAsync(cameraId, Reeve.Application.Devices.ModelFindings.RevalidationMode.Structural, null, null, CancellationToken.None);
+        var follower = ActivatorUtilities.CreateInstance<Reeve.Infrastructure.BabyMonitor.BabyMonitorModelFindings>(scope.ServiceProvider);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await follower.HandleAsync(new DeviceModelChanged(cameraId, new ModelChangeCause.Settle()), new Delivery(db), CancellationToken.None);
+        await transaction.CommitAsync();
     }
 
     public static async Task HideAsync(this ReeveApiFactory factory, Guid userId, Guid deviceId)
@@ -194,5 +198,13 @@ internal static class BabyMonitorTestSeed
             new DeviceEventPayload(Confidence: .9) { SoundClass = "crying", EventId = Guid.NewGuid().ToString("N") },
             DateTimeOffset.UtcNow, "{\"sound\":\"crying\"}");
         return services.GetRequiredService<InfrastructureDeviceEventFeed>().PublishAsync(snapshot, CancellationToken.None);
+    }
+
+    private sealed class Delivery(ReeveDbContext database) : IEventContext
+    {
+        public ReeveDbContext Database => database;
+
+        public void AfterCommit(Func<CancellationToken, Task> action) =>
+            throw new NotSupportedException("A model change follower has nothing to run after its commit.");
     }
 }

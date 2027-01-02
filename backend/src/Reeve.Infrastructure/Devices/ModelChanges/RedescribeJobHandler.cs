@@ -96,8 +96,8 @@ internal sealed class RedescribeJobHandler(
             return RunResult.Failed(PluginNotRunning);
         var (ownResult, ownReported, ownApplyFailed) = await ApplyDevicesAsync(job, jobSource, described, sink, summaryIds, cancellationToken).ConfigureAwait(false);
         if (!ownReported) return RunResult.Failed("invalid-descriptor");
-        var read = await jobs.ReadWithRevalidationAsync(job.Id, cancellationToken).ConfigureAwait(false);
-        if (read?.Job.State is DeviceModelJobStates.Applied or DeviceModelJobStates.Unchanged)
+        var read = await jobs.ReadAsync(job.Id, cancellationToken).ConfigureAwait(false);
+        if (read?.State is DeviceModelJobStates.Applied or DeviceModelJobStates.Unchanged)
             return RunResult.Completed;
         if (ownResult is null) return RunResult.Failed(ownApplyFailed ? "apply-failed" : "registration-failed");
         return RunResult.Completed;

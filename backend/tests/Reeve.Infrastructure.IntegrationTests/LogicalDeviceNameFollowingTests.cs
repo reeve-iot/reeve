@@ -144,7 +144,6 @@ public sealed class LogicalDeviceNameFollowingTests
         new(
             dbContext,
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,

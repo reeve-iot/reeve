@@ -318,7 +318,6 @@ public sealed class DeviceIngestViewInvalidationTests
         return new LogicalDeviceService(
             context,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             rig.Clock,
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,

@@ -212,7 +212,7 @@ public sealed class HomeAlertDeliveryTests : IAsyncLifetime
         var request = new CollapseRequest(source.PluginInstanceId, target.Sources.Single().ExternalId,
             [new CollapseReplacement(source.ExternalId, null, null, target.Sources.Single().ExternalId, 1)], []);
         var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Collapse, target.Sources.Single().Id, target.Id,
-            CollapseWithRehome.WriteRequest(request), null, null, null, Now);
+            CollapseWithRehome.WriteRequest(request), null, null, Now);
         typeof(DeviceModelJob).GetProperty(nameof(DeviceModelJob.Attempts))!.SetValue(job, 5);
         var published = System.Threading.Channels.Channel.CreateUnbounded<string>();
         world.Bus.PublishAsync(Arg.Any<RepairsIssueRaisedEvent>(), Arg.Any<CancellationToken>()).Returns(call =>

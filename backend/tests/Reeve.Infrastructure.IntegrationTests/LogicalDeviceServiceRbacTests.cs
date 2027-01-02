@@ -56,7 +56,6 @@ public sealed class LogicalDeviceServiceRbacTests
         return new LogicalDeviceService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,

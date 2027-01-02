@@ -1,7 +1,0 @@
-namespace Reeve.Application.Devices.ModelFindings;
-
-public interface IDeviceModelRevalidator
-{
-    Task RevalidateDeviceAsync(Guid deviceId, RevalidationMode mode, Guid? modelEventId,
-        IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken);
-}

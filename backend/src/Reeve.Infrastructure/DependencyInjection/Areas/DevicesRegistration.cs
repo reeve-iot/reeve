@@ -87,7 +87,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddScoped<Reeve.Infrastructure.Devices.Reading.DeviceDetails>();
         services.AddScoped<DeviceService>();
-        services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
         services.AddScoped<IDeviceModelFindingQuery, EfDeviceModelFindingQuery>();
         services.AddScoped<IDeviceModelFindingVisibility, DeviceModelFindingVisibility>();
         services.AddScoped<IDeviceModelEventQuery, EfDeviceModelEventQuery>();
@@ -98,7 +97,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IDeviceReferenceSource, ChannelLabelReferenceSource>();
         services.AddScoped<IDeviceReferenceSource, Reeve.Infrastructure.BabyMonitor.BabyMonitorProfileReferenceSource>();
         services.AddScoped<IDeviceReferenceSource, Reeve.Infrastructure.Utility.UtilityMeterReferenceSource>();
-        services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         services.AddScoped<IDeviceModelAlerts, DeviceModelAlerts>();
         services.AddScoped<IObjectFindings, ObjectFindings>();
         services.AddScoped<BrokenDependencyAlerts>();
@@ -110,6 +108,7 @@ public static partial class ServiceCollectionExtensions
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         Reeve.Infrastructure.Automations.AutomationFollowerRegistration.AddAutomationFollowers(services);
+        Reeve.Infrastructure.Devices.ModelChanges.DeviceModelFollowerRegistration.AddDeviceModelFollowers(services);
         Reeve.Infrastructure.Alerts.Following.HomeAlertRegistration.AddHomeAlertFollowers(services);
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptionsValidator>();
         services.AddOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>()

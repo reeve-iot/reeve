@@ -42,7 +42,6 @@ namespace Reeve.Infrastructure.Plugins;
 public sealed partial class PluginManagementService(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
-    IDeviceModelJobSignal modelJobSignal,
     PluginRegistry pluginRegistry,
     Reeve.Application.Secrets.ISecretProviderRegistry secretProviderRegistry,
     IPluginInstanceManager pluginInstanceManager,
@@ -983,8 +982,6 @@ public sealed partial class PluginManagementService(
             throw;
         }
 
-        if (progress.ModelRemovalRecorded) modelJobSignal.Pulse();
-
         await switches.AnnounceAsync(progress.SwitchedDeviceIds);
 
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
@@ -999,8 +996,6 @@ public sealed partial class PluginManagementService(
 
         internal List<LogicalDevice> EmptiedDevices { get; } = new();
 
-        internal bool ModelRemovalRecorded { get; set; }
-
         internal List<Guid> SwitchedDeviceIds { get; } = new();
     }
 
@@ -1013,6 +1008,7 @@ public sealed partial class PluginManagementService(
         var deviceIds = await dbContext.DeviceSources.AsNoTracking()
             .Where(source => source.PluginInstanceId == instanceId)
             .Select(source => EF.Property<Guid>(source, "LogicalDeviceId")).Distinct().ToListAsync(afterTeardown);
+        await modelGate.LockChannelLabelsAsync(deviceIds, afterTeardown);
         foreach (var deviceId in deviceIds.Order())
             await dbContext.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);
@@ -1061,6 +1057,7 @@ public sealed partial class PluginManagementService(
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);
+        await modelGate.SettleChannelLabelsAsync(afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
     }
 
@@ -1083,7 +1080,6 @@ public sealed partial class PluginManagementService(
             foreach (var source in sourcesToRemove.OrderBy(source => source.Id))
             {
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, afterTeardown);
-                progress.ModelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, now));
             }
 

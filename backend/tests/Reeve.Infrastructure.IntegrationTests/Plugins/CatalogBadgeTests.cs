@@ -213,7 +213,7 @@ public sealed class CatalogBadgeTests
         var svc = new PluginManagementService(
             db,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(), registry,
+            registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]), pim, operations, audit, settings, authz, clock, monitor, Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(db),
             Reeve.Workloads.Testing.HostModuleStore.Context(db),

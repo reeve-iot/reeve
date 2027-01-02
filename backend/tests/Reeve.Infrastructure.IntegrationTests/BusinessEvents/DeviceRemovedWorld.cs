@@ -171,7 +171,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
                 new Reeve.Contracts.EffectiveDeviceAccessResponse((Guid)call[1], true, true, "RolePermissions", null)));
         authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
-        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
+        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), clock,
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             scope.GetRequiredService<IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(), new NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(),
@@ -185,7 +185,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         return new PluginManagementService(
             db,
             Substitute.For<IDeviceModelGate>(),
-            Substitute.For<IDeviceModelJobSignal>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instances,
@@ -263,6 +262,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddScoped(provider => WorkflowContextForTests.SharingStoreWith(provider.GetRequiredService<ReeveDbContext>()));
         services.AddHomeAlertFollowers();
         services.AddAutomationFollowers();
+        services.AddDeviceModelFollowers();
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();
         services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");
@@ -342,6 +342,10 @@ internal sealed class FailingAlertWrite : DbCommandInterceptor
 
     public void FailOnce() => Interlocked.Exchange(ref toFail, 1);
 
+    private volatile string? unreadable;
+
+    public void FailReadsOf(string? table) => unreadable = table;
+
     public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
@@ -360,6 +364,11 @@ internal sealed class FailingAlertWrite : DbCommandInterceptor
 
     private void Check(DbCommand command)
     {
+        if (unreadable is { } table && command.CommandText.Contains(table, StringComparison.Ordinal))
+        {
+            throw new TimeoutException("The database is away.");
+        }
+
         if ((command.CommandText.Contains("UPDATE core.alerts ", StringComparison.Ordinal)
                 || command.CommandText.Contains("INSERT INTO core.alerts ", StringComparison.Ordinal))
             && Interlocked.Exchange(ref toFail, 0) == 1)

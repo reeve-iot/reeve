@@ -110,44 +110,17 @@ public sealed class DeviceModelRedescribeJobStoreTests
     }
 
     [Fact]
-    public async Task A_job_is_read_with_its_paired_revalidation_while_pending_and_once_done()
+    public async Task A_job_is_read_by_its_id_and_an_unknown_id_reads_nothing()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var eventId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        var redescribe = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, Guid.NewGuid(), deviceId, "{}",
-            Guid.NewGuid(), eventId, [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(3));
-        var revalidate = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, deviceId, "{}", null,
-            eventId, null, DateTimeOffset.UtcNow);
-        db.DeviceModelJobs.AddRange(redescribe, revalidate);
+        var redescribe = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, Guid.NewGuid(), Guid.NewGuid(), "{}",
+            Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(3));
+        db.DeviceModelJobs.Add(redescribe);
         await db.SaveChangesAsync();
         var store = Store(db);
 
-        var pending = await store.ReadWithRevalidationAsync(redescribe.Id, CancellationToken.None);
-        await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state='done' WHERE id={revalidate.Id}");
-        var done = await store.ReadWithRevalidationAsync(redescribe.Id, CancellationToken.None);
-
-        pending!.Job.Id.Should().Be(redescribe.Id);
-        pending.RevalidationJob!.Id.Should().Be(revalidate.Id);
-        pending.RevalidationJob.State.Should().Be(DeviceModelJobStates.Queued);
-        done!.RevalidationJob!.State.Should().Be(DeviceModelJobStates.Done);
-    }
-
-    [Fact]
-    public async Task A_job_without_a_model_event_or_without_a_paired_revalidation_reads_no_revalidation()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var unchanged = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, Guid.NewGuid(), Guid.NewGuid(), "{}",
-            Guid.NewGuid(), null, [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(3));
-        var unpaired = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, Guid.NewGuid(), Guid.NewGuid(), "{}",
-            Guid.NewGuid(), Guid.NewGuid(), [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(3));
-        db.DeviceModelJobs.AddRange(unchanged, unpaired);
-        await db.SaveChangesAsync();
-        var store = Store(db);
-
-        (await store.ReadWithRevalidationAsync(unchanged.Id, CancellationToken.None))!.RevalidationJob.Should().BeNull();
-        (await store.ReadWithRevalidationAsync(unpaired.Id, CancellationToken.None))!.RevalidationJob.Should().BeNull();
-        (await store.ReadWithRevalidationAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
+        (await store.ReadAsync(redescribe.Id, CancellationToken.None))!.ModelEventId.Should().Be(redescribe.ModelEventId);
+        (await store.ReadAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
     }
 
     private sealed class InsertCompetitorBeforeFirstSave(Func<Task> competitor) : SaveChangesInterceptor

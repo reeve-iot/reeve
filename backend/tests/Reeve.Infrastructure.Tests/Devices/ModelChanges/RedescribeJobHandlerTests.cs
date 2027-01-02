@@ -156,8 +156,8 @@ public sealed class RedescribeJobHandlerTests
                     ModelChangePathKind.Structural, first ? Guid.NewGuid() : null,
                     descriptor, new HashSet<string>(StringComparer.Ordinal)));
             });
-        rig.Store.ReadWithRevalidationAsync(rig.Job.Id, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DeviceModelJobRead?>(new DeviceModelJobRead(rig.Job, null)));
+        rig.Store.ReadAsync(rig.Job.Id, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<DeviceModelJob?>(rig.Job));
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetInputPlugin(source.PluginInstanceId).Returns(plugin);
         var hosts = HostsOf(source, eventSink);
@@ -469,7 +469,7 @@ public sealed class RedescribeJobHandlerTests
     private static DeviceModelJob NewJob(Guid sourceId)
     {
         var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, sourceId, Guid.NewGuid(),
-            "{}", Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1));
+            "{}", Guid.NewGuid(), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1));
         typeof(DeviceModelJob).GetProperty(nameof(DeviceModelJob.Attempts))!.SetValue(job, ClaimedAttempt);
         return job;
     }

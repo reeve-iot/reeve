@@ -13,8 +13,8 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
-internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs, IWorkflowDraftRewriter drafts, IWorkflowInputDeclarations declarations,
-    TimeProvider time, IBusinessEvents events)
+internal sealed class CollapseRekey(ReeveDbContext db, IWorkflowDraftRewriter drafts, IWorkflowInputDeclarations declarations,
+    TimeProvider time, IBusinessEvents events, DeviceModelChanges changes)
 {
     public const string EventOrigin = "collapse";
 
@@ -112,7 +112,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, newDeviceId, newSourceId, EventOrigin, "Breaking", null,
             JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options),
             JsonSerializer.Serialize(deltas, CapabilityDescriptorSerialization.Options), now));
-        await jobs.EnqueueRevalidateInTransactionAsync(newDeviceId, eventId, null, cancellationToken).ConfigureAwait(false);
+        changes.Raise(newDeviceId, new ModelChangeCause.Structural(eventId));
         if (retired.Count > 0)
             await HelperReferenceAlerts.NoteDevicesAsync(db, events, [.. retired, newDeviceId], cancellationToken).ConfigureAwait(false);
         return new DeviceModelCollapseResult(newDeviceId, eventId, plan.Devices.Select(device => device.OldDeviceId).ToList(), retired,
@@ -139,7 +139,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(descriptorJson);
         var oldJson = descriptor is null ? null : JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, deviceId, sourceId, "source-removed", "Breaking", oldJson, null, "[]", now));
-        await jobs.EnqueueRevalidateInTransactionAsync(deviceId, eventId, null, cancellationToken).ConfigureAwait(false);
+        changes.Raise(deviceId, new ModelChangeCause.Structural(eventId));
     }
 
     private async Task<IReadOnlyList<Guid>> AutomationsReferencingAsync(IReadOnlyList<Guid> oldIds, CancellationToken cancellationToken)

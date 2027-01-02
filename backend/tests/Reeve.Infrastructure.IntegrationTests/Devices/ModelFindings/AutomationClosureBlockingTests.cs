@@ -74,25 +74,25 @@ public sealed class AutomationClosureBlockingTests
         return new Chain(grandchild, child, parent, await AutomationAsync(stage, parent), await AutomationAsync(stage, child), await AutomationAsync(stage, unrelated));
     }
 
-    private static Task<DeviceModelReconcileResult> RaiseAsync(Stage stage, Guid workflowId, HoldSettling settling = HoldSettling.PlaceAndLift) =>
+    private static Task<ScanResult> RaiseAsync(Stage stage, Guid workflowId, HoldSettling settling = HoldSettling.PlaceAndLift) =>
         RaiseOnAsync(stage.Db, stage.Device, workflowId, settling);
 
-    private static Task<DeviceModelReconcileResult> RaiseOnAsync(ReeveDbContext db, Guid device, Guid workflowId, HoldSettling settling = HoldSettling.PlaceAndLift) =>
-        new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
+    private static Task<ScanResult> RaiseOnAsync(ReeveDbContext db, Guid device, Guid workflowId, HoldSettling settling = HoldSettling.PlaceAndLift) =>
+        new TestScan(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(),
                 [new DeviceModelFindingProposal(new DeviceReference("workflow", workflowId, "node:n1:light.x", device, "light.x", null, null,
                     DeviceReferenceKind.StateRead), "device.capability.missing", FindingSeverity.Error, "Missing")],
                 ScanScope.References)), null, Now, settling, CancellationToken.None);
 
-    private static Task<DeviceModelReconcileResult> RaiseWithAsync(ReeveDbContext db, Guid device, Guid workflowId, string message, DateTimeOffset at) =>
-        new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
+    private static Task<ScanResult> RaiseWithAsync(ReeveDbContext db, Guid device, Guid workflowId, string message, DateTimeOffset at) =>
+        new TestScan(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(),
                 [new DeviceModelFindingProposal(new DeviceReference("workflow", workflowId, "node:n1:light.x", device, "light.x", null, null,
                     DeviceReferenceKind.StateRead), "device.capability.missing", FindingSeverity.Error, message)],
                 ScanScope.References)), null, at, HoldSettling.PlaceAndLift, CancellationToken.None);
 
-    private static Task<DeviceModelReconcileResult> ClearAsync(Stage stage, HoldSettling settling = HoldSettling.PlaceAndLift) =>
-        new EfDeviceModelFindingStore(stage.Db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(stage.Device, (_, _) => Task.FromResult(
+    private static Task<ScanResult> ClearAsync(Stage stage, HoldSettling settling = HoldSettling.PlaceAndLift) =>
+        new TestScan(stage.Db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(stage.Device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.Complete)),
             null, Now, settling, CancellationToken.None);
 

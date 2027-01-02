@@ -137,7 +137,7 @@ public sealed class CollapseStuckAlertsTests
     {
         var request = new CollapseRequest(Guid.NewGuid(), "strip", [new CollapseReplacement("plug-a", null, null, "strip", 1)], []);
         var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Guid.NewGuid(), Guid.NewGuid(),
-            CollapseWithRehome.WriteRequest(request), null, null, null, Now);
+            CollapseWithRehome.WriteRequest(request), null, null, Now);
         typeof(DeviceModelJob).GetProperty(nameof(DeviceModelJob.Attempts))!.SetValue(job, attempts);
         db.DeviceModelJobs.Add(job);
         await db.SaveChangesAsync();

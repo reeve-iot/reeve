@@ -56,7 +56,7 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
         authz.GetEffectiveDeviceAccessAsync(managerId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => new EffectiveDeviceAccessResponse(call.ArgAt<Guid>(1), true, true, "RolePermissions", null));
         service = new LogicalDeviceService(
-            db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
+            db, Substitute.For<IDeviceModelGate>(), new TestClock(Now),
             NullLogger<LogicalDeviceService>.Instance, accessor, authz,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }

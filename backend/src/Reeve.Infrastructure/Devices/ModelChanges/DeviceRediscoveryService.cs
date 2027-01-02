@@ -36,15 +36,15 @@ public sealed class DeviceRediscoveryService(
         var options = JsonSerializer.Serialize(new RedescribeOptions(request.Interview, request.IncludeHistory), JsonOptions);
         var job = await jobs.EnqueueRedescribeAsync(sourceId, source.LogicalDeviceId, options, userId, Deadline(), cancellationToken)
             .ConfigureAwait(false);
-        return ToResponse(new DeviceModelJobRead(job, null));
+        return ToResponse(job);
     }
 
     public async Task<RediscoveryJobResponse?> GetAsync(Guid sourceId, Guid jobId, CancellationToken cancellationToken)
     {
         var userId = await RequirePermissionAsync(PermissionCodes.DevicesView, cancellationToken).ConfigureAwait(false);
-        var read = await jobs.ReadWithRevalidationAsync(jobId, cancellationToken).ConfigureAwait(false);
-        if (read is null || read.Job.Kind != DeviceModelJobKinds.Redescribe || read.Job.SourceId != sourceId) return null;
-        return await CanSeeAsync(userId, read.Job.DeviceId, cancellationToken).ConfigureAwait(false) ? ToResponse(read) : null;
+        var job = await jobs.ReadAsync(jobId, cancellationToken).ConfigureAwait(false);
+        if (job is null || job.Kind != DeviceModelJobKinds.Redescribe || job.SourceId != sourceId) return null;
+        return await CanSeeAsync(userId, job.DeviceId, cancellationToken).ConfigureAwait(false) ? ToResponse(job) : null;
     }
 
     private TimeSpan Deadline() => modelOptions.Value.RedescribeCallTimeout + PickupAllowance;
@@ -65,12 +65,9 @@ public sealed class DeviceRediscoveryService(
         return (await authorization.GetEffectiveDeviceAccessAsync(userId, logicalDeviceId, cancellationToken).ConfigureAwait(false)).CanView;
     }
 
-    private static RediscoveryJobResponse ToResponse(DeviceModelJobRead read)
+    private static RediscoveryJobResponse ToResponse(DeviceModelJob job)
     {
-        var job = read.Job;
-        var revalidation = job.State != DeviceModelJobStates.Applied || job.ModelEventId is null ? null
-            : read.RevalidationJob is { State: not DeviceModelJobStates.Done } ? RediscoveryRevalidationStates.Pending
-            : RediscoveryRevalidationStates.Done;
+        var revalidation = job.State != DeviceModelJobStates.Applied || job.ModelEventId is null ? null : RediscoveryRevalidationStates.Done;
         return new RediscoveryJobResponse(job.Id, job.SourceId ?? Guid.Empty, job.State, job.ResultReason, job.ModelEventId,
             revalidation, job.CreatedAtUtc, job.UpdatedAtUtc, job.DeadlineUtc);
     }

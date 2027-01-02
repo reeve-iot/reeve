@@ -85,7 +85,6 @@ public sealed class PluginManagementServiceTests
         var service = new PluginManagementService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry(secretProviders ?? []),
             pluginInstanceManager,

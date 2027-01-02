@@ -38,7 +38,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     public LogicalDeviceService(
         ReeveDbContext dbContext,
         IDeviceModelGate modelGate,
-        IDeviceModelJobSignal modelJobSignal,
         ISystemClock clock,
         ILogger<LogicalDeviceService> logger,
         ICurrentUserAccessor currentUserAccessor,
@@ -55,7 +54,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.dbContext = dbContext;
         this.pluginConfig = pluginConfig;
         this.modelGate = modelGate;
-        this.modelJobSignal = modelJobSignal;
         this.clock = clock;
         this.liveStates = liveStates;
         this.switches = switches;
@@ -72,7 +70,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly ReeveDbContext dbContext;
     private readonly IConfigView<PluginConfig> pluginConfig;
     private readonly IDeviceModelGate modelGate;
-    private readonly IDeviceModelJobSignal modelJobSignal;
     private readonly ISystemClock clock;
     private readonly ILiveDeviceStates liveStates;
     private readonly IActiveSourceSwitches switches;
@@ -283,7 +280,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             throw new LogicalDeviceMergeRejectedException(targetId, sourceLogicalDeviceId, "Retired devices cannot be merged.");
 
         var reparentedSourceIds = new HashSet<Guid>();
-        var attachRecorded = false;
         var previousActiveSourceId = target.ActiveSourceId;
         var now = EnsureMonotonicTimestamp(clock.UtcNow, target.UpdatedAtUtc, sourceAggregate.UpdatedAtUtc);
         await CollapseStuckAlerts.NoteSourcesAsync(dbContext, events,
@@ -295,7 +291,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             {
                 target.AttachSource(source, now);
                 reparentedSourceIds.Add(source.Id);
-                attachRecorded |= await modelGate.RecordSourceAttachedInTransactionAsync(targetId, source.Id, cancellationToken);
+                await modelGate.RecordSourceAttachedInTransactionAsync(targetId, source.Id, cancellationToken);
             }
         }
         catch (MismatchedDeviceTypeDomainException ex)
@@ -337,9 +333,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         {
             throw new DuplicateResourceException("A per-gang friendly name for that channel already exists on the target device.");
         }
+        await modelGate.SettleChannelLabelsAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         LogMergeOutcome(sourceLogicalDeviceId, targetId, repointed);
-        if (attachRecorded) modelJobSignal.Pulse();
         await AnnounceMergedAsync(target, previousActiveSourceId);
 
         return targetId;
@@ -402,6 +398,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await modelGate.LockForModelChangeAsync([sourceId], [logicalDeviceId], cancellationToken);
+        await modelGate.LockChannelLabelsAsync([logicalDeviceId], cancellationToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {logicalDeviceId} FOR NO KEY UPDATE", cancellationToken);
         var aggregate = await dbContext.LogicalDevices
@@ -412,14 +409,12 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
         var previousActiveSourceId = aggregate.ActiveSourceId;
-        var modelRemovalRecorded = false;
         try
         {
             var detachedSource = aggregate.DetachSource(sourceId, now);
             if (aggregate.Sources.Count > 0)
             {
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
-                modelRemovalRecorded = true;
             }
 
             var newId = Guid.NewGuid();
@@ -437,8 +432,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
                 dbContext.DeviceSources.Where(source => source.Id == sourceId), cancellationToken);
             await CopyAccessRestrictionsAsync(logicalDeviceId, newId, now, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
+            await modelGate.SettleChannelLabelsAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            if (modelRemovalRecorded) modelJobSignal.Pulse();
 
             await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
 
@@ -703,13 +698,13 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         bool logicalDeviceRemoved;
         RemovedDeviceSource removedSource;
-        var modelRemovalRecorded = false;
         LogicalDevice device;
         Guid? previousActiveSourceId;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             await modelGate.LockForModelChangeAsync([sourceId], [logicalDeviceId], cancellationToken);
+            await modelGate.LockChannelLabelsAsync([logicalDeviceId], cancellationToken);
             await dbContext.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM core.logical_devices WHERE "Id" = {logicalDeviceId} FOR UPDATE""",
                 cancellationToken);
@@ -740,15 +735,14 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
                     dbContext.DeviceSources.Where(source => source.Id == sourceId), cancellationToken);
                 var detached = aggregate.DetachSource(sourceId, now);
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
-                modelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(detached);
                 await dbContext.SaveChangesAsync(cancellationToken);
+                await modelGate.SettleChannelLabelsAsync(cancellationToken);
                 logicalDeviceRemoved = false;
             }
 
             await transaction.CommitAsync(cancellationToken);
             sourceRemovals.Notify([removedSource], currentUserAccessor.UserId);
-            if (modelRemovalRecorded) modelJobSignal.Pulse();
         }
 
         if (logicalDeviceRemoved)

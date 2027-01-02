@@ -549,19 +549,12 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(j => j.Attempts).HasColumnName("attempts");
             builder.Property(j => j.DeadlineUtc).HasColumnName("deadline");
             builder.Property(j => j.ModelEventId).HasColumnName("model_event_id");
-            builder.PrimitiveCollection(j => j.ChangedKeys).HasColumnName("changed_keys").HasColumnType("text[]");
             builder.Property(j => j.CreatedAtUtc).HasColumnName("created_at");
             builder.Property(j => j.UpdatedAtUtc).HasColumnName("updated_at");
             builder.Property(j => j.NextAttemptAtUtc).HasColumnName("next_attempt_at");
-            builder.HasIndex(j => j.ModelEventId).HasDatabaseName("ux_device_model_jobs_revalidate_event").IsUnique()
-                .HasFilter("kind = 'revalidate' AND model_event_id IS NOT NULL");
             builder.HasIndex(j => j.SourceId).HasDatabaseName("ux_device_model_jobs_redescribe_open_source").IsUnique()
                 .HasFilter("kind = 'redescribe' AND state IN ('queued', 'running')");
             builder.HasIndex(j => new { j.State, j.NextAttemptAtUtc, j.CreatedAtUtc }).HasDatabaseName("ix_device_model_jobs_claim");
-            builder.HasIndex(j => j.DeviceId).HasDatabaseName("ux_device_model_jobs_passthrough_open_device").IsUnique()
-                .HasFilter("kind = 'revalidate' AND model_event_id IS NULL AND state = 'queued'");
-            builder.HasIndex(j => j.DeviceId, "ux_device_model_jobs_settle_open_device").HasDatabaseName("ux_device_model_jobs_settle_open_device").IsUnique()
-                .HasFilter("kind = 'settle' AND state = 'queued'");
         });
     }
 

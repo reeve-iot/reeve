@@ -46,7 +46,6 @@ public sealed class PluginNameFromMemoryTests(LiveDeviceWorld world) : IClassFix
         var logical = await new LogicalDeviceService(
                 database,
                 Substitute.For<IDeviceModelGate>(),
-                Substitute.For<IDeviceModelJobSignal>(),
                 world.Clock,
                 NullLogger<LogicalDeviceService>.Instance,
                 accessor,

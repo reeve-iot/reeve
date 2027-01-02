@@ -13,9 +13,9 @@ namespace Reeve.Infrastructure.IntegrationTests.Devices;
 public sealed class DeviceModelGateTests
 {
     [Fact]
-    public async Task Source_attach_and_removal_record_events_and_revalidation_rows_in_their_transaction()
+    public async Task Source_attach_and_removal_record_events_and_raise_their_changes_in_their_transaction()
     {
-        var name = $"{nameof(Source_attach_and_removal_record_events_and_revalidation_rows_in_their_transaction)}-{Guid.NewGuid():N}";
+        var name = $"{nameof(Source_attach_and_removal_record_events_and_raise_their_changes_in_their_transaction)}-{Guid.NewGuid():N}";
         var pluginId = Guid.NewGuid();
         var deviceId = Guid.NewGuid();
         var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light,
@@ -59,7 +59,7 @@ public sealed class DeviceModelGateTests
         var events = await db.DeviceModelEvents.AsNoTracking().Where(item => item.DeviceId == deviceId).OrderBy(item => item.Origin).ToListAsync();
         events.Should().ContainSingle(item => item.Origin == "source-attached" && item.SourceId == attachedSourceId && item.Classification == "Additive");
         events.Should().ContainSingle(item => item.Origin == "source-removed" && item.SourceId == removedSourceId && item.Classification == "Breaking");
-        (await db.DeviceModelJobs.AsNoTracking().CountAsync(item => item.DeviceId == deviceId && item.Kind == Reeve.Domain.Entities.DeviceModelJobKinds.Revalidate)).Should().Be(2);
+        (await ModelChangeRows.OfAsync(db, deviceId)).Should().HaveCount(2).And.OnlyContain(change => change.Cause is ModelChangeCause.Structural);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class DeviceModelGateTests
                     Reeve.Contracts.Devices.Canonical.CapabilityDescriptorSerialization.Options)));
             seed.DeviceModelJobs.Add(new Reeve.Domain.Entities.DeviceModelJob(jobId,
                 Reeve.Domain.Entities.DeviceModelJobKinds.Redescribe, sourceId, deviceId, "{}", Guid.NewGuid(), null,
-                null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2)));
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2)));
             await seed.SaveChangesAsync();
         }
 
@@ -198,7 +198,7 @@ public sealed class DeviceModelGateTests
                     Reeve.Contracts.Devices.Canonical.CapabilityDescriptorSerialization.Options)));
             seed.DeviceModelJobs.Add(new Reeve.Domain.Entities.DeviceModelJob(jobId,
                 Reeve.Domain.Entities.DeviceModelJobKinds.Redescribe, sourceId, deviceId, "{}", Guid.NewGuid(), null,
-                null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2)));
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2)));
             await seed.SaveChangesAsync();
         }
         await using (var terminal = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))
@@ -299,7 +299,7 @@ public sealed class DeviceModelGateTests
 
         result.Kind.Should().Be(ModelChangePathKind.Unchanged);
         (await stale.DeviceModelEvents.CountAsync(modelEvent => modelEvent.DeviceId == deviceId)).Should().Be(0);
-        (await stale.DeviceModelJobs.CountAsync(job => job.DeviceId == deviceId)).Should().Be(0);
+        (await ModelChangeRows.OfAsync(stale, deviceId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -376,13 +376,13 @@ public sealed class DeviceModelGateTests
         results.Count(result => result.EventId is not null).Should().Be(1);
         await using var verify = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         (await verify.DeviceModelEvents.CountAsync(e => e.DeviceId == deviceId)).Should().Be(1);
-        (await verify.DeviceModelJobs.CountAsync(j => j.DeviceId == deviceId)).Should().Be(1);
+        (await ModelChangeRows.OfAsync(verify, deviceId)).Should().HaveCount(1);
     }
 
     [Fact]
-    public async Task Runtime_capability_delta_queues_changed_keys_without_event_and_equal_report_is_write_free()
+    public async Task Runtime_capability_delta_raises_changed_keys_without_event_and_equal_report_is_write_free()
     {
-        var name = $"{nameof(Runtime_capability_delta_queues_changed_keys_without_event_and_equal_report_is_write_free)}-{Guid.NewGuid():N}";
+        var name = $"{nameof(Runtime_capability_delta_raises_changed_keys_without_event_and_equal_report_is_write_free)}-{Guid.NewGuid():N}";
         var pluginId = Guid.NewGuid();
         var sourceId = Guid.Empty;
         var deviceId = Guid.NewGuid();
@@ -402,7 +402,7 @@ public sealed class DeviceModelGateTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new CallbackSignal(() => AssertQueuedJobVisibleAsync(name, deviceId).GetAwaiter().GetResult());
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         var changed = initial with { Capabilities = [initial.Capabilities[0] with { Controllable = true }, initial.Capabilities[1]] };
         var laterChange = changed with
@@ -417,14 +417,15 @@ public sealed class DeviceModelGateTests
         merged.Kind.Should().Be(ModelChangePathKind.Passthrough);
         unchanged.Kind.Should().Be(ModelChangePathKind.Unchanged);
         (await db.DeviceModelEvents.CountAsync(modelEvent => modelEvent.DeviceId == deviceId)).Should().Be(0);
-        var jobs = await db.DeviceModelJobs.Where(job => job.DeviceId == deviceId).ToListAsync();
-        jobs.Should().ContainSingle().Which.ChangedKeys.Should().BeEquivalentTo(["light.level", "light.mode"]);
+        var changes = await ModelChangeRows.OfAsync(db, deviceId);
+        changes.Select(change => change.Cause).Should().AllBeOfType<ModelChangeCause.Passthrough>()
+            .Which.SelectMany(cause => cause.ChangedKeys!).Should().Equal("light.level", "light.mode");
     }
 
     [Fact]
-    public async Task Adopted_channel_identity_persists_without_event_or_job()
+    public async Task Adopted_channel_identity_persists_without_event_or_raise()
     {
-        var name = $"{nameof(Adopted_channel_identity_persists_without_event_or_job)}-{Guid.NewGuid():N}";
+        var name = $"{nameof(Adopted_channel_identity_persists_without_event_or_raise)}-{Guid.NewGuid():N}";
         var pluginId = Guid.NewGuid();
         var sourceId = Guid.Empty;
         var deviceId = Guid.NewGuid();
@@ -459,16 +460,16 @@ public sealed class DeviceModelGateTests
 
         result.Kind.Should().Be(ModelChangePathKind.PersistOnly);
         (await db.DeviceModelEvents.CountAsync(modelEvent => modelEvent.DeviceId == deviceId)).Should().Be(0);
-        (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == deviceId)).Should().Be(0);
+        (await ModelChangeRows.OfAsync(db, deviceId)).Should().BeEmpty();
         var persisted = await db.DeviceCurrentStates.SingleAsync(state => state.DeviceSourceId == sourceId);
         persisted.CapabilityDescriptorJson!.RootElement.GetProperty("capabilities")[0].GetProperty("channels")[0]
             .GetProperty("sourceId").GetString().Should().Be("main");
     }
 
     [Fact]
-    public async Task Enqueue_failure_rolls_back_the_descriptor_and_event()
+    public async Task A_failed_raise_rolls_back_the_descriptor_and_event()
     {
-        var name = $"{nameof(Enqueue_failure_rolls_back_the_descriptor_and_event)}-{Guid.NewGuid():N}";
+        var name = $"{nameof(A_failed_raise_rolls_back_the_descriptor_and_event)}-{Guid.NewGuid():N}";
         var pluginId = Guid.NewGuid();
         var sourceId = Guid.Empty;
         var deviceId = Guid.NewGuid();
@@ -490,14 +491,11 @@ public sealed class DeviceModelGateTests
 
         await using (var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))
         {
-            var jobs = Substitute.For<IDeviceModelJobStore>();
-            jobs.EnqueueRevalidateInTransactionAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<IReadOnlySet<string>?>(), Arg.Any<CancellationToken>())
-                .Returns<Task>(_ => throw new InvalidOperationException("enqueue failed"));
             var signal = Substitute.For<IDeviceModelJobSignal>();
-            var act = () => GateTestKit.Gate(db, jobs, signal)
+            var act = () => GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, new FailingEvents())
                 .ApplyAsync(sourceId, ModelChangeOrigin.Discovery, incoming, CancellationToken.None);
 
-            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("enqueue failed");
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("raise failed");
         }
 
         await using var verify = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
@@ -505,7 +503,7 @@ public sealed class DeviceModelGateTests
         persisted.CapabilityDescriptorJson!.Deserialize<CapabilityAvailabilityDescriptor>(
             Reeve.Contracts.Devices.Canonical.CapabilityDescriptorSerialization.Options).Should().BeEquivalentTo(stored);
         (await verify.DeviceModelEvents.CountAsync(modelEvent => modelEvent.DeviceId == deviceId)).Should().Be(0);
-        (await verify.DeviceModelJobs.CountAsync(job => job.DeviceId == deviceId)).Should().Be(0);
+        (await ModelChangeRows.OfAsync(verify, deviceId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -560,9 +558,9 @@ public sealed class DeviceModelGateTests
         (await db.DeviceModelEvents.CountAsync(modelEvent => modelEvent.DeviceId == unknownDeviceId)).Should().Be(1);
         (await db.DeviceModelEvents.CountAsync(modelEvent => modelEvent.DeviceId == disagreementDeviceId)).Should().Be(1);
         (await db.DeviceModelEvents.CountAsync(modelEvent => modelEvent.DeviceId == moved.Rehome.TargetDeviceId)).Should().Be(1);
-        (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == unknownDeviceId)).Should().Be(1);
-        (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == disagreementDeviceId)).Should().Be(1);
-        (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == moved.Rehome.TargetDeviceId)).Should().Be(1);
+        (await ModelChangeRows.OfAsync(db, unknownDeviceId)).Should().HaveCount(1);
+        (await ModelChangeRows.OfAsync(db, disagreementDeviceId)).Should().HaveCount(1);
+        (await ModelChangeRows.OfAsync(db, moved.Rehome.TargetDeviceId)).Should().HaveCount(1);
     }
 
     [Theory]
@@ -601,7 +599,7 @@ public sealed class DeviceModelGateTests
         next.Kind.Should().Be(ModelChangePathKind.Structural, "the descriptor on the new device still records channel changes");
         (await db.DeviceModelEvents.CountAsync(item => item.DeviceId == deviceId)).Should().Be(1);
         (await db.DeviceModelEvents.CountAsync(item => item.DeviceId == targetId)).Should().Be(2);
-        (await db.DeviceModelJobs.CountAsync(item => item.DeviceId == targetId)).Should().Be(2);
+        (await ModelChangeRows.OfAsync(db, targetId)).Should().HaveCount(2);
     }
 
     [Fact]
@@ -668,7 +666,7 @@ public sealed class DeviceModelGateTests
             .ApplyAsync(sourceId, ModelChangeOrigin.CapabilitiesChanged, incoming, CancellationToken.None);
         result.Kind.Should().Be(ModelChangePathKind.Structural);
         (await db.DeviceModelEvents.CountAsync(item => item.DeviceId == deviceId)).Should().Be(1);
-        (await db.DeviceModelJobs.CountAsync(item => item.DeviceId == deviceId)).Should().Be(1);
+        (await ModelChangeRows.OfAsync(db, deviceId)).Should().HaveCount(1);
     }
 
     [Fact]
@@ -698,18 +696,7 @@ public sealed class DeviceModelGateTests
             .ApplyAsync(sourceId, ModelChangeOrigin.Failover, incoming, CancellationToken.None);
         result.Kind.Should().Be(ModelChangePathKind.Unchanged);
         (await db.DeviceModelEvents.CountAsync(item => item.DeviceId == deviceId)).Should().Be(0);
-        (await db.DeviceModelJobs.CountAsync(item => item.DeviceId == deviceId)).Should().Be(0);
-    }
-
-    private static async Task AssertQueuedJobVisibleAsync(string name, Guid deviceId)
-    {
-        await using var observer = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        (await observer.DeviceModelJobs.CountAsync(job => job.DeviceId == deviceId && job.State == "queued")).Should().Be(1);
-    }
-
-    private sealed class CallbackSignal(Action onPulse) : IDeviceModelJobSignal
-    {
-        public void Pulse() => onPulse();
+        (await ModelChangeRows.OfAsync(db, deviceId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -741,7 +728,7 @@ public sealed class DeviceModelGateTests
         applied.Kind.Should().Be(ModelChangePathKind.Structural);
         duplicate.Kind.Should().Be(ModelChangePathKind.Unchanged);
         (await db.DeviceModelEvents.CountAsync(e => e.DeviceId == deviceId)).Should().Be(1);
-        (await db.DeviceModelJobs.CountAsync(j => j.DeviceId == deviceId && j.ModelEventId == applied.EventId)).Should().Be(1);
+        (await ModelChangeRows.OfAsync(db, deviceId)).Should().ContainSingle().Which.Cause.Should().Be(new ModelChangeCause.Structural(applied.EventId!.Value));
         (await db.DeviceCurrentStates.SingleAsync(s => s.DeviceSourceId == sourceId)).CapabilityDescriptorJson.Should().NotBeNull();
     }
 
@@ -800,5 +787,11 @@ public sealed class DeviceModelGateTests
             if (DateTime.UtcNow > deadline) throw new TimeoutException($"only {count} waiters");
             await Task.Delay(20);
         }
+    }
+
+    private sealed class FailingEvents : Reeve.Infrastructure.BusinessEvents.IBusinessEvents
+    {
+        public void Raise<TEvent>(Reeve.Infrastructure.Persistence.ReeveDbContext db, TEvent happened)
+            where TEvent : class => throw new InvalidOperationException("raise failed");
     }
 }

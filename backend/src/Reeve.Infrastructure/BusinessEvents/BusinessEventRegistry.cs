@@ -15,6 +15,7 @@ internal sealed class BusinessEventRegistry
         Converters = { new JsonStringEnumConverter() },
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
+        AllowOutOfOrderMetadataProperties = true,
     };
 
     private readonly Dictionary<Type, BusinessEventType> byPayload;

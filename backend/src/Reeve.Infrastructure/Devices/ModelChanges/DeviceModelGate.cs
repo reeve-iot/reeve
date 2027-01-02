@@ -30,6 +30,8 @@ public sealed class DeviceModelGate(
     ILogger<DeviceModelGate> logger,
     IBusinessEvents events) : IDeviceModelGate
 {
+    private readonly DeviceModelChanges changes = new(db, events, time, logger);
+
     internal static CapabilityAvailabilityDescriptor? SelectDescriptorForPersistence(
         JsonDocument? storedJson, CapabilityAvailabilityDescriptor candidate, ModelChangePathResult path)
     {
@@ -59,6 +61,11 @@ public sealed class DeviceModelGate(
         await LockDevicesAndTheirSourceRowsAsync(owners.Concat(deviceIds), cancellationToken).ConfigureAwait(false);
     }
 
+    public Task LockChannelLabelsAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
+        changes.LockLabelsAsync(deviceIds, cancellationToken);
+
+    public Task SettleChannelLabelsAsync(CancellationToken cancellationToken) => changes.SettleLabelsAsync(cancellationToken);
+
     public async Task RecordSourceRemovedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is null)
@@ -84,7 +91,7 @@ public sealed class DeviceModelGate(
         var oldJson = oldDescriptor is null ? null : JsonSerializer.Serialize(oldDescriptor, CapabilityDescriptorSerialization.Options);
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, current.Id, sourceId, "source-removed", "Breaking",
             oldJson, null, "[]", time.GetUtcNow()));
-        await jobs.EnqueueRevalidateInTransactionAsync(current.Id, eventId, null, cancellationToken).ConfigureAwait(false);
+        changes.Raise(current.Id, new ModelChangeCause.Structural(eventId));
     }
 
     public async Task<bool> RecordSourceAttachedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken)
@@ -100,7 +107,7 @@ public sealed class DeviceModelGate(
         var newJson = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, deviceId, sourceId, "source-attached", "Additive",
             null, newJson, "[]", time.GetUtcNow()));
-        await jobs.EnqueueRevalidateInTransactionAsync(deviceId, eventId, null, cancellationToken).ConfigureAwait(false);
+        changes.Raise(deviceId, new ModelChangeCause.Structural(eventId));
         return true;
     }
 
@@ -122,7 +129,7 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time, events);
+        var rekey = new CollapseRekey(db, drafts, declarations, time, events, changes);
         var replaced = collapse is null ? [] : await rekey.ResolveAsync(collapse, cancellationToken).ConfigureAwait(false);
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -148,6 +155,7 @@ public sealed class DeviceModelGate(
         var typeAssigned = diff.Deltas.Any(delta => delta.Kind == DescriptorDeltaKind.DeviceTypeAssigned)
             && matched.DeviceType != DeviceType.Unknown;
         var (eventId, deltas, renumbered) = await PrepareRenumberAsync(snapshot, path, diff, replaced.Count, cancellationToken).ConfigureAwait(false);
+        await LockLabelsOfChangeAsync(snapshot.Device, path, collapse, cancellationToken).ConfigureAwait(false);
         var descriptorPersisted = await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
         await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, cancellationToken)
             .ConfigureAwait(false);
@@ -158,15 +166,15 @@ public sealed class DeviceModelGate(
         if (typeAssigned)
             await AssignDeviceTypeAsync(snapshot, matched, logicalType, cancellationToken).ConfigureAwait(false);
 
-        var settleQueued = await QueueSettleAsync(snapshot.Device, path, origin, collapsed, cancellationToken).ConfigureAwait(false);
+        await RaiseAfterReportAsync(snapshot.Device, path, origin, collapsed, cancellationToken).ConfigureAwait(false);
         if (redescribeJobId is { } jobId)
             await CompleteRedescribeAsync(jobId, path, collapsed, eventId, cancellationToken).ConfigureAwait(false);
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await changes.SettleLabelsAsync(cancellationToken).ConfigureAwait(false);
         var announcement = await BuildAnnouncementAsync(snapshot.Device, matched, logicalType, bridged, annotation, collapsed, collapsePre,
             cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        if (path.Kind is ModelChangePathKind.Structural or ModelChangePathKind.Passthrough || collapsed is not null || settleQueued) signal.Pulse();
         if (announcement is not null) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
         return new(path.Kind, eventId, matched, path.ChangedKeys)
         {
@@ -209,13 +217,26 @@ public sealed class DeviceModelGate(
         return (eventId, deltas, renumbered);
     }
 
-    private async Task<bool> QueueSettleAsync(Guid deviceId, ModelChangePathResult path, ModelChangeOrigin origin,
+    private async Task LockLabelsOfChangeAsync(Guid deviceId, ModelChangePathResult path, CollapseRequest? collapse,
+        CancellationToken cancellationToken)
+    {
+        if (collapse is null && path.Kind is ModelChangePathKind.Structural or ModelChangePathKind.Passthrough)
+            await changes.LockLabelsAsync([deviceId], cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RaiseAfterReportAsync(Guid deviceId, ModelChangePathResult path, ModelChangeOrigin origin,
         DeviceModelCollapseResult? collapsed, CancellationToken cancellationToken)
     {
-        var settleQueued = collapsed is null && SettleScanEligibility.IsTriggeringReport(path.Kind, origin)
-            && await SettleScanEligibility.ShouldSettleAsync(db, deviceId, cancellationToken).ConfigureAwait(false);
-        if (settleQueued) await jobs.EnqueueSettleInTransactionAsync(deviceId, cancellationToken).ConfigureAwait(false);
-        return settleQueued;
+        switch (path.Kind)
+        {
+            case ModelChangePathKind.Passthrough:
+                changes.Raise(deviceId, ModelChangeCause.Passthrough.Of(path.ChangedKeys));
+                break;
+            case ModelChangePathKind.Unchanged when collapsed is null && SettleScanEligibility.IsTriggeringReport(path.Kind, origin)
+                && await SettleScanEligibility.ShouldSettleAsync(db, deviceId, cancellationToken).ConfigureAwait(false):
+                changes.Raise(deviceId, new ModelChangeCause.Settle());
+                break;
+        }
     }
 
     private async Task<DeviceExposureAnnouncement?> BuildAnnouncementAsync(Guid deviceId, CapabilityAvailabilityDescriptor matched,
@@ -294,13 +315,7 @@ public sealed class DeviceModelGate(
             db.DeviceModelEvents.Add(new DeviceModelEvent(eventId.Value, snapshot.Device, snapshot.Source,
                 OriginName(origin), diff.Classification.ToString(), oldJson, newJson, deltas!, now,
                 ChannelRenumberRewrite.Serialize(rewrites), ExposureAnnotationJson.Serialize(annotation)));
-            await jobs.EnqueueRevalidateInTransactionAsync(snapshot.Device, eventId, null, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        else if (path.Kind == ModelChangePathKind.Passthrough)
-        {
-            await jobs.EnqueueRevalidateInTransactionAsync(snapshot.Device, null, path.ChangedKeys, cancellationToken)
-                .ConfigureAwait(false);
+            changes.Raise(snapshot.Device, new ModelChangeCause.Structural(eventId.Value));
         }
     }
 
@@ -398,7 +413,7 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time, events);
+        var rekey = new CollapseRekey(db, drafts, declarations, time, events, changes);
         var replaced = await rekey.ResolveAsync(collapse, cancellationToken).ConfigureAwait(false);
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -414,10 +429,10 @@ public sealed class DeviceModelGate(
         var pre = await PreReadCollapseAsync(owner, replaced, cancellationToken).ConfigureAwait(false);
         var collapsed = await rekey.ApplyAsync(collapse, owner, sourceId, descriptor, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await changes.SettleLabelsAsync(cancellationToken).ConfigureAwait(false);
         var announcement = collapsed is null ? null
             : await CollapseAnnouncementAsync(owner, collapsed, pre, descriptor, null, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        if (collapsed is not null) signal.Pulse();
         if (announcement is not null) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
         return collapsed;
     }
@@ -442,6 +457,8 @@ public sealed class DeviceModelGate(
     {
         var oldDeviceId = snapshot.Device;
         var returnId = plan.Action == DeviceRehomeAction.ReturnTo ? candidateId : null;
+        await changes.LockLabelsAsync(returnId is { } returning ? [oldDeviceId, returning] : [oldDeviceId], cancellationToken)
+            .ConfigureAwait(false);
         await LockRehomeDevicesAsync(oldDeviceId, returnId, cancellationToken).ConfigureAwait(false);
 
         var sourceOwner = await db.LogicalDevices.AsNoTracking().Where(device => device.Id == oldDeviceId)
@@ -480,7 +497,7 @@ public sealed class DeviceModelGate(
             ModelChangePathKind.Structural, carried, wasActive);
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, result.Target.Id, sourceId, OriginName(origin),
             diff.Classification.ToString(), oldJson, newJson, deltaJson, now, exposure: ExposureAnnotationJson.Serialize(annotation)));
-        await jobs.EnqueueRevalidateInTransactionAsync(result.Target.Id, eventId, null, cancellationToken).ConfigureAwait(false);
+        changes.Raise(result.Target.Id, new ModelChangeCause.Structural(eventId));
         if (redescribeJobId is { } jobId)
             await jobs.TryCompleteRedescribeAsync(jobId, DeviceModelJobStates.Applied, null, eventId, cancellationToken).ConfigureAwait(false);
         var deferred = await CollapseWithRehome.QueueAsync(jobs, collapse, sourceId, result.Target.Id, cancellationToken).ConfigureAwait(false);
@@ -492,8 +509,9 @@ public sealed class DeviceModelGate(
         await DeviceCapabilityRows.SyncAsync(db, result.Target.Id, sourceId, DeviceCapabilityRows.FromDescriptor(descriptor).ToList(),
             cancellationToken).ConfigureAwait(false);
         await NoteRetiredAsync(old.IsRetired || returnId is not null, [oldDeviceId, result.Target.Id], cancellationToken).ConfigureAwait(false);
+        await changes.SettleLabelsAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        signal.Pulse();
+        if (deferred is not null) signal.Pulse();
         await rehomeAnnouncer.AnnounceAsync(new DeviceRehomeAnnouncement(oldDeviceId, old.FriendlyName, result.Target.Id,
             result.Target.FriendlyName, old.IsRetired, annotation.Entries.Count > 0 ? annotation : null), CancellationToken.None).ConfigureAwait(false);
         var changed = diff.Deltas.Where(delta => delta.Key is not null).Select(delta => delta.Key!).ToHashSet(StringComparer.Ordinal);

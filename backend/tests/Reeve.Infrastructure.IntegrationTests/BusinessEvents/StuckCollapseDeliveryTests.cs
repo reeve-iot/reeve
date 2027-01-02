@@ -166,7 +166,7 @@ public sealed class StuckCollapseDeliveryTests : IAsyncLifetime
         var request = new CollapseRequest(instanceId, successor.ExternalId,
             [new CollapseReplacement(source.ExternalId, null, null, successor.ExternalId, 1)], []);
         var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Collapse, reporting.Id, target.Id,
-            CollapseWithRehome.WriteRequest(request), null, null, null, DeviceRemovedWorld.Now);
+            CollapseWithRehome.WriteRequest(request), null, null, DeviceRemovedWorld.Now);
         Set(job, nameof(DeviceModelJob.Attempts), attempts);
         Set(job, nameof(DeviceModelJob.State), state);
         await using var db = world.Open();

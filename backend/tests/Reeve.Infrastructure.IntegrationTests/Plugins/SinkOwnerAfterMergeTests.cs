@@ -225,7 +225,7 @@ public sealed class SinkOwnerAfterMergeTests
                 .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { "devices.view", "devices.control", "devices.manage" }));
             var signal = Substitute.For<IDeviceModelJobSignal>();
             var gate = GateTestKit.Gate(operatorDb, new EfDeviceModelJobStore(operatorDb, signal, TimeProvider.System), signal);
-            return new LogicalDeviceService(operatorDb, gate, signal, clock,
+            return new LogicalDeviceService(operatorDb, gate, clock,
                 NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
                 NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(operatorDb));
         }

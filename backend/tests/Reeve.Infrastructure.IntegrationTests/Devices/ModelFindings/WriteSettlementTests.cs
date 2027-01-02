@@ -227,7 +227,7 @@ public sealed class WriteSettlementTests
         var source = await db.LogicalDevices.Include(item => item.Sources).SingleAsync(item => item.Id == camera);
         db.LogicalDevices.Add(LogicalDevice.RehomeSource(source, source.Sources.Single().Id, "Sensor", null, Guid.NewGuid(), source.UpdatedAtUtc.AddMinutes(1)).Target);
         await db.SaveChangesAsync();
-        await new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, Substitute.For<IBusinessEvents>()),
+        await new TestRevalidation(db, Substitute.For<IBusinessEvents>(),
                 [new BabyMonitorProfileReferenceSource(db)], Clock())
             .RevalidateDeviceAsync(camera, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await OpenFindings(db)).Should().ContainSingle().Which.ObjectId.Should().Be(created.Id);
@@ -287,7 +287,7 @@ public sealed class WriteSettlementTests
         var automation = new Automation(Guid.NewGuid(), "Calls", null, caller.Id, null, true, false, userId, Now);
         db.Automations.Add(automation);
         await db.SaveChangesAsync();
-        await new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, Substitute.For<IBusinessEvents>()),
+        await new TestRevalidation(db, Substitute.For<IBusinessEvents>(),
                 [new WorkflowReferenceSource(db, db.WorkflowStore())], Clock())
             .RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await db.AutomationHolds.AsNoTracking().Select(hold => hold.Reason).ToListAsync()).Should().Contain(AutomationDisabledReasons.DeviceModel);

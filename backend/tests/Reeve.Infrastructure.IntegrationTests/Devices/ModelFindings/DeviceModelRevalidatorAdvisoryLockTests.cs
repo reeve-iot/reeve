@@ -39,8 +39,8 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
         var evaluatedKey = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluator = (_, _) =>
             Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { evaluatedKey }, [proposal], ScanScope.References));
-        var first = new EfDeviceModelFindingStore(firstDb, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
-        var second = new EfDeviceModelFindingStore(secondDb, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
+        var first = new TestScan(firstDb, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
+        var second = new TestScan(secondDb, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(deviceId, evaluator, null, now, HoldSettling.PlaceAndLift, CancellationToken.None);
 
         await Task.WhenAll(first, second);
         (await firstDb.DeviceModelFindings.CountAsync(finding => finding.DeviceId == deviceId && finding.ClearedAtUtc == null)).Should().Be(1);
@@ -65,12 +65,12 @@ public sealed class DeviceModelRevalidatorAdvisoryLockTests
         return new ResumeStage(dbName, seed, deviceA, deviceB, automation);
     }
 
-    private static Task<DeviceModelReconcileResult> ScanAsync(ReeveDbContext db, Guid device, Guid automationId, bool broken,
+    private static Task<ScanResult> ScanAsync(ReeveDbContext db, Guid device, Guid automationId, bool broken,
         HoldSettling settling = HoldSettling.PlaceAndLift, FindingSeverity severity = FindingSeverity.Error)
     {
         var reference = new DeviceReference("automation", automationId, "trigger:one", device, "light.x", null, null, DeviceReferenceKind.StateRead);
         var key = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        return new EfDeviceModelFindingStore(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(broken
+        return new TestScan(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(broken
             ? new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { key },
                 [new DeviceModelFindingProposal(reference, "device.capability.missing", severity, "Missing")], ScanScope.References)
             : new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.Complete)),

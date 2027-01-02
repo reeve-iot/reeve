@@ -437,7 +437,7 @@ public sealed class AutomationHoldSettlementTests
     private static async Task ScanAsync(Stage stage, Guid device, RecordedEvents events)
     {
         await using var db = Open(stage);
-        await new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events), [new AutomationTriggerReferenceSource(db)], new TestClock(Now))
+        await new TestRevalidation(db, events, [new AutomationTriggerReferenceSource(db)], new TestClock(Now))
             .RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
     }
 
@@ -544,12 +544,12 @@ public sealed class AutomationHoldSettlementTests
             .RunAsync(CancellationToken.None);
     }
 
-    private static Task<DeviceModelReconcileResult> ScanBrokenAsync(ReeveDbContext db, Stage stage)
+    private static Task<ScanResult> ScanBrokenAsync(ReeveDbContext db, Stage stage)
     {
         var reference = new DeviceReference("automation", stage.AutomationId, "trigger:one", stage.OtherDevice, "light.x", null, null,
             DeviceReferenceKind.StateRead);
         var key = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
-        return new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(stage.OtherDevice, (_, _) => Task.FromResult(
+        return new TestScan(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(stage.OtherDevice, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { key },
                 [new DeviceModelFindingProposal(reference, "device.capability.missing", FindingSeverity.Error, "Missing feature.")],
                 ScanScope.References)), null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);

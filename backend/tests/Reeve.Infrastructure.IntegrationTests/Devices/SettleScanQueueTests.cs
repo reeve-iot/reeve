@@ -18,110 +18,78 @@ public sealed class SettleScanQueueTests
         [new CapabilityAvailability("light.state", CapabilityKind.Toggle, false, "State")]);
 
     [Fact]
-    public async Task Unchanged_discovery_with_a_settleable_warning_queues_one_settle_row()
+    public async Task Unchanged_discovery_with_a_settleable_warning_raises_one_settle_change()
     {
-        var world = await World.SeedAsync(nameof(Unchanged_discovery_with_a_settleable_warning_queues_one_settle_row),
+        var world = await World.SeedAsync(nameof(Unchanged_discovery_with_a_settleable_warning_raises_one_settle_change),
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
 
         var first = await world.ReportAsync(world.Sources[0], ModelChangeOrigin.Discovery);
-        await world.ReportAsync(world.Sources[0], ModelChangeOrigin.Discovery);
 
         first.Kind.Should().Be(ModelChangePathKind.Unchanged);
-        (await world.SettleRowsAsync()).Should().Be(1);
+        (await world.SettleChangesAsync()).Should().Be(1);
     }
 
     [Fact]
-    public async Task Unchanged_discovery_queues_nothing_without_a_settleable_warning()
+    public async Task Unchanged_discovery_raises_nothing_without_a_settleable_warning()
     {
-        var none = await World.SeedAsync(nameof(Unchanged_discovery_queues_nothing_without_a_settleable_warning) + "-none",
+        var none = await World.SeedAsync(nameof(Unchanged_discovery_raises_nothing_without_a_settleable_warning) + "-none",
             [Typed("a", Light)], null, null);
-        var labelsOnly = await World.SeedAsync(nameof(Unchanged_discovery_queues_nothing_without_a_settleable_warning) + "-labels",
+        var labelsOnly = await World.SeedAsync(nameof(Unchanged_discovery_raises_nothing_without_a_settleable_warning) + "-labels",
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelLabelsOrphaned);
-        var errorOnly = await World.SeedAsync(nameof(Unchanged_discovery_queues_nothing_without_a_settleable_warning) + "-error",
+        var errorOnly = await World.SeedAsync(nameof(Unchanged_discovery_raises_nothing_without_a_settleable_warning) + "-error",
             [Typed("a", Light)], FindingSeverity.Error, DeviceModelFindingCodes.ChannelMissing);
 
         foreach (var world in new[] { none, labelsOnly, errorOnly })
         {
             await world.ReportAsync(world.Sources[0], ModelChangeOrigin.Discovery);
-            (await world.SettleRowsAsync()).Should().Be(0);
+            (await world.SettleChangesAsync()).Should().Be(0);
         }
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public async Task Two_sources_with_descriptors_queue_one_row_from_either_source(int reporter)
+    public async Task Two_sources_with_descriptors_raise_one_change_from_either_source(int reporter)
     {
-        var world = await World.SeedAsync($"{nameof(Two_sources_with_descriptors_queue_one_row_from_either_source)}{reporter}",
+        var world = await World.SeedAsync($"{nameof(Two_sources_with_descriptors_raise_one_change_from_either_source)}{reporter}",
             [Typed("a", Light), Typed("b", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
 
         await world.ReportAsync(world.Sources[reporter], ModelChangeOrigin.Discovery);
 
-        (await world.SettleRowsAsync()).Should().Be(1);
+        (await world.SettleChangesAsync()).Should().Be(1);
     }
 
     [Fact]
-    public async Task A_second_report_while_a_settle_row_is_queued_adds_no_row()
+    public async Task A_cleared_warning_raises_nothing()
     {
-        var world = await World.SeedAsync(nameof(A_second_report_while_a_settle_row_is_queued_adds_no_row),
-            [Typed("a", Light), Typed("b", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
-
-        await world.ReportAsync(world.Sources[1], ModelChangeOrigin.Discovery);
-        await world.ReportAsync(world.Sources[0], ModelChangeOrigin.Discovery);
-
-        (await world.SettleRowsAsync()).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_cleared_warning_queues_nothing()
-    {
-        var world = await World.SeedAsync(nameof(A_cleared_warning_queues_nothing),
+        var world = await World.SeedAsync(nameof(A_cleared_warning_raises_nothing),
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing, cleared: true);
 
         await world.ReportAsync(world.Sources[0], ModelChangeOrigin.Discovery);
 
-        (await world.SettleRowsAsync()).Should().Be(0);
+        (await world.SettleChangesAsync()).Should().Be(0);
     }
 
     [Fact]
-    public async Task The_steps_are_woken_after_commit_only_when_a_settle_row_was_queued()
-    {
-        var warned = await World.SeedAsync($"{nameof(The_steps_are_woken_after_commit_only_when_a_settle_row_was_queued)}-warned",
-            [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
-        var clean = await World.SeedAsync($"{nameof(The_steps_are_woken_after_commit_only_when_a_settle_row_was_queued)}-clean",
-            [Typed("a", Light)], null, null);
-        var rowsVisibleAtPulse = new List<int>();
-        var warnedSignal = new CountingSignal(() => rowsVisibleAtPulse.Add(warned.SettleRowsAsync().GetAwaiter().GetResult()));
-        var cleanSignal = new CountingSignal(() => { });
-
-        await warned.ReportAsync(warned.Sources[0], ModelChangeOrigin.Discovery, signal: warnedSignal);
-        await clean.ReportAsync(clean.Sources[0], ModelChangeOrigin.Discovery, signal: cleanSignal);
-
-        warnedSignal.Pulses.Should().Be(1);
-        rowsVisibleAtPulse.Should().Equal(1);
-        cleanSignal.Pulses.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_failure_after_the_enqueue_rolls_the_settle_row_back_with_the_job_transition()
+    public async Task A_failure_after_the_raise_rolls_the_settle_change_back_with_the_job_transition()
     {
         var jobId = Guid.NewGuid();
-        var world = await World.SeedAsync(nameof(A_failure_after_the_enqueue_rolls_the_settle_row_back_with_the_job_transition),
+        var world = await World.SeedAsync(nameof(A_failure_after_the_raise_rolls_the_settle_change_back_with_the_job_transition),
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing, redescribeJobId: jobId);
 
         var act = () => world.RedescribeAsync(world.Sources[0], jobId, failCompletion: true);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("completion failed");
-        (await world.SettleRowsAsync()).Should().Be(0);
+        (await world.SettleChangesAsync()).Should().Be(0);
         await using var verify = await world.OpenAsync();
         (await verify.DeviceModelJobs.AsNoTracking().SingleAsync(job => job.Id == jobId)).State
             .Should().Be(DeviceModelJobStates.Queued);
     }
 
     [Fact]
-    public async Task A_collapse_request_with_nothing_left_to_replace_still_queues_the_settle_row()
+    public async Task A_collapse_request_with_nothing_left_to_replace_still_raises_the_settle_change()
     {
-        var world = await World.SeedAsync(nameof(A_collapse_request_with_nothing_left_to_replace_still_queues_the_settle_row),
+        var world = await World.SeedAsync(nameof(A_collapse_request_with_nothing_left_to_replace_still_raises_the_settle_change),
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
         await using var db = await world.OpenAsync();
         var signal = Substitute.For<IDeviceModelJobSignal>();
@@ -132,7 +100,7 @@ public sealed class SettleScanQueueTests
                 CancellationToken.None);
 
         result.Collapse.Should().BeNull();
-        (await world.SettleRowsAsync()).Should().Be(1);
+        (await world.SettleChangesAsync()).Should().Be(1);
     }
 
     [Fact]
@@ -144,7 +112,7 @@ public sealed class SettleScanQueueTests
         var result = await world.ReportAsync(world.Sources[0], ModelChangeOrigin.Discovery);
 
         result.Kind.Should().Be(ModelChangePathKind.Unchanged);
-        (await world.SettleRowsAsync()).Should().Be(0);
+        (await world.SettleChangesAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -155,26 +123,26 @@ public sealed class SettleScanQueueTests
 
         await world.ReportAsync(world.Sources[0], ModelChangeOrigin.Discovery);
 
-        (await world.SettleRowsAsync()).Should().Be(1);
+        (await world.SettleChangesAsync()).Should().Be(1);
     }
 
     [Fact]
-    public async Task A_canonically_equal_capabilities_changed_report_queues_nothing()
+    public async Task A_canonically_equal_capabilities_changed_report_raises_nothing()
     {
-        var world = await World.SeedAsync(nameof(A_canonically_equal_capabilities_changed_report_queues_nothing),
+        var world = await World.SeedAsync(nameof(A_canonically_equal_capabilities_changed_report_raises_nothing),
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
 
         var result = await world.ReportAsync(world.Sources[0], ModelChangeOrigin.CapabilitiesChanged);
 
         result.Kind.Should().Be(ModelChangePathKind.Unchanged);
-        (await world.SettleRowsAsync()).Should().Be(0);
+        (await world.SettleChangesAsync()).Should().Be(0);
     }
 
     [Fact]
-    public async Task An_unchanged_redescribe_reads_unchanged_and_queues_the_settle_row()
+    public async Task An_unchanged_redescribe_reads_unchanged_and_raises_the_settle_change()
     {
         var jobId = Guid.NewGuid();
-        var world = await World.SeedAsync(nameof(An_unchanged_redescribe_reads_unchanged_and_queues_the_settle_row),
+        var world = await World.SeedAsync(nameof(An_unchanged_redescribe_reads_unchanged_and_raises_the_settle_change),
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing, redescribeJobId: jobId);
 
         var result = await world.RedescribeAsync(world.Sources[0], jobId);
@@ -183,18 +151,7 @@ public sealed class SettleScanQueueTests
         await using var verify = await world.OpenAsync();
         (await verify.DeviceModelJobs.AsNoTracking().SingleAsync(job => job.Id == jobId)).State
             .Should().Be(DeviceModelJobStates.Unchanged);
-        (await world.SettleRowsAsync()).Should().Be(1);
-    }
-
-    private sealed class CountingSignal(Action onPulse) : IDeviceModelJobSignal
-    {
-        public int Pulses { get; private set; }
-
-        public void Pulse()
-        {
-            Pulses++;
-            onPulse();
-        }
+        (await world.SettleChangesAsync()).Should().Be(1);
     }
 
     private static SeedSource Typed(string id, CapabilityAvailabilityDescriptor? descriptor) => new(id, "Light", descriptor);
@@ -233,7 +190,7 @@ public sealed class SettleScanQueueTests
             if (cleared) seed.DeviceModelFindings.Local.Single().Clear(DateTimeOffset.UtcNow);
             if (redescribeJobId is { } jobId)
                 seed.DeviceModelJobs.Add(new DeviceModelJob(jobId, DeviceModelJobKinds.Redescribe, rows[0].Id, deviceId, "{}",
-                    Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2)));
+                    Guid.NewGuid(), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2)));
             await seed.SaveChangesAsync();
             return new World(name)
             {
@@ -244,10 +201,10 @@ public sealed class SettleScanQueueTests
 
         public Task<ReeveDbContext> OpenAsync() => TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
 
-        public async Task<DeviceModelGateResult> ReportAsync(Guid sourceId, ModelChangeOrigin origin, IDeviceModelJobSignal? signal = null)
+        public async Task<DeviceModelGateResult> ReportAsync(Guid sourceId, ModelChangeOrigin origin)
         {
             await using var db = await OpenAsync();
-            signal ??= Substitute.For<IDeviceModelJobSignal>();
+            var signal = Substitute.For<IDeviceModelJobSignal>();
             return await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
                 .ApplyAsync(sourceId, origin, await StoredAsync(sourceId), CancellationToken.None);
         }
@@ -259,10 +216,7 @@ public sealed class SettleScanQueueTests
             IDeviceModelJobStore jobs = new EfDeviceModelJobStore(db, signal, TimeProvider.System);
             if (failCompletion)
             {
-                var real = jobs;
                 jobs = Substitute.For<IDeviceModelJobStore>();
-                jobs.EnqueueSettleInTransactionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                    .Returns(call => real.EnqueueSettleInTransactionAsync(call.Arg<Guid>(), call.Arg<CancellationToken>()));
                 jobs.TryCompleteRedescribeAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
                     .Returns<Task<bool>>(_ => throw new InvalidOperationException("completion failed"));
             }
@@ -270,11 +224,10 @@ public sealed class SettleScanQueueTests
                 .ApplyRedescribeAsync(sourceId, await StoredAsync(sourceId), jobId, CancellationToken.None);
         }
 
-        public async Task<int> SettleRowsAsync()
+        public async Task<int> SettleChangesAsync()
         {
             await using var db = await OpenAsync();
-            return await db.DeviceModelJobs.AsNoTracking().CountAsync(job => job.DeviceId == DeviceId
-                && job.Kind == DeviceModelJobKinds.Settle && job.State == DeviceModelJobStates.Queued);
+            return (await ModelChangeRows.OfAsync(db, DeviceId)).Count(change => change.Cause is ModelChangeCause.Settle);
         }
 
         public async Task<CapabilityAvailabilityDescriptor> StoredAsync(Guid sourceId)
