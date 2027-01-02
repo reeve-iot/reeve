@@ -671,13 +671,13 @@ The other alerts about objects of the home follow events of the same kind:
 |---|---|---|
 | `references.missing-changed` | a save or publish whose missing references differ from the open alert; a device retired or brought back that helpers read | missing references, unresolved helper references |
 | `objects.removed` | removing a scene, helper, geofence, workflow, automation or shared dashboard | those of the objects that mention the removed one, and its own |
-| `devices.removed` | removing a device | the same, for devices |
+| `devices.removed` | removing a device | the same, for devices, and `device.dependencies_broken` of the removed device and of those it replaced |
 | `home.location-changed` | the home getting or losing its location; each start | `home.location_missing` |
 | `automations.sun-triggers-changed` | saving, switching or deleting an automation with a sun trigger while the home has no location | `home.location_missing` |
 | `plugins.type-changed` | installing or removing a plugin; each start | `workflow.script_plugin_missing` |
 | `workflows.facts-changed` | a publish or delete of a workflow that calls another, holds a C# Script block or has a run policy; a change of a policy | `workflow.script_plugin_missing`, `workflow.called_run_policy` |
 | `devices.collapse-job-changed` | rescheduling or ending a collapse row with five or more attempts | `device.collapse_stuck` |
-| `objects.renamed`, sent directly | a new name of a device, helper, scene, shared dashboard, automation or workflow | the open alerts that show it |
+| `objects.renamed`, sent directly | a new name of a device, physical device, helper, scene, shared dashboard, automation or workflow | the open alerts that show it |
 
 ### Model jobs and retention
 

@@ -33,6 +33,10 @@ using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.EntityFrameworkCore;
+using Reeve.PluginAbstractions.Alerts;
+using Reeve.Infrastructure.Devices.ModelChanges;
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Workloads.Testing;
 using TestPluginFlows = Reeve.Infrastructure.IntegrationTests.Plugins.TestPluginFlows;
 using TestPluginHealth = Reeve.Infrastructure.IntegrationTests.Plugins.TestPluginHealth;
@@ -51,6 +55,8 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
     public BackendTestCluster Cluster { get; private set; } = null!;
 
     public AlertChanges Changes { get; } = new();
+
+    public ISystemAlertBus Bus { get; } = Substitute.For<ISystemAlertBus>();
 
     public FailingAlertWrite Faults { get; } = new();
 
@@ -247,10 +253,14 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton(removed.Writer);
         services.AddBusinessEvents();
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
-        services.AddBusinessEvent<Reeve.Infrastructure.Alerts.Following.ObjectRemoved>("objects.removed");
-        services.AddBusinessEvent<Reeve.Infrastructure.Alerts.Following.MissingReferencesChanged>("references.missing-changed");
-        services.AddBusinessEvent<Reeve.Infrastructure.Alerts.Following.PluginTypeChanged>("plugins.type-changed");
-        services.AddDirectBusinessEvent<Reeve.Infrastructure.Alerts.Following.ObjectRenamed>("objects.renamed");
+        services.AddScoped<BrokenDependencyAlerts>();
+        services.AddScoped<ICollapseStuckFacts, EfCollapseStuckFacts>();
+        services.AddSingleton(Substitute.For<IAuditWriter>());
+        services.AddSingleton(Bus);
+        services.AddSingleton(HomeConfigs.Default);
+        services.AddSingleton<Reeve.Application.Configuration.IDeploymentCapabilities>(Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+        services.AddScoped(provider => WorkflowContextForTests.SharingStoreWith(provider.GetRequiredService<ReeveDbContext>()));
+        services.AddHomeAlertFollowers();
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();
         services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");

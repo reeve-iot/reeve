@@ -38,7 +38,7 @@ internal sealed class DisabledAutomationAlerts(ReeveDbContext db, EfAlertRegistr
 
         foreach (var id in resumed.Distinct())
         {
-            if (!automations.TryGetValue(id, out var automation)) continue;
+            if (!automations.TryGetValue(id, out var automation) || automation.Holds.Count > 0) continue;
             var record = Resumed(automation);
             raises.Add(record);
             clears.Add(record.Fingerprint.Hash);

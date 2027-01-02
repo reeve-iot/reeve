@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Devices.MissingReferences;
@@ -20,24 +19,26 @@ internal sealed class RenamedObjectAlerts(
 {
     public Task HandleAsync(ObjectRenamed happened, IEventContext context, CancellationToken ct) => happened.Kind switch
     {
-        HomeObjectKind.Device => DeviceAsync(happened.Id, ct),
-        HomeObjectKind.Automation or HomeObjectKind.Scene or HomeObjectKind.Dashboard or HomeObjectKind.Helper =>
+        HomeObjectKind.Device => DeviceAsync(happened.Id, context, ct),
+        HomeObjectKind.Helper => HelperAsync(happened.Id, ct),
+        HomeObjectKind.Automation or HomeObjectKind.Scene or HomeObjectKind.Dashboard =>
             ReferencesAsync(happened.Kind, [happened.Id], ct),
         HomeObjectKind.Workflow => WorkflowAsync(happened.Id, ct),
         _ => throw new InvalidOperationException($"No alert shows the name of a {happened.Kind}."),
     };
 
-    private async Task DeviceAsync(Guid deviceId, CancellationToken cancellationToken)
+    private async Task DeviceAsync(Guid deviceId, IEventContext context, CancellationToken cancellationToken)
     {
-        var fingerprint = BrokenDependencyAlerts.FingerprintOf(deviceId).Hash;
-        if (await db.AlertRows.AsNoTracking().AnyAsync(row => row.Active && row.Fingerprint == fingerprint, cancellationToken))
-            await dependencies.SettleAsync([deviceId], cancellationToken);
-        var jobs = await db.DeviceModelJobs.AsNoTracking()
-            .Where(job => job.DeviceId == deviceId && job.Kind == DeviceModelJobKinds.Collapse
-                && job.Attempts >= CollapseStuckAlerts.Threshold
-                && (job.State == DeviceModelJobStates.Queued || job.State == DeviceModelJobStates.Running))
-            .Select(job => job.Id).ToListAsync(cancellationToken);
-        await collapses.SettleAsync(jobs, null, cancellationToken);
+        await dependencies.SettleNamingAsync([deviceId], cancellationToken);
+        var readers = await ObjectMentions.HelpersAsync(db, [deviceId], cancellationToken);
+        await ReferencesAsync(HomeObjectKind.Helper, readers, cancellationToken);
+        await collapses.FollowRenameAsync(deviceId, context, cancellationToken);
+    }
+
+    private async Task HelperAsync(Guid helperId, CancellationToken cancellationToken)
+    {
+        var readers = await ObjectMentions.HelpersAsync(db, [helperId], cancellationToken);
+        await ReferencesAsync(HomeObjectKind.Helper, [helperId, .. readers], cancellationToken);
     }
 
     private async Task ReferencesAsync(HomeObjectKind kind, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)

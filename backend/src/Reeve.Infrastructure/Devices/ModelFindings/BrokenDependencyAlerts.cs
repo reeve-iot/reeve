@@ -25,6 +25,18 @@ internal sealed class BrokenDependencyAlerts(ReeveDbContext db, EfAlertRegistry 
 
     public Task HandleAsync(FindingsChanged happened, IEventContext context, CancellationToken ct) => SettleAsync(happened.DeviceIds, ct);
 
+    public async Task SettleNamingAsync(IReadOnlyCollection<Guid> namedIds, CancellationToken cancellationToken)
+    {
+        var replaced = await db.LogicalDevices.AsNoTracking()
+            .Where(device => device.ReplacedByDeviceId != null && namedIds.Contains(device.ReplacedByDeviceId.Value))
+            .Select(device => device.Id).ToListAsync(cancellationToken);
+        var candidates = namedIds.Concat(replaced).Distinct().ToDictionary(id => FingerprintOf(id).Hash);
+        var hashes = candidates.Keys.ToArray();
+        var open = await db.AlertRows.AsNoTracking().Where(row => row.Active && hashes.Contains(row.Fingerprint))
+            .Select(row => row.Fingerprint).ToListAsync(cancellationToken);
+        await SettleAsync([.. open.Select(hash => candidates[hash])], cancellationToken);
+    }
+
     public async Task SettleAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken)
     {
         var ids = deviceIds.Distinct().ToArray();

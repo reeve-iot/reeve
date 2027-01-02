@@ -168,6 +168,22 @@ public sealed class DeviceModelAlertFollowerTests
     }
 
     [Fact]
+    public async Task A_late_report_of_a_resume_is_dropped_while_the_automation_is_held_again()
+    {
+        var database = await NewDatabaseAsync("late-resume");
+        await using var db = Open(database);
+        var userId = Guid.NewGuid();
+        await db.SeedUserAsync(userId);
+        var automation = await ModelFindingSaveScanTests.SeedBareAutomationAsync(db, userId);
+        db.AutomationHolds.Add(new AutomationHold(automation.Id, AutomationDisabledReasons.DeviceModel, null, Now));
+        await db.SaveChangesAsync();
+
+        await RecordedEvents.DeliverAsync(db, [new AutomationHoldsChanged([automation.Id], [automation.Id], Now)], Now);
+
+        (await db.AlertRows.AsNoTracking().Select(row => row.Kind).ToListAsync()).Should().Equal("automation.disabled");
+    }
+
+    [Fact]
     public async Task The_alert_of_a_retired_device_without_its_replacement_says_so_and_keeps_a_name_that_looks_like_a_placeholder()
     {
         var database = await NewDatabaseAsync("retired-alert");

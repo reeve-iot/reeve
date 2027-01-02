@@ -50,8 +50,8 @@ internal static class ObjectMentions
                 select workflow.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var workflowIds = new HashSet<Guid>(naming);
-        foreach (var workflowId in naming)
-            workflowIds.UnionWith(await CurrentWorkflowVersions.CallersOfAsync(workflowDb, workflowId, cancellationToken).ConfigureAwait(false));
+        var callers = await CurrentWorkflowVersions.CallerViewsOfAsync(workflowDb, naming, cancellationToken).ConfigureAwait(false);
+        workflowIds.UnionWith(callers.Select(caller => caller.WorkflowId));
         var bound = workflowIds.ToArray();
         var byTrigger = db.AutomationTriggers.AsNoTracking()
             .Where(trigger => patterns.Any(pattern => EF.Functions.ILike(PostgresJsonFunctions.ToText(trigger.ConfigurationJson), pattern)))

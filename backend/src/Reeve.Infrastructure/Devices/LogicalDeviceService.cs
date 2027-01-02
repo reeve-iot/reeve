@@ -771,7 +771,13 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             .FirstAsync(d => d.Id == logicalDeviceId, cancellationToken);
 
         var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
+        var previousName = aggregate.Sources.SingleOrDefault(s => s.Id == sourceId)?.DisplayName;
         aggregate.RenameSource(sourceId, friendlyName, now);
+        if (aggregate.Sources.Single(s => s.Id == sourceId).DisplayName != previousName)
+        {
+            events.Raise(dbContext, new ObjectRenamed(HomeObjectKind.Device, logicalDeviceId));
+        }
+
         dbContext.AuditEntries.Add(new Reeve.Domain.Entities.AuditEntry(
             Guid.NewGuid(), currentUserAccessor.UserId, "devices.source.renamed", DevicesAuditEntityType,
             $"Physical device '{sourceId}' renamed.",

@@ -219,9 +219,13 @@ public sealed class WorkflowPublishSettlementTests
         var workflow = await WorkflowAsync(stage, Sets(stage, Brightness));
         var automation = await AutomationAsync(stage, workflow);
 
-        await SaveAsync(stage, workflow, Sets(stage, Brightness), publish: publish, name: "Renamed");
+        await using var watched = new ReeveDbContext(TestContextOptions.Watched(
+            TestDbContextFactory.ConnectionStringForTestDatabase(stage.DbName), Substitute.For<Reeve.Infrastructure.Changes.IChangeChannel>()).Options);
 
-        stage.Events.All.Should().Equal(new ObjectRenamed(HomeObjectKind.Workflow, workflow));
+        await SaveAsync(stage with { Db = watched }, workflow, Sets(stage, Brightness), publish: publish, name: "Renamed");
+
+        (await stage.Events.SentAsync<ObjectRenamed>()).Should().Be(new ObjectRenamed(HomeObjectKind.Workflow, workflow));
+        stage.Events.All.Should().BeEmpty();
         (await OpenFindingsAsync(stage, workflow)).Should().Be(0);
         (await HoldsAsync(stage, automation)).Should().BeEmpty();
     }

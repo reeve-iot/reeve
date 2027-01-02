@@ -45,6 +45,10 @@ public sealed class HomeAlertEventsTests
         return (db, userId);
     }
 
+    private static ReeveDbContext Watched(string database) =>
+        new(TestContextOptions.Watched(TestDbContextFactory.ConnectionStringForTestDatabase(database),
+            Substitute.For<Reeve.Infrastructure.Changes.IChangeChannel>()).Options);
+
     private static SceneService Scenes(ReeveDbContext db, IBusinessEvents events) =>
         new(db, events, new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
             findings: new ObjectFindings(db, events), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
@@ -75,8 +79,11 @@ public sealed class HomeAlertEventsTests
     [Fact]
     public async Task A_scene_save_tells_of_its_misses_only_when_they_differ_from_the_open_alert()
     {
-        var (db, userId) = await ArrangeAsync(nameof(A_scene_save_tells_of_its_misses_only_when_they_differ_from_the_open_alert));
-        await using var _ = db;
+        var database = $"scene-misses-{Guid.NewGuid():N}";
+        await using var seeded = await TestDbContextFactory.CreateAsync(database);
+        var userId = Guid.NewGuid();
+        await seeded.SeedUserAsync(userId);
+        await using var db = Watched(database);
         var device = await ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
         var events = new RecordedEvents();
         var created = await Scenes(db, events).CreateSceneAsync(userId,
@@ -98,7 +105,7 @@ public sealed class HomeAlertEventsTests
         await Scenes(db, events).UpdateSceneAsync(userId, created.Id,
             new UpdateSceneRequest("Night", null, null, null, true, [new CreateSceneDeviceActionRequest(device, "light.isOn", On)], false));
 
-        events.Of<ObjectRenamed>().Should().ContainSingle().Which.Id.Should().Be(created.Id);
+        (await events.SentAsync<ObjectRenamed>()).Id.Should().Be(created.Id);
         var changed = events.Of<MissingReferencesChanged>().Should().ContainSingle().Subject;
         await SettleAsync(db, changed.Kind, changed.Ids);
         (await ActiveAsync(db, MissingReferenceAlerts.SceneKind)).Should().BeEmpty();

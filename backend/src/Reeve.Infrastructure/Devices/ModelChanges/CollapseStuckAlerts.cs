@@ -53,9 +53,43 @@ public sealed class CollapseStuckAlerts(
     async Task IFollow<CollapseJobChanged>.HandleAsync(CollapseJobChanged happened, IEventContext context, CancellationToken ct)
     {
         var raised = await SettleAsync([happened.JobId], happened.LastError, ct).ConfigureAwait(false);
+        PublishAfterCommit(raised, context);
+    }
+
+    internal async Task FollowRenameAsync(Guid deviceId, IEventContext context, CancellationToken cancellationToken)
+    {
+        var jobs = await JobsNamingAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        var raised = await SettleAsync(jobs, null, cancellationToken).ConfigureAwait(false);
+        PublishAfterCommit(raised, context);
+    }
+
+    private void PublishAfterCommit(IReadOnlyList<RepairsIssueRaisedEvent> raised, IEventContext context)
+    {
         if (raised.Count > 0)
             context.AfterCommit(token => PublishAsync(raised, token));
     }
+
+    private async Task<IReadOnlyCollection<Guid>> JobsNamingAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        var open = await OpenAsync(null, cancellationToken).ConfigureAwait(false);
+        if (open.Count == 0) return [];
+        var ids = open.Keys.ToArray();
+        var jobs = await db.DeviceModelJobs.AsNoTracking().Where(job => ids.Contains(job.Id))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var sources = await db.LogicalDevices.AsNoTracking().Where(device => device.Id == deviceId)
+            .SelectMany(device => device.Sources).Select(source => new { source.PluginInstanceId, source.ExternalId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var own = sources.Select(source => (Instance: (Guid?)source.PluginInstanceId, source.ExternalId)).ToHashSet();
+        return [.. jobs
+            .Where(job => job.DeviceId == deviceId
+                || ReplacedBy(job).Any(externalId => own.Contains((open[job.Id].ToRecord().PluginInstanceId, externalId))))
+            .Select(job => job.Id)];
+    }
+
+    private static List<string> ReplacedBy(DeviceModelJob job) =>
+        CollapseWithRehome.ReadRequest(job.Options) is { } request
+            ? request.Replacements.Select(item => item.OldSourceId).Concat(request.ReplacedSourceIds).Distinct(StringComparer.Ordinal).ToList()
+            : [];
 
     public async Task<IReadOnlyList<RepairsIssueRaisedEvent>> SettleAsync(IReadOnlyCollection<Guid> jobIds, string? lastError, CancellationToken cancellationToken)
     {
@@ -151,10 +185,7 @@ public sealed class CollapseStuckAlerts(
     private async Task<AlertRaiseRequest?> RequestForAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken)
     {
         if (job.SourceId is not { } sourceId) return null;
-        var replaced = CollapseWithRehome.ReadRequest(job.Options) is { } request
-            ? request.Replacements.Select(item => item.OldSourceId).Concat(request.ReplacedSourceIds).Distinct(StringComparer.Ordinal).ToList()
-            : [];
-        if (await facts.ReadAsync(sourceId, replaced, cancellationToken).ConfigureAwait(false) is not { } read) return null;
+        if (await facts.ReadAsync(sourceId, ReplacedBy(job), cancellationToken).ConfigureAwait(false) is not { } read) return null;
         var names = read.ReplacedNames.Count > 0 ? string.Join(", ", read.ReplacedNames.Select(name => $"'{name}'")) : "the replaced devices";
         var message = $"The collapse of {names} into '{read.DeviceName}' keeps failing, so triggers and commands on the replaced devices do not work. Last error: {lastError}";
         const string FixHint = "The collapse keeps retrying at most hourly, and a cause that passes clears this alert by itself. " +
