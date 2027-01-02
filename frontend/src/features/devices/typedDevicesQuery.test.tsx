@@ -4,10 +4,9 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
-import { BASIC_AVAILABILITY_REFETCH_MS, basicTypedDevicesQueryOptions } from './typedDevicesQuery'
+import { BASIC_AVAILABILITY_REFETCH_MS, basicDeviceListQueryOptions } from './typedDevicesQuery'
 
-describe('basicTypedDevicesQueryOptions', () => {
+describe('basicDeviceListQueryOptions', () => {
   const PUSH_EVERY_MS = 20_000
   const PUSHES_PER_INTERVAL = BASIC_AVAILABILITY_REFETCH_MS / PUSH_EVERY_MS
 
@@ -22,12 +21,12 @@ describe('basicTypedDevicesQueryOptions', () => {
   function watchList() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    renderHook(() => useQuery(basicTypedDevicesQueryOptions), { wrapper })
+    renderHook(() => useQuery(basicDeviceListQueryOptions), { wrapper })
     const pushFor = async (count: number, everyMs = PUSH_EVERY_MS) => {
       for (let sent = 0; sent < count; sent += 1) {
         await act(() => vi.advanceTimersByTimeAsync(everyMs))
         act(() => {
-          client.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) => current && [...current])
+          client.setQueryData<string[]>(queryKeys.typedDevices, (current) => current && [...current])
         })
       }
     }

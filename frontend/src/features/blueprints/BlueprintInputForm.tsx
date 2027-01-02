@@ -28,6 +28,7 @@ import type {
   TimeRangeValue,
 } from '../../contracts/blueprintContracts'
 import { DecimalField } from '../../components/DecimalField'
+import { deviceQueryOptions } from '../devices/joinedDeviceRead'
 
 export interface BlueprintInputFormProps {
   inputs: BlueprintInputDefinition[]
@@ -227,11 +228,7 @@ function CapabilityPicker({ input, selector, allValues, value, onChange, error }
   const chosenDeviceId = allValues[selector.deviceInputName]
   const deviceId = typeof chosenDeviceId === 'string' ? chosenDeviceId : ''
 
-  const deviceQuery = useQuery({
-    queryKey: queryKeys.typedDevice(deviceId),
-    queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
-    enabled: deviceId !== '',
-  })
+  const deviceQuery = useQuery({ ...deviceQueryOptions(deviceId), enabled: deviceId !== '' })
 
   const capabilities = useMemo(() => {
     const device = deviceQuery.data

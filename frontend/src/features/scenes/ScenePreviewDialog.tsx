@@ -17,7 +17,8 @@ import {
   Stack,
   Chip,
 } from '@mui/material'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, type UseQueryResult } from '@tanstack/react-query'
+import { devicesById } from './devicesById'
 import { useMemo } from 'react'
 import type { SceneResponse } from '../../contracts/generated/automations'
 import {
@@ -27,8 +28,9 @@ import {
   type DeviceCommandValue,
 } from '../../contracts/capabilityAvailability'
 import { type CanonicalColorValue } from '../../contracts/generated/devices'
-import { apiClient } from '../../lib/api'
-import { queryKeys } from '../../lib/queryKeys'
+import { isRemovedTarget } from '../../lib/missingReferences'
+import { deviceQueryOptions } from '../devices/joinedDeviceRead'
+import type { Device } from '../devices/deviceStore'
 import { areaTextFor, isAreaKey, offeredAreasOf } from '../devices/areaNames'
 import { useDevicesAreaLabels } from '../devices/useDeviceAreaLabels'
 
@@ -138,6 +140,14 @@ function toPreviewValue(raw: unknown): PreviewValue {
   return JSON.stringify(raw)
 }
 
+function previewedDevices(results: readonly UseQueryResult<Device>[]) {
+  return {
+    byId: devicesById(results),
+    isLoading: results.some((result) => result.isFetching && !result.data?.details),
+    failed: results.some((result) => result.error !== null && !isRemovedTarget(result.error)),
+  }
+}
+
 export function ScenePreviewDialog({ open, scene, onClose }: ScenePreviewDialogProps) {
   const deviceIds = useMemo(
     () => Array.from(new Set(scene.actions.filter(a => !a.deviceMissing).map(a => a.deviceId))),
@@ -150,26 +160,23 @@ export function ScenePreviewDialog({ open, scene, onClose }: ScenePreviewDialogP
   )
   const areaLabels = useDevicesAreaLabels(open ? areaDeviceIds : [])
 
-  const devicesQuery = useQuery({
-    queryKey: queryKeys.typedDevicesBulk(deviceIds),
-    queryFn: () => apiClient.devices.getTypedDevicesBulk(deviceIds),
-    enabled: open && deviceIds.length > 0,
+  const devices = useQueries({
+    queries: deviceIds.map((id) => ({ ...deviceQueryOptions(id), enabled: open })),
+    combine: previewedDevices,
   })
 
   const actionPreviews = useMemo(() => {
-    if (!devicesQuery.data && deviceIds.length > 0) return []
-
-    const devicesById = Object.fromEntries((devicesQuery.data ?? []).map(d => [d.id, d]))
+    if (devices.isLoading) return []
 
     return scene.actions.map(action => {
-      const device = devicesById[action.deviceId]
+      const device = devices.byId[action.deviceId]
 
       const pool = offeredAreasOf(device?.availabilityDescriptor?.capabilities)
       const nameOf: TokenNamer = (token) => areaTextFor(action.capabilityKey, token, pool, areaLabels[action.deviceId])
       const canonical = device?.canonicalState?.[action.capabilityKey]
       const stateValue: PreviewValue = canonical !== undefined
         ? unwrapCanonicalState(canonical, nameOf)
-        : toPreviewValue(device?.state?.[action.capabilityKey])
+        : toPreviewValue(device?.details?.state?.[action.capabilityKey])
 
       const parsedTarget = parseTargetValue(action.targetValueJson, nameOf)
 
@@ -188,7 +195,7 @@ export function ScenePreviewDialog({ open, scene, onClose }: ScenePreviewDialogP
         skipped: action.deviceMissing,
       }
     })
-  }, [scene.actions, devicesQuery.data, deviceIds.length, areaLabels])
+  }, [scene.actions, devices, areaLabels])
 
   const formatValue = (value: unknown): string => {
     if (value === null || value === undefined) return 'Not set'
@@ -198,7 +205,7 @@ export function ScenePreviewDialog({ open, scene, onClose }: ScenePreviewDialogP
     return 'Not set'
   }
 
-  if (devicesQuery.isLoading) {
+  if (devices.isLoading) {
     return (
       <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
         <DialogTitle>Scene preview - {scene.name}</DialogTitle>
@@ -214,7 +221,7 @@ export function ScenePreviewDialog({ open, scene, onClose }: ScenePreviewDialogP
       <DialogTitle>Scene preview - {scene.name}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 2 }}>
-          {devicesQuery.error && (
+          {devices.failed && (
             <Alert severity="error">Failed to load device details</Alert>
           )}
 

@@ -19,7 +19,8 @@ import { queryKeys } from '../../lib/queryKeys'
 import { useBasicUnavailableSet } from '../devices/basic/basicAvailability'
 import { formatCanonicalNumber } from '../devices/controls/capabilityRendering'
 import { homeMidnightIso, summariseCurrentDraw, topCurrentDrawConsumers } from './energyOverviewModel'
-import { basicTypedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
+import { basicDeviceListQueryOptions } from '../devices/typedDevicesQuery'
 import { useMainMeters } from './useMainMeters'
 import { useHomeTimeZone } from '../home/useHomeTimeZone'
 import { useHasAnyPermission } from '../auth/authStore'
@@ -52,7 +53,7 @@ const WATT_UNIT = 'watt'
 const WATT_HOUR_UNIT = 'watt_hour'
 
 export function BasicEnergyOverview() {
-  const devicesQuery = useQuery(basicTypedDevicesQueryOptions)
+  const devicesQuery = useDevices(basicDeviceListQueryOptions)
   const devices = useMemo(
     () => (devicesQuery.data ?? []).filter((device) => device.effectiveAccess.canView),
     [devicesQuery.data],

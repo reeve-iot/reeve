@@ -468,14 +468,6 @@ export function createDefaultHandlers() {
     http.get('/api/devices/bulk', ({ request }) =>
       HttpResponse.json(new URL(request.url).searchParams.getAll('ids').flatMap((id) => state.typedDeviceDetails[id] ?? []))),
 
-    http.get('/api/devices/:id', ({ params }) => {
-      const device = state.typedDeviceDetails[String(params.id)]
-      if (!device) {
-        return HttpResponse.json({ title: 'Device not found', detail: 'Device not found', status: 404, errorCode: 'device.not-found' }, { status: 404 })
-      }
-      return HttpResponse.json(device)
-    }),
-
     http.get('/api/devices/:id/history', ({ params, request }) => {
       const deviceHistory = state.deviceHistories[String(params.id)]
       if (!deviceHistory) {

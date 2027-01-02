@@ -2,17 +2,16 @@ import { FormControl, InputLabel, Select, MenuItem, TextField, FormHelperText, T
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { WorkflowNode } from '@reeve-iot/workflow-core'
-import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
-import { apiClient } from '../../../../lib/api'
-import { queryKeys } from '../../../../lib/queryKeys'
 import { RAW_DEVICE_PROPERTY_BLOCK_IDS } from './deviceCapabilityBlocks'
+import type { Device } from '../../../devices/deviceStore'
+import { deviceQueryOptions } from '../../../devices/joinedDeviceRead'
 
 type NodeConfig = WorkflowNode['configuration']
 
 interface RawDevicePropertyBlockConfigProps {
   blockTypeId: string
   configuration: NodeConfig
-  device: TypedDeviceSummary | undefined
+  device: Device | undefined
   onChange: (config: NodeConfig) => void
 }
 
@@ -36,20 +35,16 @@ export function RawDevicePropertyBlockConfig({ blockTypeId, configuration, devic
   const isSet = blockTypeId === RAW_DEVICE_PROPERTY_BLOCK_IDS.set
 
   const deviceId = device?.id ?? ''
-  const detailQuery = useQuery({
-    queryKey: queryKeys.typedDevice(deviceId),
-    queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
-    enabled: deviceId !== '',
-  })
+  const detailQuery = useQuery({ ...deviceQueryOptions(deviceId), enabled: deviceId !== '' })
 
   const properties = useMemo(() => {
-    const unmapped = detailQuery.data?.unmappedProperties ?? []
+    const unmapped = detailQuery.data?.details?.unmappedProperties ?? []
     return isSet ? unmapped.filter((p) => !p.isReadOnly) : unmapped
   }, [detailQuery.data, isSet])
 
   const selectedKey = typeof configuration.PropertyKey === 'string' ? configuration.PropertyKey : ''
   const selectedProperty = properties.find((p) => p.key === selectedKey)
-  const unavailable = detailQuery.isLoading || detailQuery.isError
+  const unavailable = detailQuery.isError || (deviceId !== '' && !detailQuery.data?.details)
 
   return (
     <Box
@@ -80,7 +75,7 @@ export function RawDevicePropertyBlockConfig({ blockTypeId, configuration, devic
           )}
         </Select>
         <FormHelperText>
-          {propertyHelpText({ hasDevice: device != null, isLoading: detailQuery.isLoading, isError: detailQuery.isError, propertyCount: properties.length, isSet })}
+          {propertyHelpText({ hasDevice: device != null, isLoading: unavailable && !detailQuery.isError, isError: detailQuery.isError, propertyCount: properties.length, isSet })}
         </FormHelperText>
       </FormControl>
 

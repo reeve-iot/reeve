@@ -17,7 +17,6 @@ import {
 import { formatDeviceType } from '../admin/matter-bridge/format'
 import DeleteIcon from '@mui/icons-material/Delete'
 import Slider from '@mui/material/Slider'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { useEffect, useId, useMemo } from 'react'
 import {
   CapabilityKind,
@@ -48,6 +47,7 @@ import { useDeviceAreaLabels } from '../devices/useDeviceAreaLabels'
 import { areaTextFor, VACUUM_SELECTED_AREAS_KEY } from '../devices/areaNames'
 import { formatNumber } from '../../lib/formatNumber'
 import { DecimalField } from '../../components/DecimalField'
+import type { Device } from '../devices/deviceStore'
 
 const HUE_SATURATION_TOKEN = 'hs'
 
@@ -59,8 +59,8 @@ interface SceneAction {
 
 interface SceneDeviceActionEditorProps {
   action: SceneAction
-  devices: TypedDeviceSummary[]
-  deviceDetailsById: Record<string, TypedDeviceDetail>
+  devices: Device[]
+  deviceDetailsById: Record<string, Device>
   deviceRemoved?: boolean
   onChange: (updates: Partial<SceneAction>) => void
   onRemove: () => void

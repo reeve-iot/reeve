@@ -4,11 +4,11 @@ import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
 import Typography from '@mui/material/Typography'
 
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { DeviceControlPanel } from '../DeviceControlPanel'
 import { DeviceCategory, normalizeDeviceCategory } from '../deviceCategory'
 import { UNAVAILABLE_LABEL, useBasicUnavailable } from './basicAvailability'
 import { COMMAND_FAILURE_COPY } from './commandFailureCopy'
+import type { Device } from '../deviceStore'
 
 const CARD_TITLE = 'Control'
 const NO_CONTROL_COPY = 'This device has no controls to show.'
@@ -20,7 +20,7 @@ const CATEGORIES_WITHOUT_CONTROL: ReadonlySet<string> = new Set([
 ])
 
 export interface BasicDeviceControlCardProps {
-  device: TypedDeviceSummary
+  device: Device
 }
 
 export function BasicDeviceControlCard({ device }: BasicDeviceControlCardProps) {

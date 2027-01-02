@@ -1,3 +1,4 @@
+import { answerDevice } from '../../test/devices'
 import { screen, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -176,7 +177,7 @@ function makeDetail(partial: Record<string, unknown>) {
       overrideMode: null,
     },
     ...partial,
-  } as unknown as Awaited<ReturnType<typeof apiClient.devices.getTypedDevice>>
+  } as unknown as TypedDeviceDetail
 }
 
 const OUTLET_DETAIL = makeDetail({
@@ -213,7 +214,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
 
   it('offers one option per gang instead of the raw channels group entry', async () => {
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [OUTLET_LOGICAL], totalCount: 1 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(OUTLET_DETAIL)
+    answerDevice(OUTLET_DETAIL)
 
     renderForm([capabilityInput], { socket: OUTLET_ID, cap: '' })
     const { listbox } = await openCapabilityPicker()
@@ -225,7 +226,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
 
   it('emits the per-gang canonical key the binding validator accepts', async () => {
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [OUTLET_LOGICAL], totalCount: 1 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(OUTLET_DETAIL)
+    answerDevice(OUTLET_DETAIL)
 
     const { onChange } = renderForm([capabilityInput], { socket: OUTLET_ID, cap: '' })
     const { user, listbox } = await openCapabilityPicker()
@@ -236,7 +237,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
 
   it('keeps a saved vendor key selected beside the canonical keys, with the same note as the automation form', async () => {
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [OUTLET_LOGICAL], totalCount: 1 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(OUTLET_DETAIL)
+    answerDevice(OUTLET_DETAIL)
 
     renderForm([capabilityInput], { socket: OUTLET_ID, cap: 'state_l1' })
     expect(await screen.findByText(/not one of this device's current capabilities/i)).toBeInTheDocument()
@@ -248,7 +249,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
 
   it('shows the note over the input description, and not for a saved channel group key', async () => {
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [OUTLET_LOGICAL], totalCount: 1 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(OUTLET_DETAIL)
+    answerDevice(OUTLET_DETAIL)
     const described = { ...capabilityInput, description: 'Which socket gang to switch' }
 
     const { unmount } = render(<BlueprintInputForm inputs={[described]} values={{ socket: OUTLET_ID, cap: 'state_l1' }} onChange={vi.fn()} />)
@@ -262,7 +263,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
 
   it('shows the canonical key a selection binds', async () => {
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [OUTLET_LOGICAL], totalCount: 1 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(OUTLET_DETAIL)
+    answerDevice(OUTLET_DETAIL)
 
     renderForm([capabilityInput], { socket: OUTLET_ID, cap: 'outlet.channels[2].isOn' })
 
@@ -272,7 +273,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
   it('does not offer stateless scene-controller buttons', async () => {
     const remoteId = '99999999-9999-4999-8999-999999999999'
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [], totalCount: 0 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(makeDetail({
+    answerDevice(makeDetail({
       id: remoteId,
       friendlyName: 'Bedroom Remote',
       deviceType: 'SceneController',
@@ -336,7 +337,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
 
   it('offers only kind-matching capabilities when the input constrains the kind', async () => {
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [], totalCount: 0 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(METERED_OUTLET_DETAIL)
+    answerDevice(METERED_OUTLET_DETAIL)
 
     renderForm([toggleConstrainedInput], { socket: METERED_OUTLET_ID, cap: '' })
     const { listbox } = await openCapabilityPicker()
@@ -348,7 +349,7 @@ describe('BlueprintInputForm – capability selector (DDM #71)', () => {
 
   it('offers every kind when the input does not constrain the kind (read case unchanged)', async () => {
     vi.spyOn(apiClient.logicalDevices, 'list').mockResolvedValue({ items: [], totalCount: 0 })
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue(METERED_OUTLET_DETAIL)
+    answerDevice(METERED_OUTLET_DETAIL)
 
     renderForm([capabilityInput], { socket: METERED_OUTLET_ID, cap: '' })
     const { listbox } = await openCapabilityPicker()

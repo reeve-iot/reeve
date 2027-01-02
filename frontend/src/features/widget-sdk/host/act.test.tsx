@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import { seedDevice, seedDevices } from '../../../test/devices'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -223,18 +224,8 @@ describe('where the criticality of a device comes from', () => {
     return device
   }
 
-  it('uses the cached detail before the cached list and reads nothing', async () => {
-    queryClient.setQueryData(queryKeys.typedDevice(plain), cachedDetail(plain, false))
-    queryClient.setQueryData(queryKeys.typedDevices, [cachedDetail(plain, true)])
-
-    await host().act(typed(plain))
-
-    expect(dialogs).toBe(0)
-    expect(backend.reads).toEqual([])
-  })
-
-  it('uses the cached list entry when there is no detail', async () => {
-    queryClient.setQueryData(queryKeys.typedDevices, [cachedDetail(plain, true)])
+  it('uses a cached entry the list filled', async () => {
+    seedDevices(queryClient, [cachedDetail(plain, true)])
 
     const sent = outcome(host().act(typed(plain)))
     await answer('Cancel')
@@ -245,7 +236,7 @@ describe('where the criticality of a device comes from', () => {
   })
 
   it('lets a cached list entry with a descriptor answer that nothing is critical', async () => {
-    queryClient.setQueryData(queryKeys.typedDevices, [cachedDetail(critical, false)])
+    seedDevices(queryClient, [cachedDetail(critical, false)])
 
     await host().act(typed(critical))
 
@@ -257,7 +248,7 @@ describe('where the criticality of a device comes from', () => {
     ['a single command', typed(critical)],
     ['a batch', batch(critical)],
   ])('reads the detail for %s when the cached list entry carries no descriptor', async (_name, action) => {
-    queryClient.setQueryData(queryKeys.typedDevices, [{ ...detail(critical), availabilityDescriptor: null }])
+    seedDevices(queryClient, [{ ...detail(critical), availabilityDescriptor: null }])
 
     const sent = outcome(host().act(action))
     await answer('Cancel')
@@ -269,10 +260,10 @@ describe('where the criticality of a device comes from', () => {
   })
 
   it.each([
-    ['detail', queryKeys.typedDevice(critical), cachedDetail(critical, true)],
-    ['list entry', queryKeys.typedDevices, [cachedDetail(critical, true)]],
-  ])('asks once from an invalidated cached %s and reads nothing', async (_name, queryKey, cached) => {
-    queryClient.setQueryData(queryKey, cached)
+    ['a single read', () => seedDevice(queryClient, cachedDetail(critical, true))],
+    ['the list', () => seedDevices(queryClient, [cachedDetail(critical, true)])],
+  ])('asks once from an invalidated entry filled by %s and reads nothing', async (_name, seed) => {
+    seed()
     await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, refetchType: 'none' })
     backend.unreadable = true
 
@@ -287,8 +278,7 @@ describe('where the criticality of a device comes from', () => {
 
   it('asks when no cached entry carries a descriptor and the device cannot be read', async () => {
     const undescribed = { ...detail(plain), availabilityDescriptor: null }
-    queryClient.setQueryData(queryKeys.typedDevice(plain), undescribed)
-    queryClient.setQueryData(queryKeys.typedDevices, [undescribed])
+    seedDevice(queryClient, undescribed)
     await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, refetchType: 'none' })
     backend.unreadable = true
 
@@ -296,19 +286,6 @@ describe('where the criticality of a device comes from', () => {
     await answer('Cancel')
 
     expect((await sent).error).toBeInstanceOf(CriticalCommandDeclinedError)
-    expect(backend.commands).toEqual([])
-  })
-
-  it('uses the described list entry when the cached detail carries no descriptor', async () => {
-    queryClient.setQueryData(queryKeys.typedDevice(critical), { ...detail(critical), availabilityDescriptor: null })
-    queryClient.setQueryData(queryKeys.typedDevices, [detail(critical)])
-
-    const sent = outcome(host().act(typed(critical)))
-    await answer('Cancel')
-    await sent
-
-    expect(dialogs).toBe(1)
-    expect(backend.reads).toEqual([])
     expect(backend.commands).toEqual([])
   })
 })

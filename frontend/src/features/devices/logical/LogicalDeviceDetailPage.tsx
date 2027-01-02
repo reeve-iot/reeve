@@ -49,6 +49,8 @@ import { AverageTemperatureSection } from './AverageTemperatureSection'
 import { BasicTileSection } from './BasicTileSection'
 import { DeviceEventHistorySection } from './DeviceEventHistorySection'
 import { TypedDeviceDiagnostics } from './TypedDeviceDiagnostics'
+import { detailOf } from '../deviceStore'
+import { deviceQueryOptions } from '../joinedDeviceRead'
 import { TypedDeviceControls, TypedDeviceSections } from './TypedDeviceSections'
 import { Timestamp } from '../../../lib/Timestamp'
 import { pluralize } from '../../../lib/plural'
@@ -152,11 +154,7 @@ function useLogicalDevicePage() {
     enabled: !!id,
   })
   const roomsQuery = useQuery({ queryKey: queryKeys.rooms, queryFn: ({ signal }) => apiClient.rooms.list(signal) })
-  const typedQuery = useQuery({
-    queryKey: queryKeys.typedDevice(id ?? ''),
-    queryFn: ({ signal }) => apiClient.devices.getTypedDevice(id ?? '', signal),
-    enabled: Boolean(id),
-  })
+  const typedQuery = useQuery({ ...deviceQueryOptions(id ?? ''), enabled: Boolean(id) })
   const historyQuery = useQuery({
     queryKey: queryKeys.deviceHistory(id ?? ''),
     queryFn: ({ signal }) => apiClient.devices.getHistory(id ?? '', undefined, undefined, signal),
@@ -573,18 +571,21 @@ function buildTabs(
     )
   }
   if (showDiagnostics && typedSurface) {
+    const detail = detailOf(typedSurface.typed)
     tabs.push({
       id: 'diagnostics',
       label: 'Diagnostics',
-      content: (
+      content: detail ? (
         <TypedDeviceDiagnostics
-          typed={typedSurface.typed}
+          typed={detail}
           history={typedSurface.history}
           canSendRawCommands={canControl}
           canManage={canManage}
           logicalId={id!}
           logicalFriendlyName={device.friendlyName}
         />
+      ) : (
+        <Typography>Loading…</Typography>
       ),
     })
   }

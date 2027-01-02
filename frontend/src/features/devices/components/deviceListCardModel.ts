@@ -1,7 +1,7 @@
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import type { LogicalDevice } from '../../../contracts/generated/devices'
 import type { PhysicalDeviceSummaryResponse } from '../../../contracts/physicalDevices'
 import { toControlPanelDevice } from '../physical/physicalDeviceAdapter'
+import type { Device } from '../deviceStore'
 
 export interface DeviceListCardModel {
   testId: string
@@ -16,7 +16,7 @@ export interface DeviceListCardModel {
   favouriteDeviceId: string | null
   lastSeenAtUtc: string | null
   canControl: boolean
-  controlDevice: TypedDeviceSummary | null
+  controlDevice: Device | null
   commandLayer: 'logical' | 'physical'
   logicalDeviceId: string
 }
@@ -44,7 +44,7 @@ export function physicalDeviceCardModel(device: PhysicalDeviceSummaryResponse): 
 export function logicalDeviceCardModel(
   device: LogicalDevice,
   roomName: string | null,
-  typed: TypedDeviceSummary | undefined,
+  typed: Device | undefined,
 ): DeviceListCardModel {
   const activeSource = device.sources.find((source) => source.id === device.activeSourceId)
 

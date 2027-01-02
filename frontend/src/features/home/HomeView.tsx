@@ -9,7 +9,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import type { Room } from '../../contracts/generated/home'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import {
@@ -18,7 +17,8 @@ import {
 } from '../devices/basic/BasicDeviceDrawer'
 import { RoomSection } from './RoomSection'
 import { isShownOnStart } from './basicDeviceVisibility'
-import { basicTypedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
+import { basicDeviceListQueryOptions } from '../devices/typedDevicesQuery'
 import { useBasicUnavailableSet } from '../devices/basic/basicAvailability'
 import { HomeSummaryStrip } from './HomeSummaryStrip'
 import { summariseHome } from './homeSummary'
@@ -26,6 +26,7 @@ import { useMainMeters } from '../energy/useMainMeters'
 import { QuickScenes } from './QuickScenes'
 import { formatStartDate, greetingForHour, hourInZone } from './startGreeting'
 import { useHomeTimeZone } from './useHomeTimeZone'
+import type { Device } from '../devices/deviceStore'
 
 const FAVOURITES_TITLE = 'Favourites'
 const UNASSIGNED_TITLE = 'Other'
@@ -39,7 +40,7 @@ const RETRY_LABEL = 'Try again'
 const INITIAL_TILE_BUDGET = 60
 
 export function HomeView() {
-  const devicesQuery = useQuery(basicTypedDevicesQueryOptions)
+  const devicesQuery = useDevices(basicDeviceListQueryOptions)
   const preferencesQuery = useQuery({
     queryKey: queryKeys.userPreferences.me,
     queryFn: ({ signal }) => apiClient.users.getMyPreferences(signal),
@@ -129,7 +130,7 @@ export function HomeView() {
   }, [staleSelection, navigate, locationState, location.pathname, location.search, location.hash])
 
   const handleOpenDevice = useCallback(
-    (device: TypedDeviceSummary, sectionHeadingId: string) => {
+    (device: Device, sectionHeadingId: string) => {
       setOriginSectionHeadingId(sectionHeadingId)
       const ownedToken = readDrawerToken(latestStateRef.current)
       const reusing = ownedToken !== null && ownedToken === pushedTokenRef.current
@@ -358,7 +359,7 @@ const DISMISS_SHIELD_RELEASE_PX = 24
 interface StartSection {
   key: string
   title: string
-  devices: TypedDeviceSummary[]
+  devices: Device[]
 }
 
 interface BudgetedSection extends StartSection {
@@ -376,7 +377,7 @@ function allocateTileBudget(sections: StartSection[]): BudgetedSection[] {
 }
 
 function buildFavouritesSection(
-  devices: TypedDeviceSummary[],
+  devices: Device[],
   favouriteDeviceIds: string[] | undefined,
 ): StartSection | null {
   if (favouriteDeviceIds === undefined || favouriteDeviceIds.length === 0) return null
@@ -385,14 +386,14 @@ function buildFavouritesSection(
 
   const favourites = favouriteDeviceIds
     .map((id) => deviceById.get(id))
-    .filter((device): device is TypedDeviceSummary => device !== undefined)
+    .filter((device): device is Device => device !== undefined)
 
   if (favourites.length === 0) return null
   return { key: 'favourites', title: FAVOURITES_TITLE, devices: favourites }
 }
 
 function buildRoomSections(
-  devices: TypedDeviceSummary[],
+  devices: Device[],
   roomList: Room[] | undefined,
 ): StartSection[] {
   const sections: StartSection[] = []
@@ -401,7 +402,7 @@ function buildRoomSections(
   const roomNameById = new Map(rooms.map((room) => [room.id, room.name]))
 
   const byRoomId = new Map<string, StartSection>()
-  const unassigned: TypedDeviceSummary[] = []
+  const unassigned: Device[] = []
 
   for (const device of devices) {
     const roomId = device.roomId

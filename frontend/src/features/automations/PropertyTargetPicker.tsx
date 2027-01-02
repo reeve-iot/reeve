@@ -5,12 +5,12 @@ import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { UNLISTED_CAPABILITY_NOTE } from '../devices/controls/capabilityRendering'
 import { argumentInWords, propertyChoices, type ChannelAtom, type PropertyChoice } from './propertyTargets'
+import type { Device } from '../devices/deviceStore'
 
 export interface PropertyTargetPickerProps {
-  devices: readonly TypedDeviceSummary[]
+  devices: readonly Device[]
   devicesLoading: boolean
   deviceId: string
   propertyKey: string

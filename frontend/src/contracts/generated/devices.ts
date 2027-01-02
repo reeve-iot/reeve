@@ -699,6 +699,7 @@ export const typedDeviceDetailSchema = z.object({
   pluginTypeId: z.string().nullable().optional(),
   pluginDisplayName: z.string().nullable().optional(),
   locationSubject: deviceLocationSubjectSchema.nullable().optional(),
+  silent: z.boolean().optional(),
   freshnessTtlSecondsOverride: z.number().int().nullable().optional(),
   freshnessTtlSecondsEffective: z.number().int().nullable().optional(),
   retiredAtUtc: z.iso.datetime({ offset: true }).nullable().optional(),
