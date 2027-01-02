@@ -91,8 +91,6 @@ public interface IHelperService
 
     Task<IReadOnlyCollection<HelperDto>> ListAsync(Guid? attachedToLogicalDeviceId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken);
-
     Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken);
 
     Task<HelperValueChange> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken);

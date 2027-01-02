@@ -592,9 +592,6 @@ public sealed partial class HelperService : IHelperService
         }).ToArray();
     }
 
-    public Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyCollection<HelperDto>>([]);
-
     public async Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken) =>
         ChangeOf(id, await _values.SetAsync(id, valueJson, cancellationToken).ConfigureAwait(false));
 

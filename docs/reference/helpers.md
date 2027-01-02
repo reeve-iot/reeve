@@ -60,7 +60,6 @@ is gated on `helpers.manage`.
 | Endpoint | Verb | Notes |
 |---|---|---|
 | `/api/helpers?deviceId=` | GET | Optionally filtered by attached device |
-| `/api/helpers/reading-device/{deviceId}` | GET | Helpers that a rename of the device would stop updating. Stored expressions hold ids, so the list is empty |
 | `/api/helpers/{id}` | GET / PUT / DELETE | PUT updates the display name and config (and, for an expression helper, the expression and debounce). A different `type` (with `valueJson`) or `resultType` is a [type change](#type-change). |
 | `/api/helpers` | POST | Expression helpers supply `expressionBody` (at most 4096 characters), a required `resultType` and optionally `evaluationDebounceMs` |
 | `/api/helpers/{id}/value` | POST | Type-checked against the config |

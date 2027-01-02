@@ -72,28 +72,6 @@ public sealed class HelperServiceTests
             "B -> A closes the A -> B edge that only the database knows about");
     }
 
-    [Fact]
-    public async Task No_helper_is_listed_as_broken_by_a_rename()
-    {
-        await using var fixture = await CycleFixture.CreateAsync(nameof(No_helper_is_listed_as_broken_by_a_rename));
-        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var device = Guid.NewGuid();
-        await using (var seed = new ReeveDbContext(fixture.DbOptions))
-        {
-            LogicalDeviceTestBuilder.AddLogicalDevice(seed, device, "ext-one", "Lamp", "Light", null, DeviceAvailability.Online, now);
-            var helper = new Helper(Guid.NewGuid(), HelperType.ExpressionDerived, "by_id", "by_id", "null", "{}", null, fixture.UserId, now,
-                resultType: "Boolean?");
-            seed.Helpers.Add(helper);
-            seed.HelperExpressionDependencies.Add(
-                new HelperExpressionDependency(Guid.NewGuid(), helper.Id, $"device:{device:N}:light:isOn", now));
-            await seed.SaveChangesAsync();
-        }
-
-        var service = fixture.CreateReplicas(1).Single();
-
-        (await service.ListReadingDeviceAsync(device, CancellationToken.None)).Should().BeEmpty();
-    }
-
     private sealed class FreshContextScopeFactory(string connectionString) : IServiceScopeFactory
     {
         private readonly string _connectionString = connectionString;
