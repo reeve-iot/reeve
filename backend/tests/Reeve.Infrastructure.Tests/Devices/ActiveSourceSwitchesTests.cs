@@ -83,6 +83,22 @@ public sealed class ActiveSourceSwitchesTests
         announced.AlreadyFed.Should().Equal(first);
     }
 
+    [Fact]
+    public async Task What_is_left_at_a_stop_is_fed_although_its_report_was_queued()
+    {
+        var announced = new RecordingSourceSwitches();
+        await using var provider = new ServiceCollection().AddSingleton<IActiveSourceSwitches>(announced).BuildServiceProvider();
+        var waiting = new WaitingSourceSwitches(
+            Guid.NewGuid(), provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, NullLogger.Instance);
+        var device = Guid.NewGuid();
+        waiting.Add(device, statePublished: true);
+
+        await waiting.AnnounceLeftAsync(TimeSpan.FromSeconds(30));
+
+        announced.Announced.Should().Equal(device);
+        announced.AlreadyFed.Should().BeEmpty();
+    }
+
     private sealed class SwitchHome : IAsyncDisposable
     {
         private readonly HelperGraphTestState graph = new();
@@ -131,16 +147,14 @@ public sealed class ActiveSourceSwitchesTests
         public ValueTask DisposeAsync() => Provider.DisposeAsync();
     }
 
-    private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(
-        IServiceProvider provider,
-        string deviceType = "Light")
+    private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(IServiceProvider provider)
     {
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var instanceId = Guid.NewGuid();
-        var main = new DeviceSource(instanceId, "lamp-main", deviceType, null, Now);
-        var backup = new DeviceSource(instanceId, "lamp-backup", deviceType, null, Now);
-        var device = new LogicalDevice(Guid.NewGuid(), deviceType, "Lamp", null, main, Now);
+        var main = new DeviceSource(instanceId, "lamp-main", "Light", null, Now);
+        var backup = new DeviceSource(instanceId, "lamp-backup", "Light", null, Now);
+        var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, main, Now);
         device.AttachSource(backup, Now);
         device.RecordSourceHealth(main.Id, SourceHealth.Online, Now);
         device.RecordSourceHealth(backup.Id, SourceHealth.Online, Now);
@@ -155,11 +169,9 @@ public sealed class ActiveSourceSwitchesTests
 
     private static DeviceCurrentState StateOf(DeviceSource source)
     {
-        CanonicalDevice state = source.DeviceType == "Light"
-            ? new LightDevice(Guid.NewGuid(), source.ExternalId, "Lamp", Online: true, Now, IsOn: true, Brightness: 50)
-            : new SmokeCoDetectorDevice(Guid.NewGuid(), source.ExternalId, "Lamp", Online: true, Now, SmokeDetected: false);
+        var state = new LightDevice(Guid.NewGuid(), source.ExternalId, "Lamp", Online: true, Now, IsOn: true, Brightness: 50);
         return new DeviceCurrentState(
             source.Id, JsonDocument.Parse("{}"), Now, Now,
-            JsonSerializer.SerializeToDocument(state, state.GetType(), JsonSerializerOptions.Web));
+            JsonSerializer.SerializeToDocument(state, JsonSerializerOptions.Web));
     }
 }

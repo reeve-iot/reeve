@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Devices;
@@ -28,7 +29,7 @@ internal sealed partial class WaitingSourceSwitches(Guid instanceId, IServiceSco
 
         try
         {
-            await AnnounceAsync(left).WaitAsync(bound, time);
+            await AnnounceAsync(left with { Fed = FrozenSet<Guid>.Empty }).WaitAsync(bound, time);
         }
         catch (Exception exception)
         {
