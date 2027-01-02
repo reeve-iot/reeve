@@ -198,6 +198,7 @@ public sealed class ReplaceModelScanJobsWithEventsMigrationTests
     {
         var services = new ServiceCollection();
         services.AddHomeAlertFollowers();
+        services.AddBusinessEvent<Reeve.Infrastructure.Administration.UserRemoved>("users.removed");
         services.AddAutomationFollowers();
         await using var registrations = services.BuildServiceProvider();
         var names = registrations.GetServices<BusinessEventType>().ToDictionary(type => type.Payload, type => type.Name);

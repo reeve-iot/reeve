@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102063336_ReplaceModelScanJobsWithEvents";
+    public override string LastMigrationId => "20270102105151_LetCloudExposureOutliveItsPluginInstance";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5862,15 +5862,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Folder");
             });
 
-        modelBuilder.Entity("Reeve.Domain.Entities.AutomationFolder", b =>
-            {
-                b.HasOne("Reeve.Domain.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("CreatedByUserId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Reeve.Domain.Entities.AutomationHold", b =>
             {
                 b.HasOne("Reeve.Domain.Entities.Automation", null)
@@ -6022,12 +6013,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .WithOne()
                     .HasForeignKey("Reeve.Domain.Entities.DeviceCloudExposure", "LogicalDeviceId")
                     .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Reeve.Domain.Entities.PluginInstance", null)
-                    .WithMany()
-                    .HasForeignKey("PluginInstanceId")
-                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
                 b.Navigation("LogicalDevice");

@@ -448,7 +448,11 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<TValue?> GetValueAsync<TValue>(string integrationKey, string settingKey, CancellationToken cancellationToken)
+    public Task<TValue?> GetValueAsync<TValue>(string integrationKey, string settingKey, CancellationToken cancellationToken) =>
+        ReadValueAsync<TValue>(dbContext, integrationKey, settingKey, cancellationToken);
+
+    internal static async Task<TValue?> ReadValueAsync<TValue>(
+        ReeveDbContext dbContext, string integrationKey, string settingKey, CancellationToken cancellationToken)
     {
         var entity = await dbContext.IntegrationSettings.SingleOrDefaultAsync(
             setting => setting.IntegrationKey == integrationKey && setting.SettingKey == settingKey,

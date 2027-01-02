@@ -140,7 +140,6 @@ public sealed class PluginHealthReplicaAttributionTests
 
         return new PluginManagementService(
             db,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
@@ -163,7 +162,7 @@ public sealed class PluginHealthReplicaAttributionTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: view,
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            flows: TestPluginFlows.InProcess(instanceManager), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

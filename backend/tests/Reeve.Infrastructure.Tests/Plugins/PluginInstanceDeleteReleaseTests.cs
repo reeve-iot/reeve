@@ -192,7 +192,6 @@ public sealed class PluginInstanceDeleteReleaseTests : IAsyncDisposable
         var protection = DataProtectionProvider.Create(nameof(PluginInstanceDeleteReleaseTests));
         return new PluginManagementService(
             db,
-            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             manager,
@@ -218,6 +217,6 @@ public sealed class PluginInstanceDeleteReleaseTests : IAsyncDisposable
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             flows: Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
             lifecycleWriter: writer,
-            instanceRemovals: removals, switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            instanceRemovals: removals, oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 }

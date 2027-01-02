@@ -5,4 +5,7 @@ public sealed record MatterBridgeOptions(
     string InstanceId = "matter-bridge-1",
     Guid? BridgeIdentityId = null,
     bool ExposeCoordinators = false,
-    int MediaTicketLifetimeSeconds = 120);
+    int MediaTicketLifetimeSeconds = 120)
+{
+    public const string ConfigSettingKey = "config";
+}

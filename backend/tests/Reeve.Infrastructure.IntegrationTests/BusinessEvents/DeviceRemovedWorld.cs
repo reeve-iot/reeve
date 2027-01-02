@@ -19,6 +19,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Administration;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BusinessEvents;
@@ -29,6 +30,7 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -61,6 +63,8 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
     public ISystemAlertBus Bus { get; } = Substitute.For<ISystemAlertBus>();
 
     public FailingAlertWrite Faults { get; } = new();
+
+    public RecordingSourceSwitches Switches { get; } = new();
 
     public SettableConfigView<OpenAlertState> OpenAlerts { get; } = new();
 
@@ -187,7 +191,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         var instances = Substitute.For<IPluginInstanceManager>();
         return new PluginManagementService(
             db,
-            Substitute.For<IDeviceModelGate>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instances,
@@ -212,7 +215,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(instances),
-            switches: new RecordingSourceSwitches(),
             oauthTokenStore: TestPluginSignIn.Tokens(),
             reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
@@ -263,8 +265,16 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton(HomeConfigs.Default);
         services.AddSingleton<Reeve.Application.Configuration.IDeploymentCapabilities>(Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
         services.AddScoped(provider => WorkflowContextForTests.SharingStoreWith(provider.GetRequiredService<ReeveDbContext>()));
+        services.AddScoped<ReeveWorkflow.Editor.IWorkflowEditorTransaction>(provider => new Reeve.Infrastructure.Automations.Seams.ReeveWorkflowEditorTransaction(
+            provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<WorkflowDbContext>(),
+            new Reeve.Infrastructure.Automations.Seams.WorkflowWriteCompanionSlot()));
+        services.AddBusinessEvent<UserRemoved>("users.removed");
+        services.AddFollower<DevicesDomainGrain, UserRemoved, RemovedUserPresenceDevices>();
+        services.AddFollower<LocationsDomainGrain, UserRemoved, RemovedUserGeofenceSignals>();
         services.AddHomeAlertFollowers();
         services.AddAutomationFollowers();
+        services.AddPluginInstanceFollowers();
+        services.AddSingleton<IActiveSourceSwitches>(Switches);
         services.AddDeviceModelFollowers();
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();

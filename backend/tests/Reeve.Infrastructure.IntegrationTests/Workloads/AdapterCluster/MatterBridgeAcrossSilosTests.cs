@@ -190,6 +190,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
             TestDbContextFactory.DataProtectionProvider,
             provider.GetRequiredService<ILogger<IntegrationSettingsStore>>()));
         services.AddScoped<IIntegrationSettingsStore>(provider => provider.GetRequiredService<IntegrationSettingsStore>());
+        services.AddScoped<Reeve.Infrastructure.Persistence.IUserReferences, Reeve.Infrastructure.Persistence.UserReferences>();
         services.AddScoped<MatterBridgeIntegrationService>();
     }
 

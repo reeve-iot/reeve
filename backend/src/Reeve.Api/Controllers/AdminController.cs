@@ -102,6 +102,10 @@ public sealed class AdminController(IAdministrationService administrationService
         {
             return Conflict(CreateProblemWithCode(StatusCodes.Status409Conflict, "user_owns_resources", exception.Message));
         }
+        catch (BridgeIdentityInUseException exception)
+        {
+            return Conflict(CreateProblemWithCode(StatusCodes.Status409Conflict, "matter_bridge_identity", exception.Message));
+        }
         catch (UnauthorizedAccessException exception)
         {
             return ForbiddenFromPermission(exception);

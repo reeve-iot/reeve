@@ -25,6 +25,8 @@ using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -34,7 +36,6 @@ public sealed class AdministrationService(
     ReeveDbContext dbContext,
     IBusinessEvents events,
     ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb,
-    ReeveWorkflow.Editor.IWorkflowEditorTransaction workflowTransaction,
     IPasswordHasher passwordHasher,
     IPasswordPolicyValidator passwordPolicyValidator,
     IAuthorizationService authorizationService,
@@ -55,7 +56,6 @@ public sealed class AdministrationService(
 
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb = workflowDb;
-    private readonly ReeveWorkflow.Editor.IWorkflowEditorTransaction workflowTransaction = workflowTransaction;
     private readonly IPasswordHasher passwordHasher = passwordHasher;
     private readonly IPasswordPolicyValidator passwordPolicyValidator = passwordPolicyValidator;
     private readonly IAuthorizationService authorizationService = authorizationService;
@@ -371,10 +371,8 @@ public sealed class AdministrationService(
         }
 
         var user = await dbContext.Users
-            .Include(entity => entity.LocalCredential)
             .Include(entity => entity.UserRoles)
                 .ThenInclude(entity => entity.Role)
-            .Include(entity => entity.ExternalIdentityLinks)
             .SingleOrDefaultAsync(entity => entity.Id == userId, cancellationToken)
             ?? throw new UserNotFoundException(userId);
 
@@ -393,47 +391,30 @@ public sealed class AdministrationService(
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if (!await UserRows.LockForDeleteAsync(dbContext, userId, cancellationToken))
+        {
+            throw new UserNotFoundException(userId);
+        }
+
         await EnsureUserOwnsNoSharedResourcesAsync(userId, cancellationToken);
-        var deletedFolderCount = await DeleteAutomationFoldersOfAsync(userId, cancellationToken);
-        await presenceDevices.RemoveInTransactionAsync(userId, cancellationToken);
+        await presenceDevices.EnsureRemovableAsync(userId, cancellationToken);
+        await EnsureMatterBridgeActsForAnotherAsync(user, cancellationToken);
 
-        var deviceAccessOverrides = await dbContext.DeviceAccessOverrides
-            .Where(entity => entity.UserId == userId)
-            .ToListAsync(cancellationToken);
-        dbContext.DeviceAccessOverrides.RemoveRange(deviceAccessOverrides);
-
+        var folderCount = await dbContext.AutomationFolders
+            .CountAsync(folder => folder.CreatedByUserId == userId, cancellationToken);
         var geofenceIds = await dbContext.Geofences
             .Where(entity => entity.UserId == userId)
             .Select(entity => entity.Id)
             .ToListAsync(cancellationToken);
 
-        if (user.LocalCredential is not null)
-        {
-            dbContext.LocalCredentials.Remove(user.LocalCredential);
-        }
-
-        dbContext.ExternalIdentityLinks.RemoveRange(user.ExternalIdentityLinks);
-        dbContext.UserRoles.RemoveRange(user.UserRoles);
         dbContext.Users.Remove(user);
+        events.Raise(dbContext, new UserRemoved(userId, geofenceIds));
         if (geofenceIds.Count > 0)
         {
             events.Raise(dbContext, new ObjectRemoved(HomeObjectKind.Geofence, geofenceIds));
         }
 
-
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.deleted", UsersAuditCategory, $"User '{user.UserName}' deleted.", new { user.Id, user.UserName, DeletedAutomationFolderCount = deletedFolderCount }));
-
-        await dbContext.UserGeofenceSignals
-            .Where(row => row.UserId == userId || geofenceIds.Contains(row.GeofenceId))
-            .ExecuteDeleteAsync(cancellationToken);
-        await dbContext.Geofences
-            .Where(entity => entity.UserId == userId)
-            .ExecuteDeleteAsync(cancellationToken);
-        await using (var workflowScope = await workflowTransaction.BeginAsync(cancellationToken))
-        {
-            await workflowDb.SaveChangesAsync(cancellationToken);
-            await workflowScope.CommitAsync(cancellationToken);
-        }
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.deleted", UsersAuditCategory, $"User '{user.UserName}' deleted.", new { user.Id, user.UserName, DeletedAutomationFolderCount = folderCount }));
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -1357,19 +1338,14 @@ public sealed class AdministrationService(
         }
     }
 
-    private async Task<int> DeleteAutomationFoldersOfAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task EnsureMatterBridgeActsForAnotherAsync(User user, CancellationToken cancellationToken)
     {
-        var folderIds = await dbContext.AutomationFolders
-            .Where(folder => folder.CreatedByUserId == userId)
-            .Select(folder => folder.Id)
-            .ToListAsync(cancellationToken);
-        var folders = new AutomationFolderService(dbContext, workflowDb, workflowTransaction, systemClock);
-        foreach (var folderId in folderIds)
+        var bridge = await IntegrationSettingsStore.ReadValueAsync<MatterBridgeOptions>(
+            dbContext, MatterBridgeWellKnownIds.SettingsKey, MatterBridgeOptions.ConfigSettingKey, cancellationToken);
+        if (bridge?.BridgeIdentityId == user.Id)
         {
-            await folders.DeleteFolderAsync(userId, folderId, cancellationToken);
+            throw new BridgeIdentityInUseException(user.Id, string.IsNullOrWhiteSpace(user.DisplayName) ? user.UserName : user.DisplayName);
         }
-
-        return folderIds.Count;
     }
 
     private async Task EnsureUserOwnsNoSharedResourcesAsync(Guid userId, CancellationToken cancellationToken)

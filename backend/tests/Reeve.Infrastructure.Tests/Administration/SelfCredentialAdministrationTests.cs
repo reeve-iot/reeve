@@ -37,7 +37,7 @@ public sealed class SelfCredentialAdministrationTests : IAsyncDisposable
             .ReturnsForAnyArgs(Task.FromException(new TierGuardReached()));
         return new AdministrationService(
             _dbContext,
-            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), null!, null!, Substitute.For<IPasswordHasher>(), Substitute.For<IPasswordPolicyValidator>(),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), null!, Substitute.For<IPasswordHasher>(), Substitute.For<IPasswordPolicyValidator>(),
             authorization, Substitute.For<ISessionStore>(), Substitute.For<IHubCredentialRevocationNotifier>(),
             Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All,
             Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>(), SignInAudits.Recorded);

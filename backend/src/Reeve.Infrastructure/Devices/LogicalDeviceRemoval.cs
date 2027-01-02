@@ -26,22 +26,6 @@ internal static class LogicalDeviceRemoval
             .Select(meter => meter.Name)
             .ToListAsync(cancellationToken);
 
-    public static bool IsMeterSourceRefusal(ReeveDbContext dbContext, Exception exception) =>
-        exception is DbUpdateException
-        {
-            InnerException: Npgsql.PostgresException
-            {
-                SqlState: Npgsql.PostgresErrorCodes.ForeignKeyViolation or Npgsql.PostgresErrorCodes.RestrictViolation,
-                ConstraintName: { } constraint,
-            },
-        }
-        && string.Equals(constraint, MeterSourceConstraint(dbContext), StringComparison.Ordinal);
-
-    private static string? MeterSourceConstraint(ReeveDbContext dbContext) =>
-        dbContext.Model.FindEntityType(typeof(UtilityMeter))!.GetForeignKeys()
-            .Single(key => key.PrincipalEntityType.ClrType == typeof(LogicalDevice))
-            .GetConstraintName();
-
     public static Task RemoveAsync(ReeveDbContext dbContext, IBusinessEvents events, LogicalDevice device,
         CancellationToken cancellationToken) =>
         RemoveAsync(dbContext, events, [device], cancellationToken);

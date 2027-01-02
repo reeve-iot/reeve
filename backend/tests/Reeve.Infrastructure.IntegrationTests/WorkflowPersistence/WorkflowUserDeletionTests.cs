@@ -32,7 +32,7 @@ public sealed class WorkflowUserDeletionTests
             TestDbContextFactory.DataProtectionProvider,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Integrations.IntegrationSettingsStore>.Instance);
 
-        return new AdministrationService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService,
+        return new AdministrationService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), dbContext.WorkflowStore(), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService,
             Substitute.For<ISessionStore>(), Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), new TestClock(DateTimeOffset.UtcNow),
             new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore),
             new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>(), SignInAudits.Recorded);
@@ -112,37 +112,5 @@ public sealed class WorkflowUserDeletionTests
 
         (await action.Should().ThrowAsync<UserOwnsResourcesException>())
             .Which.Message.Should().Contain("workflow version");
-    }
-
-    [Fact]
-    public async Task Deleting_a_user_deletes_their_automation_folders_and_moves_what_was_filed_in_them_to_the_root()
-    {
-        using var dbContext = TestDbContextFactory.Create(nameof(Deleting_a_user_deletes_their_automation_folders_and_moves_what_was_filed_in_them_to_the_root));
-        var admin = await AddUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId);
-        var doomed = await AddUserAsync(dbContext, "doomed", SeedIds.HouseholdMemberRoleId);
-        var now = DateTimeOffset.UtcNow;
-        var doomedFolder = new AutomationFolder(Guid.NewGuid(), "Mine", null, null, doomed.Id, now);
-        var keptFolder = new AutomationFolder(Guid.NewGuid(), "Admin's", null, null, admin.Id, now);
-        dbContext.AutomationFolders.AddRange(doomedFolder, keptFolder);
-        var filed = SeededWorkflow.New(Guid.NewGuid(), "filed", null, "{}", null, null, true, admin.Id, now, doomedFolder.Id);
-        await dbContext.SeedWorkflowAsync(filed);
-        var automation = new Automation(Guid.NewGuid(), "Filed", null, filed.Id, null, true, false, admin.Id, now, doomedFolder.Id);
-        dbContext.Automations.Add(automation);
-        await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext);
-
-        await service.DeleteUserAsync(admin.Id, doomed.Id);
-
-        (await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == doomed.Id)).Should().BeFalse();
-        (await dbContext.AutomationFolders.AsNoTracking().Select(folder => folder.Id).ToListAsync()).Should().Equal(keptFolder.Id);
-        (await dbContext.Automations.AsNoTracking().SingleAsync(row => row.Id == automation.Id)).FolderId.Should().BeNull();
-        (await dbContext.WorkflowStore().Workflows.AsNoTracking().SingleAsync(row => row.Id == filed.Id)).HostMetadata.Should().BeNull();
-    }
-
-    private sealed class ThrowOnSave : SaveChangesInterceptor
-    {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-            => throw new InvalidOperationException("injected: the host save fails");
     }
 }

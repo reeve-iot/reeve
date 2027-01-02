@@ -296,7 +296,6 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance);
 
         return new AdministrationService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), dbContext.WorkflowStore(),
-            WorkflowContextForTests.TransactionFor(dbContext),
             new Pbkdf2PasswordHasher(),
             new PasswordPolicyValidator(),
             authService,

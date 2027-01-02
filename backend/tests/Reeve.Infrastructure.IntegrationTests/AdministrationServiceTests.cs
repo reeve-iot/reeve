@@ -34,9 +34,8 @@ public sealed class AdministrationServiceTests
         sessionStore ??= Substitute.For<ISessionStore>();
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Integrations.IntegrationSettingsStore>.Instance);
-        return new AdministrationService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService, sessionStore, revocations ?? Substitute.For<IHubCredentialRevocationNotifier>(), clock, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore), new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
-            new Reeve.Infrastructure.Locations.UserPresenceDeviceRemoval(dbContext, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-                NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), SignInAudits.Recorded);
+        return new AdministrationService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), dbContext.WorkflowStore(), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService, sessionStore, revocations ?? Substitute.For<IHubCredentialRevocationNotifier>(), clock, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore), new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
+            new Reeve.Infrastructure.Locations.UserPresenceDeviceRemoval(dbContext), SignInAudits.Recorded);
     }
 
     private static async Task<User> CreateUserAsync(ReeveDbContext dbContext, string userName, Guid roleId, DateTimeOffset now)
@@ -311,10 +310,10 @@ public sealed class AdministrationServiceTests
     }
 
     [Fact]
-    public async Task DeleteUserAsync_removes_the_geofences_the_user_created_and_their_direction_latches()
+    public async Task DeleteUserAsync_removes_the_geofences_the_user_created()
     {
         var changes = Substitute.For<IChangeChannel>();
-        using var dbContext = WatchedDbContext.Create(nameof(DeleteUserAsync_removes_the_geofences_the_user_created_and_their_direction_latches), changes);
+        using var dbContext = WatchedDbContext.Create(nameof(DeleteUserAsync_removes_the_geofences_the_user_created), changes);
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
@@ -322,10 +321,6 @@ public sealed class AdministrationServiceTests
         var school = new Geofence(Guid.NewGuid(), "School", 52.0, 21.0, 100, member.Id);
         var office = new Geofence(Guid.NewGuid(), "Office", 52.1, 21.1, 100, other.Id);
         dbContext.Geofences.AddRange(school, office);
-        dbContext.UserGeofenceSignals.AddRange(
-            new UserGeofenceSignal(other.Id, school.Id, true, clock.UtcNow),
-            new UserGeofenceSignal(member.Id, office.Id, true, clock.UtcNow),
-            new UserGeofenceSignal(other.Id, office.Id, true, clock.UtcNow));
         await dbContext.SaveChangesAsync();
         dbContext.ChangeTracker.Clear();
         var service = CreateService(dbContext);
@@ -336,29 +331,6 @@ public sealed class AdministrationServiceTests
         await changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Geofences)), Arg.Any<CancellationToken>());
         dbContext.ChangeTracker.Clear();
         (await dbContext.Geofences.Select(entity => entity.Id).ToListAsync()).Should().Equal(office.Id);
-        (await dbContext.UserGeofenceSignals.ToListAsync()).Should().ContainSingle()
-            .Which.Should().Match<UserGeofenceSignal>(row => row.UserId == other.Id && row.GeofenceId == office.Id);
-    }
-
-    [Fact]
-    public async Task DeleteUserAsync_removes_the_presence_devices_of_the_user_only()
-    {
-        using var dbContext = TestDbContextFactory.Create(nameof(DeleteUserAsync_removes_the_presence_devices_of_the_user_only));
-        var clock = new TestClock(DateTimeOffset.UtcNow);
-        var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
-        var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
-        var other = await CreateUserAsync(dbContext, "other", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
-        var memberPhone = AddPresenceDevice(dbContext, member.Id, clock.UtcNow);
-        var otherPhone = AddPresenceDevice(dbContext, other.Id, clock.UtcNow);
-        await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext);
-
-        await service.DeleteUserAsync(admin.Id, member.Id);
-
-        dbContext.ChangeTracker.Clear();
-        (await dbContext.LogicalDevices.Where(device => device.Id == memberPhone || device.Id == otherPhone).Select(device => device.Id).ToListAsync())
-            .Should().Equal(otherPhone);
-        (await dbContext.UserPresenceDevices.Select(row => row.UserId).ToListAsync()).Should().Equal(other.Id);
     }
 
     [Fact]
@@ -380,14 +352,39 @@ public sealed class AdministrationServiceTests
         (await dbContext.UserDashboards.AsNoTracking().Select(dashboard => dashboard.Id).ToListAsync()).Should().Equal(kept.Id);
     }
 
-    private static Guid AddPresenceDevice(ReeveDbContext dbContext, Guid userId, DateTimeOffset now)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUserAsync_refuses_the_user_the_matter_bridge_acts_for_until_another_is_chosen(bool enabled)
     {
-        var source = new DeviceSource(SeedIds.SystemPluginInstanceId, $"phone_{userId}_default", nameof(DeviceKind.Phone), null, now);
-        var device = new LogicalDevice(Guid.NewGuid(), nameof(DeviceKind.Phone), "Phone", null, source, now);
-        dbContext.LogicalDevices.Add(device);
-        dbContext.UserPresenceDevices.Add(new UserPresenceDevice(device.Id, userId, DeviceKind.Phone, null));
-        return device.Id;
+        using var dbContext = TestDbContextFactory.Create($"{nameof(DeleteUserAsync_refuses_the_user_the_matter_bridge_acts_for_until_another_is_chosen)}-{enabled}");
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
+        var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
+        var settings = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Integrations.IntegrationSettingsStore>.Instance);
+        await SaveBridgeIdentityAsync(settings, member.Id, enabled, clock.UtcNow);
+        var service = CreateService(dbContext);
+
+        var refused = () => service.DeleteUserAsync(admin.Id, member.Id);
+
+        (await refused.Should().ThrowAsync<BridgeIdentityInUseException>())
+            .Which.Message.Should().Be("The Matter bridge acts for member. Choose another user on the Matter bridge page first.");
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.Users.AnyAsync(user => user.Id == member.Id)).Should().BeTrue();
+
+        await SaveBridgeIdentityAsync(settings, admin.Id, enabled, clock.UtcNow);
+        await service.DeleteUserAsync(admin.Id, member.Id);
+
+        (await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == member.Id)).Should().BeFalse();
     }
+
+    private static Task SaveBridgeIdentityAsync(
+        Reeve.Infrastructure.Integrations.IntegrationSettingsStore settings, Guid identity, bool enabled, DateTimeOffset now) =>
+        settings.SaveValueAsync(
+            Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeWellKnownIds.SettingsKey,
+            Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeOptions.ConfigSettingKey,
+            new Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeOptions(Enabled: enabled, BridgeIdentityId: identity),
+            now, CancellationToken.None);
 
     [Fact]
     public async Task DeleteUserAsync_publishes_user_hint_after_delete_commit()

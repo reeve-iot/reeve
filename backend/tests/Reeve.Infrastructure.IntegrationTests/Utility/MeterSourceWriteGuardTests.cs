@@ -35,6 +35,20 @@ public sealed class MeterSourceWriteGuardTests
     }
 
     [Fact]
+    public async Task A_meter_on_a_device_of_a_removed_plugin_instance_is_refused()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (deviceId, instanceId) = await SeedDeviceAsync(db);
+        await db.PluginInstances.Where(row => row.Id == instanceId).ExecuteDeleteAsync();
+
+        var act = () => Service(db).CreateMeterAsync(Guid.NewGuid(), Request(deviceId));
+
+        (await act.Should().ThrowAsync<UtilityMeterSourceBeingDeletedException>()).Which.Message.Should().Contain("deleted plugin instance");
+        db.ChangeTracker.Clear();
+        (await db.UtilityMeters.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_device_that_another_instance_also_feeds_takes_the_meter_while_one_instance_is_deleted()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
