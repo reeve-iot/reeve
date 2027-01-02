@@ -3,9 +3,18 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.IntegrationTests.Devices;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Following;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Devices.ModelChanges;
+using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Expressions;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 
@@ -50,6 +59,99 @@ public sealed class ReplaceModelScanJobsWithEventsMigrationTests
         changes.Single(change => change.DeviceId == settled).Cause.Should().Be(new ModelChangeCause.Settle());
         (await db.DeviceModelJobs.AsNoTracking().Select(job => job.DeviceId).ToListAsync(TestContext.Current.CancellationToken))
             .Should().Equal(collapsing);
+    }
+
+    [Fact]
+    public async Task A_home_upgraded_with_things_already_wrong_is_judged_by_the_events_the_upgrade_stores()
+    {
+        await using var db = await PreviousAsync(nameof(A_home_upgraded_with_things_already_wrong_is_judged_by_the_events_the_upgrade_stores));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var helper = new Helper(Guid.NewGuid(), HelperType.ExpressionDerived, "warm", "warm", "null", "{}", null, userId, Created,
+            resultType: "Boolean?");
+        helper.SetExpression("${device.Kitchen.light.isOn}", 100, Created);
+        db.Helpers.Add(helper);
+        foreach (var key in ExpressionDependencyWalker.Instance.DependenciesFromSource("${device.Kitchen.light.isOn}"))
+            db.HelperExpressionDependencies.Add(new HelperExpressionDependency(Guid.NewGuid(), helper.Id, key, Created));
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, Created, null);
+        await db.SeedWorkflowAsync(workflow);
+        var freed = new Automation(Guid.NewGuid(), "Repaired", null, workflow.Id, null, true, false, userId, Created, null);
+        var arrival = new Automation(Guid.NewGuid(), "Arrival", null, workflow.Id, null, true, false, userId, Created, null);
+        db.Automations.AddRange(freed, arrival);
+        db.AutomationHolds.Add(new AutomationHold(freed.Id, AutomationDisabledReasons.DeviceRemoved, null, Created));
+        db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), arrival.Id, "GeofenceEnter",
+            $$"""{"geofenceId":"{{Guid.NewGuid()}}"}""", true, Created));
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        db.ChangeTracker.Clear();
+        await DeliverAsync(db);
+
+        (await db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == HelperReferenceAlerts.Kind)
+                .Select(row => row.Message).SingleAsync(TestContext.Current.CancellationToken))
+            .Should().Contain("'warm'").And.Contain("names the device 'Kitchen'");
+        (await db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == MissingReferenceAlerts.AutomationKind)
+                .Select(row => row.Message).SingleAsync(TestContext.Current.CancellationToken))
+            .Should().Contain("'Arrival'");
+        (await db.AutomationHolds.AsNoTracking().CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_upgraded_home_with_nothing_to_judge_stores_no_event()
+    {
+        await using var db = await PreviousAsync(nameof(An_upgraded_home_with_nothing_to_judge_stores_no_event));
+
+        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
+
+        (await db.Set<BusinessEventRow>().CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+    }
+
+    private static async Task DeliverAsync(ReeveDbContext db)
+    {
+        var services = new ServiceCollection();
+        services.AddHomeAlertFollowers();
+        services.AddAutomationFollowers();
+        await using var registrations = services.BuildServiceProvider();
+        var names = registrations.GetServices<BusinessEventType>().ToDictionary(type => type.Payload, type => type.Name);
+        var rows = await db.Set<BusinessEventRow>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+        rows.Should().HaveCount(3);
+        var clock = new TestClock(Created);
+        var events = new IgnoredEvents();
+        var context = new DeliveredIn(db);
+        var workflowDb = db.WorkflowStore();
+        await using var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
+
+        var causes = rows.Single(row => row.Type == names[typeof(AutomationHoldCausesChanged)]);
+        await new HeldAutomationCauses(events, clock).HandleAsync(
+            BusinessEventRegistry.Read<AutomationHoldCausesChanged>(causes.Payload), context, TestContext.Current.CancellationToken);
+        var references = rows.Where(row => row.Type == names[typeof(MissingReferencesChanged)])
+            .Select(row => BusinessEventRegistry.Read<MissingReferencesChanged>(row.Payload)).ToList();
+        var registry = new EfAlertRegistry(db);
+        await new HelperReferenceAlerts(db, registry, clock).SettleAsync(
+            references.Single(happened => happened.Kind == HomeObjectKind.Helper).Ids, TestContext.Current.CancellationToken);
+        await new MissingReferenceAlerts(db, workflowDb, registry, clock)
+            .SettleAsync(HomeObjectKind.Automation,
+                references.Single(happened => happened.Kind == HomeObjectKind.Automation).Ids, TestContext.Current.CancellationToken);
+
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        db.ChangeTracker.Clear();
+    }
+
+    private sealed class IgnoredEvents : IBusinessEvents
+    {
+        public void Raise<TEvent>(ReeveDbContext db, TEvent happened)
+            where TEvent : class
+        {
+        }
+    }
+
+    private sealed class DeliveredIn(ReeveDbContext db) : IEventContext
+    {
+        public ReeveDbContext Database => db;
+
+        public void AfterCommit(Func<CancellationToken, Task> action)
+        {
+        }
     }
 
     private static Task AddJobAsync(ReeveDbContext db, string kind, string state, Guid device, Guid? modelEvent, string[]? changedKeys) =>

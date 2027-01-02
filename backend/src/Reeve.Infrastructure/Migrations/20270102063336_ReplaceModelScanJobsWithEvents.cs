@@ -24,6 +24,24 @@ public partial class _20270102063336_ReplaceModelScanJobsWithEvents : Migration
             WHERE kind IN ('revalidate', 'settle') AND state IN ('queued', 'running'));
 
             DELETE FROM core.device_model_jobs WHERE kind IN ('revalidate', 'settle');
+
+            INSERT INTO core.business_events (id, type, payload, raised_at_utc, attempts, failing_domains)
+            (SELECT gen_random_uuid(), 'references.missing-changed',
+                jsonb_build_object('kind', 'Helper', 'ids', jsonb_agg(DISTINCT "HelperId")), now(), 0, '{}'
+            FROM automation.helper_expression_dependencies
+            HAVING count(*) > 0);
+
+            INSERT INTO core.business_events (id, type, payload, raised_at_utc, attempts, failing_domains)
+            (SELECT gen_random_uuid(), 'references.missing-changed',
+                jsonb_build_object('kind', 'Automation', 'ids', jsonb_agg("Id")), now(), 0, '{}'
+            FROM automation.automations
+            HAVING count(*) > 0);
+
+            INSERT INTO core.business_events (id, type, payload, raised_at_utc, attempts, failing_domains)
+            (SELECT gen_random_uuid(), 'automations.hold-causes-changed',
+                jsonb_build_object('automationIds', jsonb_agg(DISTINCT automation_id)), now(), 0, '{}'
+            FROM automation.automation_holds
+            HAVING count(*) > 0);
             """);
 
         migrationBuilder.DropIndex(
