@@ -94,7 +94,7 @@ export const queryKeys = {
     hardware: ['admin', 'media-plane', 'hardware'] as const,
   },
   storage: {
-    backend: changedBy(['admin', 'storage', 'backend'] as const, 'ObjectStorage'),
+    backend: changedBy(['admin', 'storage', 'backend'] as const, 'ObjectStorage', 'Setting'),
     migration: changedBy(['admin', 'storage', 'migration'] as const, 'ObjectStorage'),
   },
   dashboards: {
@@ -242,6 +242,6 @@ export const queryKeys = {
     pluginInstance: (instanceId: string) =>
       changedBy(['plugin-instance', instanceId] as const, { kind: 'PluginInstance', id: instanceId }),
   },
-  secretStoredValues: changedBy(['secrets', 'stored-values'] as const, 'PluginInstance', 'Setting', 'ObjectStorage'),
+  secretStoredValues: changedBy(['secrets', 'stored-values'] as const, 'PluginInstance', 'Setting', 'ObjectStorage', 'Workload'),
   webhookInvocations: (webhookId: string) => ['webhookInvocations', webhookId] as const,
 }
