@@ -31,6 +31,7 @@ public static class DeviceDetailProjection
             PluginDisplayName: detail.PluginDisplayName)
         {
             Silent = silent,
+            ActiveSourceId = detail.ActiveSourceId,
             BasicTilePreferences = detail.BasicTilePreferences,
             ExcludeFromAverageTemperature = detail.ExcludeFromAverageTemperature,
             LocationSubject = detail.LocationSubject,

@@ -524,13 +524,13 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 (id, _) =>
                 {
                     viewLoads.AddOrUpdate(id, 1, (_, count) => count + 1);
-                    return Task.FromResult(ViewOf(id));
+                    return seededDevices.ContainsKey(id) ? StoredViewOf(id) : Task.FromResult(ViewOf(id));
                 },
                 systemClock, new FakeDeviceView());
             services.AddSingleton(views);
             TypedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
             services.AddSingleton<IActiveSourceSwitches>(scoped => new ActiveSourceSwitches(
-                scoped.GetRequiredService<IServiceScopeFactory>(), LiveStates, TypedFeed,
+                scoped.GetRequiredService<DeviceIngestViewCache>(), LiveStates, TypedFeed,
                 new HelperGraphTestState().Graphs,
                 new RecordingHelperRequests(), TestHelperMetrics.Create(), systemClock,
                 Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
@@ -652,6 +652,14 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
             await db.SaveChangesAsync();
             seededDevices[seeded.DeviceId] = true;
+            if (backup is not null)
+            {
+                LiveStates.Hold(seeded.DeviceId, new HeldSourceState(
+                    backup.SourceId, null,
+                    System.Text.Json.JsonSerializer.Serialize(
+                        State(backup.ExternalId, "seeded", null), System.Text.Json.JsonSerializerOptions.Web),
+                    T0, null, 0));
+            }
         }
 
         public Task ReportAsync(string externalId, string preset, bool? motion = null) =>
@@ -685,6 +693,13 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
         private CameraDevice State(string externalId, string preset, bool? motion) =>
             new(Guid.NewGuid(), externalId, "Camera", Online: true, LastUpdateUtc: systemClock.UtcNow, Motion: motion, PtzPreset: preset);
+
+        private async Task<DeviceIngestView?> StoredViewOf(Guid deviceId)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            return await DeviceIngestView.LoadAsync(
+                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), deviceId, CancellationToken.None);
+        }
 
         private DeviceIngestView? ViewOf(Guid deviceId)
         {

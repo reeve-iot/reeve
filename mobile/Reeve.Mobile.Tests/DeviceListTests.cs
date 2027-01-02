@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Devices;
+using Reeve.Mobile.Core.Services;
 
 namespace Reeve.Mobile.Tests;
 
@@ -82,6 +83,131 @@ public sealed class DeviceListTests
         await fetch;
 
         Changed(rig.Summary(First), Change.State).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_late_push_of_the_source_that_lost_keeps_the_values_of_the_new_one(bool duringTheRead)
+    {
+        var rig = new Rig();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        await rig.LoadAsync(Device(First) with { ActiveSourceId = lost, CapturedAtUtc = Start });
+        var late = new DeviceStateChangedEvent(First, null, Start.AddHours(1), Start.AddHours(1), "Fresh", "Light", LightState(true))
+        {
+            DeviceSourceId = lost,
+        };
+
+        var read = rig.List.ReadDeviceAsync(First);
+        if (duringTheRead)
+        {
+            rig.Updates.RaiseDeviceStateChanged(late);
+        }
+
+        rig.DeviceReads[0].SetResult(TestData.CreateDeviceDetail(First, canControl: true) with
+        {
+            ActiveSourceId = took,
+            CapturedAtUtc = Start.AddHours(-1),
+        });
+        await read;
+        rig.Updates.RaiseDeviceStateChanged(late);
+
+        rig.Summary(First).ActiveSourceId.Should().Be(took);
+        rig.Summary(First).CapturedAtUtc.Should().Be(Start.AddHours(-1));
+    }
+
+    private static DeviceStateChangedEvent Spoken(Guid device, Guid source) =>
+        new(device, null, Start.AddHours(1), Start.AddHours(1), "Fresh", "Light", LightState(true)) { DeviceSourceId = source };
+
+    private static TypedDeviceDetailResponse Read(Guid device, Guid? source) =>
+        TestData.CreateDeviceDetail(device, canControl: true) with { ActiveSourceId = source, CapturedAtUtc = Start };
+
+    [Fact]
+    public async Task A_push_of_a_source_the_copy_does_not_know_is_not_applied_and_the_device_is_read_again()
+    {
+        var rig = new Rig();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        await rig.LoadAsync(Device(First) with { ActiveSourceId = lost });
+
+        rig.Updates.RaiseDeviceStateChanged(Spoken(First, took));
+
+        rig.Summary(First).CapturedAtUtc.Should().NotBe(Start.AddHours(1));
+        rig.DeviceReads.Should().ContainSingle();
+        rig.DeviceReads[0].SetResult(Read(First, took));
+        await rig.ChangedTo(First, took);
+    }
+
+    [Fact]
+    public async Task Pushes_during_the_read_of_the_device_make_one_more_read()
+    {
+        var rig = new Rig();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        await rig.LoadAsync(Device(First) with { ActiveSourceId = lost });
+
+        rig.Updates.RaiseDeviceStateChanged(Spoken(First, took));
+        rig.Updates.RaiseDeviceStateChanged(Spoken(First, took));
+        rig.Updates.RaiseDeviceStateChanged(Spoken(First, took));
+        rig.DeviceReads.Should().ContainSingle();
+        rig.DeviceReads[0].SetResult(Read(First, lost));
+        await rig.DeviceReadsAsync(2);
+        rig.DeviceReads[1].SetResult(Read(First, took));
+
+        await rig.ChangedTo(First, took);
+        rig.DeviceReads.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_push_after_a_failed_read_reads_the_device_again()
+    {
+        var rig = new Rig();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        await rig.LoadAsync(Device(First) with { ActiveSourceId = lost });
+        rig.Updates.RaiseDeviceStateChanged(Spoken(First, took));
+        rig.DeviceReads[0].SetException(new HttpRequestException("down"));
+        await rig.Clock.ArmedAsync(ChangedRead.RepeatAfter, 1);
+        rig.Clock.Advance(ChangedRead.RepeatAfter);
+        await rig.DeviceReadsAsync(2);
+        rig.DeviceReads[1].SetException(new HttpRequestException("down"));
+
+        rig.Updates.RaiseDeviceStateChanged(Spoken(First, took));
+        await rig.DeviceReadsAsync(3);
+        rig.DeviceReads[2].SetResult(Read(First, took));
+
+        await rig.ChangedTo(First, took);
+    }
+
+    [Fact]
+    public async Task A_device_that_comes_back_without_an_active_source_is_read_again()
+    {
+        var rig = new Rig();
+        var only = Guid.NewGuid();
+        await rig.LoadAsync(Device(First) with { ActiveSourceId = null, Availability = "Offline" });
+
+        rig.Updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(First, "Online", Start));
+        rig.Clock.Advance(DeviceList.ReturnsGatheredFor);
+        await rig.DeviceReadsAsync(1);
+        rig.DeviceReads[0].SetResult(Read(First, only));
+
+        await rig.ChangedTo(First, only);
+    }
+
+    [Fact]
+    public async Task Many_devices_that_come_back_at_once_make_one_list_read()
+    {
+        var rig = new Rig();
+        var ids = Enumerable.Range(0, DeviceList.MostReadOneByOne + 3).Select(_ => Guid.NewGuid()).ToArray();
+        await rig.LoadAsync([.. ids.Select(id => Device(id) with { ActiveSourceId = null, Availability = "Offline" })]);
+
+        foreach (var id in ids)
+        {
+            rig.Updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(id, "Online", Start));
+        }
+
+        rig.Clock.Advance(DeviceList.ReturnsGatheredFor);
+        await rig.RequestedAsync(2);
+
+        rig.Requests.Should().HaveCount(2);
+        rig.DeviceReads.Should().BeEmpty();
     }
 
     [Fact]
@@ -505,10 +631,12 @@ public sealed class DeviceListTests
                 {
                     var source = new TaskCompletionSource<TypedDeviceDetailResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
                     DeviceReads.Add(source);
+                    activity.Pulse();
                     return source.Task.WaitAsync(token);
                 },
             };
             List = new DeviceList(Api, Session, Updates, Dispatcher, Clock);
+            List.Changed += _ => activity.Pulse();
         }
 
         public FakeReeveApiClient Api { get; }
@@ -519,7 +647,7 @@ public sealed class DeviceListTests
 
         public FakeMainThreadDispatcher Dispatcher { get; } = new();
 
-        public FakeTimeProvider Clock { get; } = new(Start);
+        public TimerObservingClock Clock { get; } = new(Start);
 
         public DeviceList List { get; }
 
@@ -530,6 +658,10 @@ public sealed class DeviceListTests
         public int MostOpen { get; private set; }
 
         public Task RequestedAsync(int count) => activity.UntilAsync(() => Requests.Count >= count);
+
+        public Task DeviceReadsAsync(int count) => activity.UntilAsync(() => DeviceReads.Count >= count);
+
+        public Task ChangedTo(Guid id, Guid source) => activity.UntilAsync(() => Summary(id).ActiveSourceId == source);
 
         public async Task LoadAsync(params TypedDeviceSummaryResponse[] devices)
         {

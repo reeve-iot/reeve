@@ -22,7 +22,7 @@ internal abstract record DeviceStateMessage
     }
 
     public static DeviceStateMessage Of(
-        DeviceFacts device, SpokenState spoken, DateTimeOffset now, AutomationFreshnessOptions options, bool sessionLost = false)
+        DeviceFacts device, SpokenState spoken, DateTimeOffset now, AutomationFreshnessOptions options)
     {
         var lastSeen = spoken.LastSeenAtUtc;
         var source = device.SourceOf(spoken.SourceId);
@@ -32,8 +32,7 @@ internal abstract record DeviceStateMessage
             ActiveSourceSelection.AvailabilityOf(source?.Health),
             lastSeen,
             now,
-            DeviceFreshnessLabel.ResolveTtl(windowType, options, device.FreshnessTtlSecondsOverride),
-            sessionLost);
+            DeviceFreshnessLabel.ResolveTtl(windowType, options, device.FreshnessTtlSecondsOverride));
         if (!speaksForDevice)
         {
             return new OfSource(new DeviceSourceStateChangedEvent(

@@ -14,7 +14,7 @@ import type {
 import type { PhysicalDeviceDetailResponse, PhysicalDeviceSummaryResponse } from '../../contracts/physicalDevices'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
-import { isDeviceEntry, patchDevice, replayAfterRead } from './deviceStore'
+import { isDeviceEntry, patchDevice, replayAfterRead, type Device } from './deviceStore'
 import { recordPress } from './pressRecord'
 
 type TestSignalRWindow = Window & {
@@ -40,6 +40,14 @@ function patchCache<T>(queryKey: QueryKey, updater: (current: T | undefined) => 
 
 function isOlder(timestamp: string | null | undefined, than: string | null | undefined): boolean {
   return Boolean(timestamp && than && new Date(timestamp) < new Date(than))
+}
+
+function fromAnotherSource(device: Device, event: DeviceStateChangedEvent): boolean {
+  return Boolean(device.activeSourceId && event.deviceSourceId && device.activeSourceId !== event.deviceSourceId)
+}
+
+function readAgain(deviceId: string): void {
+  void queryClient.refetchQueries({ queryKey: queryKeys.typedDevice(deviceId), exact: true }, { cancelRefetch: false })
 }
 
 function updatePhysicalDeviceList(
@@ -184,6 +192,10 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
     })
     recordTestSignalREvent(event.deviceId)
     patchDevice(queryClient, event.deviceId, (device) => {
+      if (fromAnotherSource(device, event)) {
+        readAgain(event.deviceId)
+        return device
+      }
       if (isOlder(event.capturedAtUtc, device.capturedAtUtc)) {
         return typeof event.silent === 'boolean' ? { ...device, silent: event.silent } : device
       }

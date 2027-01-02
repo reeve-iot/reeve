@@ -215,7 +215,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal DeviceService DeviceService(
         ReeveDbContext database, IPluginInstanceManager plugins, ILiveDeviceStates states, SessionLossReader? sessionLoss = null,
-        IConfigView<PluginConfig>? pluginConfig = null)
+        IConfigView<PluginConfig>? pluginConfig = null, DeviceIngestViewCache? ingestViews = null)
     {
         var authorization = Authorization(database);
         return TestDeviceServices.Create(
@@ -226,7 +226,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
             authorization: authorization,
             sessionLoss: sessionLoss,
             liveStates: states,
-            pluginConfig: pluginConfig);
+            pluginConfig: pluginConfig,
+            ingestViews: ingestViews);
     }
 
     internal static (IPluginInstanceManager Manager, IInputPlugin Plugin, List<DeviceCommand> Sent) Plugin(SeededDevice device)

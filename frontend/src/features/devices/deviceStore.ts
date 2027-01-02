@@ -32,7 +32,7 @@ export function deviceOfSummary(summary: TypedDeviceSummary, held: Device | unde
 }
 
 function hasLaterReading(held: Device, summary: TypedDeviceSummary): boolean {
-  if (held.sourceId !== summary.sourceId || !held.capturedAtUtc) return false
+  if (held.activeSourceId !== summary.activeSourceId || !held.capturedAtUtc) return false
   return !summary.capturedAtUtc || new Date(held.capturedAtUtc) > new Date(summary.capturedAtUtc)
 }
 
@@ -82,8 +82,8 @@ export function writeDevice(query: Query<Device>, next: Device): void {
     return
   }
   const shared = replaceEqualDeep(current, next)
+  if (shared === current) return
   const recovered = query.state.status === 'error' && next.details !== undefined
-  if (shared === current && !recovered) return
   query.setState(recovered ? { data: shared, error: null, status: 'success' } : { data: shared })
 }
 

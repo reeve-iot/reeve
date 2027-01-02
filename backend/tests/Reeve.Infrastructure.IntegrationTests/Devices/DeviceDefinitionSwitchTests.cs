@@ -2,14 +2,13 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Devices;
-using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using LightDevice = Reeve.Contracts.Devices.Canonical.LightDevice;
@@ -23,7 +22,7 @@ public sealed class DeviceDefinitionSwitchTests
     private const string IsOn = "light.isOn";
 
     [Fact]
-    public async Task A_source_switch_sends_the_values_of_the_new_source_and_a_read_describes_it()
+    public async Task A_source_switch_publishes_the_values_of_the_new_source_and_a_read_describes_it()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 9, 17, 8, 0, 0, TimeSpan.Zero));
@@ -46,20 +45,21 @@ public sealed class DeviceDefinitionSwitchTests
         await db.SaveChangesAsync();
         device.ActiveSourceId.Should().Be(backup.Id);
 
-        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var sent = new System.Collections.Concurrent.ConcurrentQueue<object>();
-        notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(sent.Enqueue), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        await using var provider = Provider(db, clock, notifier);
+        var typedFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
+        var published = new System.Collections.Concurrent.ConcurrentQueue<(string[] Keys, Guid SourceId)>();
+        typedFeed.SubscribeCanonical((_, state, stamp, _) =>
+        {
+            published.Enqueue(([.. state.Keys], stamp.SourceId));
+            return Task.CompletedTask;
+        });
+        await using var provider = Provider(db, clock, typedFeed);
         clock.UtcNow = now.AddMinutes(1);
 
         await provider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([deviceId]);
 
-        var values = sent.OfType<DeviceStateChangedEvent>().Should().ContainSingle().Subject;
-        values.DeviceSourceId.Should().Be(backup.Id);
-        values.CanonicalState!.Keys.Should().BeEquivalentTo([IsOn]);
-        values.SourceCanonicalState!.Keys.Should().BeEquivalentTo([IsOn]);
-        values.CapturedAtUtc.Should().Be(now);
+        var values = published.Should().ContainSingle().Subject;
+        values.SourceId.Should().Be(backup.Id);
+        values.Keys.Should().BeEquivalentTo([IsOn]);
         var definition = await DeviceDefinitions.ReadAsync(db, clock, deviceId);
         definition.AvailabilityDescriptor!.Capabilities.Select(capability => capability.Key).Should().BeEquivalentTo([IsOn]);
     }
@@ -93,7 +93,7 @@ public sealed class DeviceDefinitionSwitchTests
         definition.AvailabilityDescriptor!.Capabilities.Select(capability => capability.Key).Should().Equal(Brightness);
     }
 
-    private static ServiceProvider Provider(ReeveDbContext db, TestClock clock, IDeviceRealtimeNotifier notifier)
+    private static ServiceProvider Provider(ReeveDbContext db, TestClock clock, InfrastructureTypedDeviceStateFeed typedFeed)
     {
         var connectionString = db.Database.GetConnectionString();
         var services = new ServiceCollection();
@@ -101,9 +101,9 @@ public sealed class DeviceDefinitionSwitchTests
         services.AddScoped(_ => new ReeveDbContext(
             TestContextOptions.Plain(connectionString).Options));
         services.AddSingleton<ISystemClock>(clock);
-        services.AddSingleton(notifier);
-        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new FakeLiveDeviceStates());
-        services.AddActiveSourceSwitches();
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(provider =>
+            new FakeLiveDeviceStates(provider.GetRequiredService<IServiceScopeFactory>()));
+        services.AddActiveSourceSwitches(typedFeed);
         return services.BuildServiceProvider();
     }
 

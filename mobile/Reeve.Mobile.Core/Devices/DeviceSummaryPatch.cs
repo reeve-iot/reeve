@@ -9,6 +9,11 @@ public static class DeviceSummaryPatch
         ArgumentNullException.ThrowIfNull(cached);
         ArgumentNullException.ThrowIfNull(e);
 
+        if (SpokenByAnotherSource(cached.ActiveSourceId, e))
+        {
+            return cached;
+        }
+
         return cached with
         {
             CanonicalState = e.CanonicalState ?? cached.CanonicalState,
@@ -17,6 +22,20 @@ public static class DeviceSummaryPatch
             Freshness = e.Freshness,
             Silent = e.Silent ?? cached.Silent,
         };
+    }
+
+    public static bool SpokenByAnotherSource(Guid? activeSourceId, DeviceStateChangedEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+
+        return activeSourceId is { } held && e.DeviceSourceId is { } spoken && held != spoken;
+    }
+
+    public static bool BringsBackWithoutValues(Guid? activeSourceId, DeviceAvailabilityChangedEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+
+        return activeSourceId is null && string.Equals(e.Availability, "Online", StringComparison.Ordinal);
     }
 
     public static TypedDeviceSummaryResponse Apply(TypedDeviceSummaryResponse cached, DeviceAvailabilityChangedEvent e)

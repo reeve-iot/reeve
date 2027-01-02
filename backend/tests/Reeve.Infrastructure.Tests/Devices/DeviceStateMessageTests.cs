@@ -83,20 +83,12 @@ public sealed class DeviceStateMessageTests
         Sent(Of(device, active, Now.AddHours(-25))).Silent.Should().Be(silent);
     }
 
-    [Fact]
-    public void A_lost_plugin_session_reads_stale()
-    {
-        var sent = Sent(Of(Device("Light"), active, Now, sessionLost: true));
-
-        sent.Freshness.Should().Be("stale");
-    }
-
     private static DeviceStateChangedEvent Sent(DeviceStateMessage message) =>
         message.Should().BeOfType<DeviceStateMessage.OfDevice>().Subject.Event;
 
-    private static DeviceStateMessage Of(DeviceFacts device, Guid speaker, DateTimeOffset? lastSeen, bool sessionLost = false) =>
+    private static DeviceStateMessage Of(DeviceFacts device, Guid speaker, DateTimeOffset? lastSeen) =>
         DeviceStateMessage.Of(
-            device, new SpokenState(speaker, null, null, Now, lastSeen, lastSeen), Now, new AutomationFreshnessOptions(), sessionLost);
+            device, new SpokenState(speaker, null, null, Now, lastSeen, lastSeen), Now, new AutomationFreshnessOptions());
 
     private DeviceFacts Device(
         string deviceType,

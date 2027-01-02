@@ -1,5 +1,6 @@
 using System.Globalization;
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Contracts;
 using Reeve.Contracts.Common;
 using Reeve.Contracts.Devices;
@@ -285,6 +286,8 @@ public sealed class DeviceDetailViewModelTests
         sut.ControlRows.Should().BeEmpty();
         sut.CapabilityOptions.Should().BeEmpty();
 
+        var back = sut.Device! with { Availability = "Online" };
+        apiClient.DeviceHandler = (_, _) => Task.FromResult(back);
         updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UtcNow));
 
         sut.ControlRows.Should().ContainSingle();
@@ -330,6 +333,159 @@ public sealed class DeviceDetailViewModelTests
             ["sensor.temperature"] = new CanonicalCapabilityStateValue(CapabilityKind.Number, Number: 21.5),
         };
         return TestData.CreateDeviceDetail(id, canControl: false) with { AvailabilityDescriptor = descriptor, CanonicalState = state };
+    }
+
+    [Fact]
+    public async Task A_switch_gives_the_open_sheet_the_new_source_and_a_late_push_of_the_old_one_changes_nothing()
+    {
+        var deviceId = Guid.NewGuid();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        var at = new DateTimeOffset(2026, 7, 24, 12, 0, 0, TimeSpan.Zero);
+        var source = lost;
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(CreateReadingDeviceDetail(id) with
+            {
+                ActiveSourceId = source,
+                CapturedAtUtc = source == lost ? at : at.AddHours(-2),
+                Silent = source == took,
+            }),
+        };
+        var updates = new FakeDeviceUpdatesClient();
+        var sut = new DeviceDetailViewModel(
+            apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient),
+            timeProvider: new MutableTimeProvider(at));
+        await sut.LoadAsync(deviceId);
+
+        source = took;
+        updates.RaiseDeviceChanged(deviceId);
+        updates.RaiseDeviceStateChanged(
+            new DeviceStateChangedEvent(deviceId, null, at.AddHours(1), at.AddHours(1), "live") { DeviceSourceId = lost, Silent = false });
+
+        sut.Device!.ActiveSourceId.Should().Be(took);
+        sut.Device.CapturedAtUtc.Should().Be(at.AddHours(-2));
+        sut.Header.Should().Be(DeviceSheetHeader.From(sut.Device, at, silent: true));
+    }
+
+    private static (DeviceDetailViewModel Sheet, FakeDeviceUpdatesClient Updates, List<TaskCompletionSource<TypedDeviceDetailResponse>> Reads)
+        SheetOf(TypedDeviceDetailResponse loaded)
+    {
+        var reads = new List<TaskCompletionSource<TypedDeviceDetailResponse>>();
+        var opened = false;
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (_, _) =>
+            {
+                if (!opened)
+                {
+                    opened = true;
+                    return Task.FromResult(loaded);
+                }
+
+                var read = new TaskCompletionSource<TypedDeviceDetailResponse>();
+                reads.Add(read);
+                return read.Task;
+            },
+        };
+        var updates = new FakeDeviceUpdatesClient();
+        var sheet = new DeviceDetailViewModel(
+            apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient),
+            timeProvider: new MutableTimeProvider(DateTimeOffset.UnixEpoch));
+        return (sheet, updates, reads);
+    }
+
+    private static DeviceStateChangedEvent SpokenBy(Guid device, Guid source) =>
+        new(device, null, DateTimeOffset.UnixEpoch.AddHours(1), DateTimeOffset.UnixEpoch.AddHours(1), "live") { DeviceSourceId = source };
+
+    [Fact]
+    public async Task A_push_of_a_source_the_sheet_does_not_know_reads_the_device_once_and_once_more_after()
+    {
+        var deviceId = Guid.NewGuid();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        var old = CreateReadingDeviceDetail(deviceId) with { ActiveSourceId = lost, CapturedAtUtc = DateTimeOffset.UnixEpoch };
+        var (sheet, updates, reads) = SheetOf(old);
+        await sheet.LoadAsync(deviceId);
+
+        updates.RaiseDeviceStateChanged(SpokenBy(deviceId, took));
+        updates.RaiseDeviceStateChanged(SpokenBy(deviceId, took));
+
+        sheet.Device!.CapturedAtUtc.Should().Be(DateTimeOffset.UnixEpoch);
+        reads.Should().ContainSingle();
+        reads[0].SetResult(old);
+        reads.Should().HaveCount(2);
+        reads[1].SetResult(old with { ActiveSourceId = took });
+        sheet.Device.ActiveSourceId.Should().Be(took);
+        reads.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_push_after_a_failed_read_makes_the_sheet_read_again()
+    {
+        var deviceId = Guid.NewGuid();
+        var (lost, took) = (Guid.NewGuid(), Guid.NewGuid());
+        var old = CreateReadingDeviceDetail(deviceId) with { ActiveSourceId = lost };
+        var time = new FakeTimeProvider();
+        var reads = 0;
+        var activity = new ActivitySignal();
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (_, _) =>
+            {
+                var number = Interlocked.Increment(ref reads);
+                activity.Pulse();
+                return number switch
+                {
+                    1 => Task.FromResult(old),
+                    2 or 3 => Task.FromException<TypedDeviceDetailResponse>(new HttpRequestException("down")),
+                    _ => Task.FromResult(old with { ActiveSourceId = took }),
+                };
+            },
+        };
+        var updates = new FakeDeviceUpdatesClient();
+        var sheet = new DeviceDetailViewModel(
+            apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient),
+            timeProvider: time);
+        await sheet.LoadAsync(deviceId);
+        sheet.PropertyChanged += (_, _) => activity.Pulse();
+        updates.RaiseDeviceStateChanged(SpokenBy(deviceId, took));
+        time.Advance(ChangedRead.RepeatAfter);
+        await activity.UntilAsync(() => reads == 3);
+
+        updates.RaiseDeviceStateChanged(SpokenBy(deviceId, took));
+
+        await activity.UntilAsync(() => sheet.Device!.ActiveSourceId == took);
+    }
+
+    [Fact]
+    public async Task A_sheet_without_an_active_source_reads_the_device_when_it_comes_back()
+    {
+        var deviceId = Guid.NewGuid();
+        var only = Guid.NewGuid();
+        var quiet = CreateReadingDeviceDetail(deviceId) with { ActiveSourceId = null, Availability = "Offline", CanonicalState = null };
+        var (sheet, updates, reads) = SheetOf(quiet);
+        await sheet.LoadAsync(deviceId);
+
+        updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UnixEpoch));
+        reads.Should().ContainSingle();
+        reads[0].SetResult(CreateReadingDeviceDetail(deviceId) with { ActiveSourceId = only });
+
+        sheet.Device!.ActiveSourceId.Should().Be(only);
+        sheet.Device.CanonicalState.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_push_taken_by_a_sheet_without_an_active_source_outlives_an_older_read()
+    {
+        var deviceId = Guid.NewGuid();
+        var quiet = CreateReadingDeviceDetail(deviceId) with { ActiveSourceId = null };
+        var (sheet, updates, reads) = SheetOf(quiet);
+        await sheet.LoadAsync(deviceId);
+        updates.RaiseDeviceChanged(deviceId);
+
+        updates.RaiseDeviceStateChanged(SpokenBy(deviceId, Guid.NewGuid()));
+        reads[0].SetResult(quiet with { ActiveSourceId = Guid.NewGuid(), CapturedAtUtc = DateTimeOffset.UnixEpoch });
+
+        sheet.Device!.CapturedAtUtc.Should().Be(DateTimeOffset.UnixEpoch.AddHours(1));
     }
 
     [Fact]

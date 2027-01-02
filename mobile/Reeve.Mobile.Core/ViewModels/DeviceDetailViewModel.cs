@@ -51,6 +51,8 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private bool rereadOwed;
     private Guid? rowsDeviceId;
     private long stateTicket;
+    private Guid? oldCopyRead;
+    private bool oldCopyAskedAgain;
     private long availabilityTicket;
     private long descriptorTicket;
     private long roomTicket;
@@ -135,6 +137,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     {
         viewEpoch++;
         currentDeviceId = null;
+        oldCopyRead = null;
         fullControlsDevice = null;
         Climate.Flush();
         CancelSettleReread();
@@ -417,6 +420,12 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        if (DeviceSummaryPatch.SpokenByAnotherSource(Device.ActiveSourceId, e))
+        {
+            ReadOldCopy(e.DeviceId);
+            return;
+        }
+
         stateTicket = ++lastTicket;
         listedSilent = e.Silent ?? listedSilent;
         ApplyLiveDevice(Device with
@@ -465,6 +474,39 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
 
         _ = ReadChangedAsync(deviceId);
+    }
+
+    private void ReadOldCopy(Guid deviceId)
+    {
+        if (IsBusy)
+        {
+            rereadOwed = true;
+            return;
+        }
+
+        _ = ReadOldCopyAsync(deviceId);
+    }
+
+    private async Task ReadOldCopyAsync(Guid deviceId)
+    {
+        if (oldCopyRead == deviceId)
+        {
+            oldCopyAskedAgain = true;
+            return;
+        }
+
+        oldCopyRead = deviceId;
+        do
+        {
+            oldCopyAskedAgain = false;
+            await ReadChangedAsync(deviceId);
+        }
+        while (oldCopyAskedAgain && oldCopyRead == deviceId);
+
+        if (oldCopyRead == deviceId)
+        {
+            oldCopyRead = null;
+        }
     }
 
     private async Task ReadChangedAsync(Guid deviceId)
@@ -542,6 +584,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        var back = DeviceSummaryPatch.BringsBackWithoutValues(Device.ActiveSourceId, e);
         availabilityTicket = ++lastTicket;
         Device = Device with
         {
@@ -555,6 +598,10 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
 
         RefreshClimate();
+        if (back)
+        {
+            ReadOldCopy(e.DeviceId);
+        }
     }
 
     private void OnDeviceCommandStatusChanged(DeviceCommandStatusChangedEvent e)
@@ -774,7 +821,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private TypedDeviceDetailResponse MergeReread(TypedDeviceDetailResponse current, TypedDeviceDetailResponse read, long ticket)
     {
         var merged = read;
-        if (stateTicket > ticket)
+        if (stateTicket > ticket && (current.ActiveSourceId is null || read.ActiveSourceId == current.ActiveSourceId))
         {
             merged = merged with
             {
@@ -788,6 +835,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         else
         {
             stateTicket = ticket;
+            listedSilent = read.Silent;
         }
 
         if (availabilityTicket > ticket)

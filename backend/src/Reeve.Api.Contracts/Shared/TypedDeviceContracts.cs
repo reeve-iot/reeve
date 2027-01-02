@@ -30,6 +30,10 @@ public record TypedDeviceSummaryResponse(
     string? PluginTypeId = null,
     string? PluginDisplayName = null)
 {
+    /// <summary>The source whose values these are; a state frame of another source is not about the device.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ActiveSourceId { get; init; }
+
     /// <summary>Whose position this device reports (phone/car/wearable/tracker); null for ordinary devices.</summary>
     public DeviceLocationSubject? LocationSubject { get; init; }
 
@@ -91,6 +95,10 @@ public record TypedDeviceDetailResponse(
     string? PluginTypeId = null,
     string? PluginDisplayName = null)
 {
+    /// <summary>The source whose values these are; a state frame of another source is not about the device.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ActiveSourceId { get; init; }
+
     /// <summary>Whose position this device reports; null for ordinary devices.</summary>
     public DeviceLocationSubject? LocationSubject { get; init; }
 

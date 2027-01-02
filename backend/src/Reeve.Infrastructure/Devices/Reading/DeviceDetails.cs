@@ -162,6 +162,7 @@ public sealed class DeviceDetails(
             pluginTypeId,
             pluginDisplayName)
         {
+            ActiveSourceId = view.ActiveSourceId,
             LocationSubject = home.Access.LocationSubjectOf(record.Id),
             Silent = DeviceFreshnessLabel.IsSilent(
                 record.DeviceType, record.FreshnessTtlSecondsOverride, shown.CapturedAtUtc, home.Now, freshness),

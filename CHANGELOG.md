@@ -13,7 +13,8 @@ Added:
   automations, permissions, plugin status and the like without a reload. The Android app does the same for devices,
   rooms, scenes and favourites, and closes the sheet of a removed device; for that the server must be on 1.8.0 or
   later, so update it first. An older Android app now shows a changed device name, channel name or critical action
-  only at its next read of the device list, up to 15 minutes later.
+  only at its next read of the device list, up to 15 minutes later, and the values of a source that took over from
+  another at that read or with the source's next report.
 - **A new API for custom widgets.** A widget whose manifest names `minSdkVersion` gets `window.reeve`, with live device
   views, commands, history and the theme, and is held to the `capabilities` it declares. Its types and a test mock are
   the npm package `@reeve-iot/widget-sdk`. Widgets without `minSdkVersion` keep the earlier API

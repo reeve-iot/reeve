@@ -132,34 +132,6 @@ public sealed class PluginInstanceOutageTests
     }
 
     [Fact]
-    public async Task The_values_a_lift_pushes_for_a_single_source_device_are_not_later_than_its_availability()
-    {
-        await using var db = await SeedAsync();
-        var client = Substitute.For<IDeviceRealtimeNotifier>();
-        var values = new System.Collections.Concurrent.ConcurrentQueue<DeviceStateChangedEvent>();
-        var availability = new System.Collections.Concurrent.ConcurrentQueue<DeviceAvailabilityChangedEvent>();
-        client.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(values.Enqueue), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
-                return Task.CompletedTask;
-            });
-        client.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(availability.Enqueue), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        await using var provider = CreateProvider(db, availability: client, announcingSwitches: true);
-        await WithOutageAsync(provider, outage => outage.RecordAsync(_instance, CancellationToken.None));
-        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
-        values.Clear();
-        availability.Clear();
-        await WithOutageAsync(provider, outage => outage.LiftAsync(_instance, CancellationToken.None));
-
-        var pushed = values.Should().ContainSingle(e => e.DeviceId == _alone).Subject;
-        var followed = availability.Should().ContainSingle(e => e.DeviceId == _alone).Subject;
-        followed.Availability.Should().Be(nameof(DeviceAvailability.Online));
-        pushed.CapturedAtUtc.Should().BeOnOrBefore(followed.UpdatedAtUtc);
-    }
-
-    [Fact]
     public async Task A_driver_report_during_the_outage_outranks_the_lift()
     {
         await using var db = await SeedAsync();
@@ -445,7 +417,7 @@ public sealed class PluginInstanceOutageTests
 
     private ServiceProvider CreateProvider(
         ReeveDbContext dbContext, DbCommandInterceptor? interceptor = null, IDeviceRealtimeNotifier? availability = null,
-        bool announcingSwitches = false, IReplicaChangeFollower? follower = null)
+        IReplicaChangeFollower? follower = null)
     {
         var connectionString = dbContext.Database.GetConnectionString();
         var services = new ServiceCollection();
@@ -468,8 +440,6 @@ public sealed class PluginInstanceOutageTests
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton<IActiveSourceSwitches, RecordingSourceSwitches>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
-        if (announcingSwitches)
-            services.AddActiveSourceSwitches();
         return services.BuildServiceProvider();
     }
 
