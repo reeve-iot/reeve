@@ -60,13 +60,68 @@ export function shownAt(body: string, position: number, names: ReferenceNames): 
   return character.trim() === '' ? 'a space' : character
 }
 
+export interface TypedName {
+  start: number
+  end: number
+  from: number
+  to: number
+  insert: string
+}
+
+const STRING_OR_VARIABLE = /"(?:[^"\\]|\\.)*"?|\$\{([\p{L}\p{Nd}_. [\]]*)\}/gsu
+const DEVICE_READ = /^(device|deviceRaw)\.([^.[]+)/
+
+const uniqueByKey = (entries: readonly (readonly [string, string])[]) => {
+  const byKey = new Map<string, string | null>()
+  for (const [key, id] of entries) byKey.set(key, byKey.has(key) ? null : id)
+  return byKey
+}
+
+const writtenByName = (nodes: readonly ExpressionAutocompleteNode[]) =>
+  uniqueByKey(nodes.flatMap((node) =>
+    node.reference && node.name !== node.reference && !ID.test(node.name) ? [[node.name, node.reference] as const] : []))
+
+function typedNames(
+  schema: readonly ExpressionAutocompleteNode[],
+  deviceLabels: ReadonlyMap<string, string>,
+): (body: string) => TypedName[] {
+  const devices = { device: writtenByName(childrenOf(schema, 'device')), deviceRaw: writtenByName(childrenOf(schema, 'deviceRaw')) }
+  const helpers = childrenOf(schema, 'helper')
+  const standalone = writtenByName(helpers)
+  const attached = uniqueByKey(helpers.flatMap((node) =>
+    node.reference && node.name === node.reference && node.label ? [[node.label, node.reference] as const] : []))
+
+  const resolve = (path: string): { offset: number; length: number; id: string | null | undefined } | undefined => {
+    const [, root, device = ''] = DEVICE_READ.exec(path) ?? []
+    if (root === 'device' || root === 'deviceRaw') {
+      return { offset: root.length + 1, length: device.length, id: devices[root].get(device) }
+    }
+    const [namespace, first = '', second, ...rest] = path.split('.')
+    if (namespace !== 'helper' || path.includes('[') || rest.length > 0) return undefined
+    const offset = namespace.length + 1
+    const length = path.length - offset
+    if (second === undefined) return { offset, length, id: standalone.get(first) }
+    const owner = ID.test(first) ? deviceLabels.get(first.toLowerCase()) : first
+    return { offset, length, id: attached.get(`${owner} → ${second}`) }
+  }
+
+  return (body) => [...body.matchAll(STRING_OR_VARIABLE)].flatMap((match) => {
+    const [whole, path] = match
+    const read = path === undefined ? undefined : resolve(path)
+    if (!read?.id) return []
+    const from = match.index + '${'.length + read.offset
+    return [{ start: match.index, end: match.index + whole.length, from, to: from + read.length, insert: read.id }]
+  })
+}
+
 export interface ReferenceNames {
+  typed: (body: string) => TypedName[]
   of: (root: string, id: string, followedByPath: boolean) => NamedReference | undefined
   text: (message: string) => string
   dependency: (key: string) => string
 }
 
-const UNNAMED: ReferenceNames = { of: () => undefined, text: (message) => message, dependency: (key) => key }
+const UNNAMED: ReferenceNames = { typed: () => [], of: () => undefined, text: (message) => message, dependency: (key) => key }
 
 export function referenceNames(schema: readonly ExpressionAutocompleteNode[] | undefined): ReferenceNames {
   if (!schema) return UNNAMED
@@ -98,6 +153,7 @@ export function referenceNames(schema: readonly ExpressionAutocompleteNode[] | u
   }
 
   return {
+    typed: typedNames(schema, devices),
     of,
     text: (message) => message.replace(ID_READ, (match, _open, root: string, id: string, path: string) =>
       describe(root, id, path.slice(1)) ?? match),

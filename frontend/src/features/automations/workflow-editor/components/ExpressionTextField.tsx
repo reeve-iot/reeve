@@ -1,8 +1,8 @@
-import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import Box from '@mui/material/Box'
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderText } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap, insertNewline } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, insertNewline, isolateHistory } from '@codemirror/commands'
 import { referenceDecorations } from './referenceDecorations'
 import { problemDecoration } from './problemDecoration'
 import type { ReferenceNames } from '../../../helpers/helperReferences'
@@ -37,6 +37,13 @@ const attributes = (ariaLabel: string, disabled: boolean) => [
   EditorView.editable.of(!disabled),
 ]
 
+function writeIds(view: EditorView, names: ReferenceNames, cursorKeeps: boolean) {
+  const { from, to } = view.state.selection.main
+  const changes = names.typed(view.state.doc.toString())
+    .filter((typed) => !cursorKeeps || to <= typed.start || from >= typed.end)
+  if (changes.length > 0) view.dispatch({ changes, annotations: isolateHistory.of('full') })
+}
+
 const fieldSx = {
   border: 1,
   borderColor: 'divider',
@@ -58,12 +65,15 @@ export default function ExpressionTextField({
 }: ExpressionTextFieldProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const namesRef = useRef(names)
+  const edited = useRef(false)
   const onChangeRef = useRef(onChange)
   const initial = useRef({ value, names, ariaLabel, placeholder, disabled, problemAt })
   const compartments = useRef({ names: new Compartment(), attributes: new Compartment(), placeholder: new Compartment(), problem: new Compartment() })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onChangeRef.current = onChange
+    namesRef.current = names
   })
 
   useEffect(() => {
@@ -71,6 +81,16 @@ export default function ExpressionTextField({
     const { current } = compartments
     const view = new EditorView({
       parent: containerRef.current!,
+      dispatchTransactions: (transactions, target) => {
+        target.update(transactions)
+        const restored = transactions.some((transaction) =>
+          transaction.annotation(fromHost) || transaction.isUserEvent('undo') || transaction.isUserEvent('redo'))
+        const changed = transactions.some((transaction) => transaction.docChanged)
+        if (restored) edited.current = false
+        else if (changed) edited.current = true
+        const moved = changed || transactions.some((transaction) => transaction.selection !== undefined)
+        if (edited.current && moved) writeIds(target, namesRef.current, true)
+      },
       state: EditorState.create({
         doc: start.value,
         selection: { anchor: start.value.length },
@@ -82,6 +102,11 @@ export default function ExpressionTextField({
           current.attributes.of(attributes(start.ariaLabel, start.disabled)),
           current.placeholder.of(placeholderText(start.placeholder)),
           current.problem.of(problemDecoration(start.problemAt)),
+          EditorView.domEventHandlers({
+            blur: (_event, target) => {
+              if (edited.current) writeIds(target, namesRef.current, false)
+            },
+          }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(fromHost))) {
               onChangeRef.current(update.state.doc.toString())
@@ -97,7 +122,7 @@ export default function ExpressionTextField({
     }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const view = viewRef.current
     if (!view || view.state.doc.toString() === value) return
     view.dispatch({

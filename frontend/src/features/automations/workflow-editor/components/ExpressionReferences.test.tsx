@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { render } from '../../../../test/render'
 import { setupUser } from '../../../../test/userEvent'
@@ -115,5 +115,170 @@ describe('references in the expression field', () => {
     const field = await findExpressionField()
     expect(field).toHaveAttribute('contenteditable', 'false')
     expect(field).toHaveAttribute('aria-disabled', 'true')
+  })
+})
+
+const KITCHEN = '1'.repeat(32)
+const LAMP = '2'.repeat(32)
+const ARMED = '3'.repeat(32)
+const AWAY = '4'.repeat(32)
+
+const device = (name: string, reference: string, label = name) =>
+  ({ name, reference, label, type: 'namespace', children: [] })
+
+const helperNodes: ExpressionAutocompleteNode = {
+  name: 'helper',
+  type: 'namespace',
+  children: [
+    { name: 'away', reference: AWAY, label: 'away', type: 'Boolean' },
+    { name: ARMED, reference: ARMED, label: 'Kitchen → armed', type: 'Boolean' },
+  ],
+}
+
+const devices = [
+  device('Kitchen', KITCHEN),
+  device('Kitchen lamp', LAMP),
+  device('5'.repeat(32), '5'.repeat(32), 'Twin (Hall)'),
+  device('6'.repeat(32), '6'.repeat(32), 'Twin (Attic)'),
+]
+
+const home: ExpressionAutocompleteNode[] = [
+  { name: 'device', type: 'namespace', children: devices },
+  { name: 'deviceRaw', type: 'namespace', children: devices },
+  helperNodes,
+]
+
+function Typed({ initial = '', onChange, schema: known = home }: {
+  initial?: string
+  onChange?: (next: string) => void
+  schema?: ExpressionAutocompleteNode[]
+}) {
+  const [value, setValue] = useState(initial)
+  return (
+    <>
+      <ExpressionEditor value={value} onChange={(next) => { setValue(next); onChange?.(next) }} schema={known} previewFn={succeed} debounceMs={0} />
+      <button type="button">elsewhere</button>
+    </>
+  )
+}
+
+async function field() {
+  const user = setupUser()
+  const element = await findExpressionField()
+  await user.click(element)
+  return { user, element }
+}
+
+const typing = (text: string) => text.replaceAll('{', '{{').replaceAll('[', '[[')
+
+describe('a name typed by hand', () => {
+  it.each([
+    ['a standalone helper', '${helper.away}', `\${helper.${AWAY}}`],
+    ['a helper of a device', '${helper.Kitchen.armed}', `\${helper.${ARMED}}`],
+    ['a helper of a device given by id', `\${helper.${KITCHEN}.armed}`, `\${helper.${ARMED}}`],
+    ['a device', '${device.Kitchen.sensor.temperature} > 1', `\${device.${KITCHEN}.sensor.temperature} > 1`],
+    ['raw data of a device', 'jsonPath(${deviceRaw.Kitchen}, "$.a", "Int")', `jsonPath(\${deviceRaw.${KITCHEN}}, "$.a", "Int")`],
+  ])('becomes the id of %s once the reference is left', async (_case, typed, stored) => {
+    const onChange = vi.fn()
+    render(<Typed onChange={onChange} />)
+    const { user, element } = await field()
+
+    await user.type(element, typing(typed))
+
+    expect(expressionText(element)).toBe(stored)
+    expect(onChange).toHaveBeenLastCalledWith(stored)
+  })
+
+  it('stays as typed until the brace closes it, so a longer name can still follow', async () => {
+    render(<Typed />)
+    const { user, element } = await field()
+
+    await user.type(element, typing('${device.Kitchen'))
+    expect(expressionText(element)).toBe('${device.Kitchen')
+    await user.keyboard(' lamp}')
+
+    expect(expressionText(element)).toBe(`\${device.${LAMP}}`)
+  })
+
+  it('waits while the cursor is inside the braces, and converts when it moves out', async () => {
+    render(<Typed />)
+    const { user, element } = await field()
+    await user.type(element, typing('${helper.}'))
+    selectExpressionText(element, '${helper.'.length)
+    await user.paste('away')
+    expect(expressionText(element)).toBe('${helper.away}')
+
+    selectExpressionText(element, '${helper.away}'.length)
+
+    expect(expressionText(element)).toBe(`\${helper.${AWAY}}`)
+  })
+
+  it('is converted when the field loses the focus with the cursor still inside', async () => {
+    render(<Typed />)
+    const { user, element } = await field()
+    await user.type(element, typing('${helper.}'))
+    selectExpressionText(element, '${helper.'.length)
+    await user.paste('away')
+
+    await user.click(screen.getByRole('button', { name: 'elsewhere' }))
+
+    await waitFor(() => expect(expressionText(element)).toBe(`\${helper.${AWAY}}`))
+  })
+
+  it.each([
+    ['a name no object has', '${device.Cellar}'],
+    ['a name two devices share', '${device.Twin}'],
+    ['a helper the device does not have', '${helper.Kitchen.away}'],
+    ['a reference inside a string', '"${helper.away}"'],
+    ['a string with an escaped quote', '"\\" ${helper.away}"'],
+  ])('stays as typed for %s', async (_case, text) => {
+    render(<Typed />)
+    const { user, element } = await field()
+
+    await user.type(element, typing(text))
+    await user.click(screen.getByRole('button', { name: 'elsewhere' }))
+
+    expect(expressionText(element)).toBe(text)
+  })
+
+  it('converts a helper of a device where the schema lists no devices, as in a workflow', async () => {
+    render(<Typed schema={[helperNodes]} />)
+    const { user, element } = await field()
+
+    await user.type(element, typing('${helper.Kitchen.armed} && ${device.Kitchen}'))
+
+    expect(expressionText(element)).toBe(`\${helper.${ARMED}} && \${device.Kitchen}`)
+  })
+
+  it('converts pasted text', async () => {
+    render(<Typed />)
+    const { user, element } = await field()
+
+    await user.paste('${helper.away} && ${device.Kitchen.contact.open}')
+
+    expect(expressionText(element)).toBe(`\${helper.${AWAY}} && \${device.${KITCHEN}.contact.open}`)
+  })
+
+  it('comes back with undo and is not converted again at once', async () => {
+    render(<Typed />)
+    const { user, element } = await field()
+    await user.paste('${helper.away}')
+
+    fireEvent.keyDown(element, { key: 'z', code: 'KeyZ', ctrlKey: true })
+    await user.click(screen.getByRole('button', { name: 'elsewhere' }))
+
+    expect(expressionText(element)).toBe('${helper.away}')
+  })
+
+  it('is left alone in a stored expression that is only looked at', async () => {
+    const onChange = vi.fn()
+    render(<Typed initial="${helper.away} > 1" onChange={onChange} />)
+    const { user, element } = await field()
+    selectExpressionText(element, 0)
+
+    await user.click(screen.getByRole('button', { name: 'elsewhere' }))
+
+    expect(expressionText(element)).toBe('${helper.away} > 1')
+    expect(onChange).not.toHaveBeenCalled()
   })
 })
