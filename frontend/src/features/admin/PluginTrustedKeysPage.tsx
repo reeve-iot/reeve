@@ -43,11 +43,6 @@ export function PluginTrustedKeysPage() {
     enabled: canView,
   })
 
-  const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTrustedKeys })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
-  }
-
   const wasManaged = useRef(managed)
   useEffect(() => {
     if (managed && !wasManaged.current) {
@@ -69,13 +64,11 @@ export function PluginTrustedKeysPage() {
       setNewSignedBy('')
       setNewNote('')
       setValidationError(null)
-      invalidate()
     },
   })
 
   const revokeMutation = useMutation({
     mutationFn: (id: string) => apiClient.pluginTrustedKeys.revoke(id),
-    onSuccess: invalidate,
   })
 
   const addKey = () => {

@@ -9,6 +9,7 @@ import { renderApp, warmUpRoute } from '../../test/render'
 import { buildPluginInstance } from '../../test/fixtures'
 import { server } from '../../test/server'
 import type { PluginInstanceResponse, PluginOperation, PluginTypeResponse } from '../../contracts/generated/plugins'
+import { changesFrom } from '../../test/changes'
 
 const pluginTypeFixture: PluginTypeResponse = {
   pluginTypeId: 'zigbee2mqtt',
@@ -837,6 +838,7 @@ describe('PluginsPage enable switch', () => {
 
     await waitFor(() => expect(screen.getByRole('switch', { name: /enabled|disabled/i })).toBeChecked())
     releaseReread()
+    await changesFrom()('PluginInstance')
     await waitFor(() => expect(reads).toBe(2))
     await waitFor(() => expect(queryClient.isFetching({ queryKey: queryKeys.pluginInstances })).toBe(0))
     expect(screen.getByRole('switch', { name: /enabled|disabled/i })).toBeChecked()
@@ -844,53 +846,6 @@ describe('PluginsPage enable switch', () => {
 })
 
 describe('PluginsPage navigation invalidation', () => {
-  it('invalidates the pluginNavigation query when an instance is enabled/disabled', async () => {
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
-    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture])
-    vi.spyOn(apiClient.plugins, 'setEnabled').mockResolvedValue({ ...pluginInstanceFixture, isEnabled: false })
-
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
-    await renderApp({ path: '/app/admin/plugins' })
-
-    await screen.findByText('My Zigbee Bridge')
-    const toggle = screen.getByRole('switch')
-    await userEvent.click(toggle)
-    await userEvent.click(await screen.findByRole('button', { name: 'Disable' }))
-
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.pluginNavigation })
-    })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.pluginInstances })
-  }, 20000)
-
-  it('invalidates the pluginNavigation query when a new instance is created', async () => {
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
-    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])
-    const createSpy = vi
-      .spyOn(apiClient.plugins, 'createInstance')
-      .mockResolvedValue({ ...pluginInstanceFixture, id: 'new-instance-id' })
-
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
-    await renderApp({ path: '/app/admin/plugins' })
-
-    await userEvent.click(await screen.findByRole('tab', { name: /available plugins/i }))
-    await userEvent.click(await screen.findByRole('button', { name: /add instance/i }))
-
-    const displayName = await screen.findByLabelText(/display name/i)
-    await userEvent.type(displayName, 'My New Bridge')
-    await userEvent.click(screen.getByRole('button', { name: /create instance/i }))
-
-    await waitFor(() => {
-      expect(createSpy).toHaveBeenCalled()
-    })
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.pluginNavigation })
-    })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.pluginInstances })
-  }, 20000)
-
   it('delete confirm explains retained workload volumes + links to Retained data for a deployment-bearing plugin', async () => {
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
     vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture])

@@ -6,6 +6,7 @@ import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import type { PluginMarketplaceDetail, PluginOperation } from '../../contracts/generated/plugins'
 import { PLUGIN_OPERATION_RUNNING_TITLE } from './usePluginOperations'
+import { changesFrom } from '../../test/changes'
 
 const repoId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const instanceId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -157,6 +158,7 @@ describe('PluginMarketplaceDetailPage operation', () => {
     serve('2.0.0', [operation({ phase: 'Done', finishedUtc: '2026-05-20T10:01:00Z' })])
     act(() => { vi.advanceTimersByTime(3000) })
 
+    await changesFrom()('PluginType')
     expect(await screen.findByText(/Currently v2\.0\.0/)).toBeInTheDocument()
     expect(screen.queryByTestId('plugin-operation-running')).not.toBeInTheDocument()
     expect(screen.getByTestId('uninstall-type')).toBeEnabled()

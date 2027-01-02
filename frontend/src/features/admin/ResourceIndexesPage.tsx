@@ -29,7 +29,6 @@ import EditIcon from '@mui/icons-material/Edit'
 import SyncIcon from '@mui/icons-material/Sync'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { ApiError } from '../../lib/http'
 import type {
@@ -63,7 +62,6 @@ function AddIndexDialog({
   const addMutation = useMutation({
     mutationFn: (req: AddResourceIndexRequest) => apiClient.resourceIndexes.addIndex(req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
       handleClose()
     },
   })
@@ -186,7 +184,6 @@ function EditIndexDialog({
     mutationFn: (req: UpdateResourceIndexRequest) =>
       apiClient.resourceIndexes.updateIndex(index!.id, req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
       onClose()
     },
   })
@@ -285,7 +282,6 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
   const addMutation = useMutation({
     mutationFn: () => apiClient.repositoryCredentials.create(request),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositoryCredentials })
       handleClose()
     },
   })
@@ -372,7 +368,6 @@ function RepositoryCredentialsSection({
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.repositoryCredentials.remove(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repositoryCredentials })
       setDeleteTarget(null)
     },
   })
@@ -498,7 +493,6 @@ export function ResourceIndexesPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.resourceIndexes.deleteIndex(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
       setDeleteTarget(null)
     },
   })
@@ -506,16 +500,12 @@ export function ResourceIndexesPage() {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.resourceIndexes.updateIndex(id, { enabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
-    },
   })
 
   async function handleSync(id: string) {
     setSyncingIds((prev) => new Set(prev).add(id))
     try {
       await apiClient.resourceIndexes.syncIndex(id)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
     } finally {
       setSyncingIds((prev) => {
         const next = new Set(prev)

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Accordion from '@mui/material/Accordion'
 import AccordionDetails from '@mui/material/AccordionDetails'
 import AccordionSummary from '@mui/material/AccordionSummary'
@@ -25,7 +25,6 @@ import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParam
 import { formValuesOf } from '../workloads/deployment/workloadParameters'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
 import { errorMessage } from '../workloads/deployment/deploymentErrors'
-import { workloadQueryKeys } from '../workloads/queryKeys'
 import { ApplicationWorkloadSettings, type ApplicationLabels } from '../applications/ApplicationParts'
 import { manifestJsonOf } from '../applications/applicationQueries'
 import { PLUGIN_POOL_WORKLOAD_ID } from './pluginPoolApplications'
@@ -54,16 +53,6 @@ const SETTINGS_FORM_ID = 'pool-deploy-settings'
 
 function poolLabels(poolId: string): ApplicationLabels {
   return { subject: 'pool', testId: `pool-${poolId}`, formTestId: `pool-${poolId}` }
-}
-
-function useInvalidatePools() {
-  const queryClient = useQueryClient()
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
-    void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
-  }
 }
 
 interface Review {
@@ -406,14 +395,12 @@ function renderPoolReview(props: PoolReviewProps) {
 }
 
 export function PoolReplicasDialog({ pool, onClose }: { pool: PluginPoolResponse; onClose: () => void }) {
-  const invalidate = useInvalidatePools()
   const [text, setText] = useState(String(pool.replicas))
   const replicas = parseReplicas(text)
 
   const mutation = useMutation({
     mutationFn: (count: number) => apiClient.pluginPools.change(pool.id, { replicas: count }),
     onSuccess: () => {
-      invalidate()
       onClose()
     },
   })
@@ -536,7 +523,6 @@ export function PoolApplicationSection({
   applicationsLoaded: boolean
   canManage: boolean
 }) {
-  const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
   const [confirmingStop, setConfirmingStop] = useState(false)
   const operationsOn = useIsCapabilityOn('workloadOperations')
@@ -545,7 +531,6 @@ export function PoolApplicationSection({
 
   const enabledMutation = useMutation({
     mutationFn: (target: Application) => apiClient.applications.setEnabled(target.id, !target.enabled),
-    onSuccess: invalidate,
     onSettled: () => setConfirmingStop(false),
   })
 
@@ -619,7 +604,6 @@ export function PoolApplicationSection({
             workload={workload}
             manifestJson={manifestJson}
             labels={labels}
-            onChanged={invalidate}
             showDescriptions
           />
         </>
@@ -644,7 +628,6 @@ export function PoolsUpdateSection({ applications }: { applications: Application
     queryFn: ({ signal }) => apiClient.pluginPools.updatePreview(signal),
     enabled: applications.length > 0 && !updatingTo,
     retry: false,
-    refetchInterval: 30_000,
   })
   const preview = previewQuery.data
   const reviewable = applications.length > 0 && !updatingTo && !previewQuery.error && preview != null && !preview.automatic
@@ -725,7 +708,6 @@ function PoolsUpdateDialog({
   preview: PluginPoolsUpdatePreviewResponse
   onClose: () => void
 }) {
-  const invalidate = useInvalidatePools()
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
@@ -742,7 +724,6 @@ function PoolsUpdateDialog({
         })),
       }),
     onSuccess: () => {
-      invalidate()
       onClose()
     },
   })

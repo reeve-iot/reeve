@@ -28,7 +28,6 @@ import DeleteIcon from '@mui/icons-material/Delete'
 import LaunchIcon from '@mui/icons-material/Launch'
 import SyncIcon from '@mui/icons-material/Sync'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { ApiError } from '../../lib/http'
 import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
@@ -65,7 +64,6 @@ function AddRepoDialog({ open, onClose }: AddRepoDialogProps) {
   const addMutation = useMutation({
     mutationFn: (req: AddPluginRepositoryRequest) => apiClient.pluginRepositories.add(req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
       handleClose()
     },
   })
@@ -204,7 +202,6 @@ export function PluginRepositoriesPage() {
     mutationFn: (id: string) => apiClient.pluginRepositories.sync(id),
     onSuccess: () => {
       setSyncError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
     },
     onError: (err: Error, id) => {
       setSyncError({ id, message: err.message })
@@ -214,7 +211,6 @@ export function PluginRepositoriesPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.pluginRepositories.remove(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
       setDeleteId(null)
     },
   })

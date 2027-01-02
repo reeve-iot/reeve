@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -63,7 +63,6 @@ const ECOSYSTEM_GUIDES: EcosystemGuide[] = [
 ]
 
 export function MatterBridgeSetupHelpPage() {
-  const queryClient = useQueryClient()
   const pairingOn = useIsCapabilityOn('matterPairing')
   const canManage = useCanManageIntegrations()
   const identityQuery = useQuery({
@@ -83,8 +82,6 @@ export function MatterBridgeSetupHelpPage() {
     mutationFn: (bridgeIdentityId: string) => apiClient.matterBridge.updateIdentity({ bridgeIdentityId }),
     onSuccess: () => {
       setSelected(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.identity })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.devices })
     },
   })
 

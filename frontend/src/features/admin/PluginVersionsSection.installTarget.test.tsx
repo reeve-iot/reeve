@@ -9,6 +9,7 @@ import { buildPluginInstance, buildUser } from '../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../test/render'
 import type { PluginMarketplaceDetail, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 import { driveToDeploy, stubWizardEndpoints } from './__testutils__/wizard'
+import { changesFrom } from '../../test/changes'
 
 const repoId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const manifestJson = JSON.stringify({
@@ -64,6 +65,7 @@ describe('PluginVersionsSection — the install target while the dialog is open'
     await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    await changesFrom()('PluginType')
     await waitFor(() => expect(detailSpy.mock.calls.length).toBeGreaterThan(1))
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByTestId('version-action-2.0.0')).toHaveTextContent('Installed'))

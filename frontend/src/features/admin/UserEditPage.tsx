@@ -47,7 +47,6 @@ import DeleteIcon from '@mui/icons-material/Delete'
 import ScheduleIcon from '@mui/icons-material/Schedule'
 
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
@@ -132,8 +131,6 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
         localWindows.map((w) => ({ dayOfWeek: w.dayOfWeek, startTime: w.startTime, endTime: w.endTime })),
       ),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userDeviceTimeWindows(userId, deviceId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userDeviceAccess(userId) })
       onClose()
     },
   })
@@ -358,8 +355,6 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
         localWindows.map((w) => ({ dayOfWeek: w.dayOfWeek, startTime: w.startTime, endTime: w.endTime })),
       ),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userSceneTimeWindows(userId, sceneId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userSceneAccess(userId) })
       onClose()
     },
   })
@@ -1160,16 +1155,10 @@ export function UserEditPage() {
         email: payload.email || null,
         password: payload.password || null,
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
-    },
   })
 
   const updateUserRolesMutation = useMutation({
     mutationFn: (roleIds: string[]) => apiClient.admin.updateUserRoles(userId!, roleIds),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
-    },
   })
 
   const [timeWindowDialog, setTimeWindowDialog] = useState<{ deviceId: string; deviceName: string } | null>(null)
@@ -1177,10 +1166,6 @@ export function UserEditPage() {
   const updateDeviceAccessMutation = useMutation({
     mutationFn: ({ deviceId, mode }: { deviceId: string; mode: string | null }) =>
       apiClient.admin.updateUserDeviceAccess(userId!, deviceId, mode),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userDeviceAccess(userId!) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true })
-    },
   })
 
   const [sceneTimeWindowDialog, setSceneTimeWindowDialog] = useState<{ sceneId: string; sceneName: string } | null>(null)
@@ -1188,9 +1173,6 @@ export function UserEditPage() {
   const updateSceneAccessMutation = useMutation({
     mutationFn: ({ sceneId, mode }: { sceneId: string; mode: string | null }) =>
       apiClient.admin.updateUserSceneAccess(userId!, sceneId, mode),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userSceneAccess(userId!) })
-    },
   })
 
   const tokensQuery = useQuery({
@@ -1239,7 +1221,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setRevokeTokenDialog({ token: null, all: false })
       setTokenActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserTokens(userId!) })
     },
     onError: (error: Error) => {
       setTokenActionError(error.message)
@@ -1251,7 +1232,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setRevokeTokenDialog({ token: null, all: false })
       setTokenActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserTokens(userId!) })
     },
     onError: (error: Error) => {
       setTokenActionError(error.message)
@@ -1287,8 +1267,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setIdentityError(null)
       setUnlinkIdentityDialog(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserSignInMethods(userId!) })
     },
     onError: (error: Error) => {
       setIdentityError(error.message)
@@ -1300,8 +1278,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setIdentityError(null)
       setLinkSubject('')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserSignInMethods(userId!) })
     },
     onError: (error: Error) => {
       setIdentityError(error.message)

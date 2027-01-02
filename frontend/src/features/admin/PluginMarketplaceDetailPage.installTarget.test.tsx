@@ -11,6 +11,7 @@ import type {
   PluginPermissionsResponse,
 } from '../../contracts/generated/plugins'
 import { driveToDeploy, stubWizardEndpoints } from './__testutils__/wizard'
+import { changesFrom } from '../../test/changes'
 
 const repoId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const instanceId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -120,6 +121,7 @@ async function afterTheInstallSettled(
 ) {
   await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
   await installSpy.mock.results[0]!.value
+  await changesFrom()('PluginType')
   await waitFor(() => expect(detailSpy.mock.calls.length).toBeGreaterThan(1))
 }
 

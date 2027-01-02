@@ -7,8 +7,6 @@ import Snackbar from '@mui/material/Snackbar'
 import Stack from '@mui/material/Stack'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
-import { queryKeys } from '../../lib/queryKeys'
 import type { ConfigFlowStep } from '../../contracts/generated/configFlow'
 import type { PluginInstanceResponse } from '../../contracts/generated/plugins'
 import { ConfigFlowDialog } from './ConfigFlowDialog'
@@ -177,7 +175,6 @@ export function InstanceActionButtons({ instance }: InstanceActionButtonsProps) 
           restartFlow={() => apiClient.actionFlow.start(instance.id, actionFlowState.actionId)}
           onClose={() => setActionFlowState(null)}
           onComplete={() => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
           }}
           consent={null}
         />

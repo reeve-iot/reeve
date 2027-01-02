@@ -32,16 +32,13 @@ export function ApplicationWorkloadSettings({
   workload,
   manifestJson,
   labels,
-  onChanged,
   showDescriptions = false,
 }: {
   workload: ApplicationWorkload
   manifestJson: string | null
   labels: ApplicationLabels
-  onChanged: () => void
   showDescriptions?: boolean
 }) {
-  const invalidate = onChanged
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const operationsOn = useIsCapabilityOn('workloadOperations')
@@ -58,7 +55,6 @@ export function ApplicationWorkloadSettings({
       apiClient.workloads.updateParameters(workload.workloadInstanceId, { parameters }),
     onSuccess: () => {
       setSaved(true)
-      invalidate()
     },
     onError: () => setSaved(false),
   })
@@ -119,13 +115,11 @@ export function ApplicationUpdate({
   type,
   workloadId,
   labels,
-  onChanged,
 }: {
   application: Application
   type: ApplicationType | null
   workloadId: string
   labels: ApplicationLabels
-  onChanged: () => void
 }) {
   const [watchedIntentId, setWatchedIntentId] = useState<string | null>(null)
   return (
@@ -147,7 +141,6 @@ export function ApplicationUpdate({
         type={type}
         workloadId={workloadId}
         labels={labels}
-        onChanged={onChanged}
         onWatch={setWatchedIntentId}
       />
     </>
@@ -159,14 +152,12 @@ function ApplicationUpdateNotice({
   type,
   workloadId,
   labels,
-  onChanged,
   onWatch,
 }: {
   application: Application
   type: ApplicationType | null
   workloadId: string
   labels: ApplicationLabels
-  onChanged: () => void
   onWatch: (intentId: string) => void
 }) {
   const permissions = usePermissions()
@@ -234,7 +225,6 @@ function ApplicationUpdateNotice({
       type={type}
       workload={workload}
       labels={labels}
-      onChanged={onChanged}
       onClose={() => setReviewing(false)}
     />
   )
@@ -263,17 +253,14 @@ function UpdateApplicationReview({
   type,
   workload,
   labels,
-  onChanged,
   onClose,
 }: {
   application: Application
   type: ApplicationType
   workload: ApplicationWorkload
   labels: ApplicationLabels
-  onChanged: () => void
   onClose: () => void
 }) {
-  const invalidate = onChanged
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
@@ -305,7 +292,6 @@ function UpdateApplicationReview({
       }),
     onSuccess: () => {
       onClose()
-      invalidate()
     },
   })
 

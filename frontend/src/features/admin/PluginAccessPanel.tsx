@@ -326,9 +326,9 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
   const saveMutation = useMutation({
     mutationFn: (req: UpdatePluginPermissionsRequest) =>
       apiClient.pluginPermissions.update(pluginTypeId, req),
-    onSuccess: async () => {
+    onSuccess: (saved) => {
       setShowNudge(true)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
+      queryClient.setQueryData(queryKeys.pluginPermissions(pluginTypeId), saved)
       setSeededKey(null)
     },
   })

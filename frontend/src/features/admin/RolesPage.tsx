@@ -35,7 +35,6 @@ import FormControl from '@mui/material/FormControl'
 
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
@@ -108,7 +107,6 @@ export function RolesPage() {
     onSuccess: () => {
       setIsDialogOpen(false)
       resetForm()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.roles })
     },
   })
 
@@ -121,7 +119,6 @@ export function RolesPage() {
     onSuccess: () => {
       setIsDialogOpen(false)
       resetForm()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.roles })
     },
   })
 
@@ -133,7 +130,6 @@ export function RolesPage() {
       setIsDeleteDialogOpen(false)
       setRoleToDelete(null)
       setDeleteRoleError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.roles })
     },
     onError: (error: unknown) => {
       const detail = error instanceof ApiError ? error.message : 'Failed to delete role.'

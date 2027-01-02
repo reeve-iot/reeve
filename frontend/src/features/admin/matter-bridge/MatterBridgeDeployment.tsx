@@ -1,5 +1,4 @@
 import Typography from '@mui/material/Typography'
-import { queryKeys } from '../../../lib/queryKeys'
 import {
   SingletonApplicationDeploymentCard,
   type SingletonApplication,
@@ -26,7 +25,6 @@ const BRIDGE: SingletonApplication = {
   removeMessage:
     'Its workload is torn down and every controller loses the bridge until it is deployed again with its previous data restored.',
   purgeLabel: 'Also delete its data. The fabrics are lost and every controller has to commission the bridge again.',
-  statusKey: queryKeys.matterBridge.status,
 }
 
 export function MatterBridgeDeploymentCard() {

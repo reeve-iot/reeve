@@ -95,9 +95,9 @@ export function MatterBridgeOverviewPage() {
 
   const saveMutation = useMutation({
     mutationFn: apiClient.matterBridge.updateConfig,
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.matterBridge.status, saved)
       setDraft(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.status })
     },
   })
 

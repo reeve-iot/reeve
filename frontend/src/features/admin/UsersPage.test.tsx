@@ -13,6 +13,7 @@ import { queryClient } from '../../lib/queryClient'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useAuthStore } from '../auth/authStore'
 import type { CurrentUser } from '../../contracts/generated/identity'
+import { changesFrom } from '../../test/changes'
 
 function renderUsersPage(userPermissions = ['users.manage'], features?: CurrentUser['features']) {
   useAuthStore.setState({
@@ -89,6 +90,7 @@ describe('UsersPage', () => {
 
     await user.click(screen.getByRole('button', { name: /create user/i }))
 
+    await changesFrom()('User')
     await waitFor(() => {
       expect(screen.queryByText(/add new user/i)).not.toBeInTheDocument()
     })
@@ -133,6 +135,7 @@ describe('UsersPage', () => {
     const confirmButton = within(dialog).getByRole('button', { name: /^delete$/i })
     await user.click(confirmButton)
 
+    await changesFrom()('User')
     await waitFor(() => {
       expect(screen.queryAllByText(/sam observer/i)).toHaveLength(0)
     })

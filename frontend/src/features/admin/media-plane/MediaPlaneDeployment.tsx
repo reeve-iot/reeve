@@ -1,5 +1,4 @@
 import Typography from '@mui/material/Typography'
-import { queryKeys } from '../../../lib/queryKeys'
 import {
   SingletonApplicationDeploymentCard,
   type SingletonApplication,
@@ -30,7 +29,6 @@ const PLANE: SingletonApplication = {
   ),
   removeMessage: 'Its workload is torn down and every viewer falls back to the camera plugins until it is deployed again.',
   purgeLabel: 'Also forget its password and ingest secret. A new deployment gets new ones.',
-  statusKey: queryKeys.mediaPlane.status,
 }
 
 export function MediaPlaneDeploymentCard() {

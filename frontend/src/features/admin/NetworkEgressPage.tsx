@@ -73,7 +73,6 @@ function classifyUnblock(reason: string): UnblockAffordance {
 }
 
 function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boolean }) {
-  const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: queryKeys.egress.allowlist,
     queryFn: ({ signal }) => apiClient.egress.listAllowlist(signal),
@@ -96,7 +95,6 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
       setPatternsRaw('')
       setNote('')
       setAddError(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setAddError(error.message),
   })
@@ -105,7 +103,6 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
     mutationFn: (id: string) => apiClient.egress.deleteAllowlistEntry(id),
     onSuccess: async () => {
       setDeleteTarget(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setActionError(error.message),
   })
@@ -115,7 +112,6 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
       apiClient.egress.updateAllowlistEntry(id, { enabled }),
     onSuccess: async () => {
       setActionError(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setActionError(error.message),
   })
@@ -126,7 +122,6 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
     onSuccess: async () => {
       setNoteTarget(null)
       setActionError(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setActionError(error.message),
   })
@@ -389,7 +384,7 @@ function BlockedEgressTab({ canManage }: { canManage: boolean }) {
     onSuccess: async () => {
       setGuardrail(null)
       setUnblockError(null)
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'egress'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'egress', 'blocked'] })
     },
     onError: (error: unknown) => {
       const apiError = error as { status?: number; message?: string }

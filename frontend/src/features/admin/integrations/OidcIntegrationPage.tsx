@@ -20,6 +20,7 @@ import { ManagedCheckbox, ManagedSection, ManagedTextField } from '../../../comp
 import { useAuthStore, useIsFeatureManaged } from '../../auth/authStore'
 import { authorizationEndpointPinsPrompt, normalizeKind, useIntegrationsQuery } from './helpers'
 import { IntegrationHealthCard, IntegrationsPageShell } from './shared'
+import type { IntegrationsResponse } from '../../../contracts/generated/plugins'
 
 interface EditableOidcSettings {
   enabled: boolean
@@ -366,9 +367,8 @@ export function OidcIntegrationPage() {
 
   const updateOidcMutation = useMutation({
     mutationFn: apiClient.integrations.updateOidc,
-    onSuccess: async () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.oidcProviders })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.integrations })
+    onSuccess: (saved) => {
+      queryClient.setQueryData<IntegrationsResponse>(queryKeys.integrations, (held) => held && { ...held, oidc: saved })
       setOidcDraft(null)
       setSavedNotice(true)
     },

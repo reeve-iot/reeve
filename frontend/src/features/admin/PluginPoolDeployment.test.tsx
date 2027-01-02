@@ -18,6 +18,7 @@ import type { WorkloadInstanceDetailResponse } from '../../contracts/generated/w
 import { PluginPoolsPage } from './PluginPoolsPage'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
+import { changesFrom } from '../../test/changes'
 
 const POOL_DEPLOYMENT_JSON = JSON.stringify({
   schemaVersion: 1,
@@ -384,6 +385,7 @@ describe('Deploying a plugin pool', () => {
     expect(recorded.deploys).toEqual([
       { id: 'shed', name: 'Shed pool', replicas: 1, parameters, requirementsFingerprint: 'fingerprint-1' },
     ])
+    await changesFrom()('PluginPool')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /deploy a pool/i })).not.toBeInTheDocument())
     expect(await within(card).findByText('Deploying', { selector: '.MuiChip-label' })).toBeInTheDocument()
   })
@@ -521,6 +523,7 @@ describe('The deployment of a pool', () => {
     render(<PluginPoolsPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Stop Garage pool' }))
+    await changesFrom()('PluginPool')
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop' }))
 
     const start = await screen.findByRole('button', { name: 'Start Garage pool' })
@@ -528,6 +531,7 @@ describe('The deployment of a pool', () => {
       .toBeInTheDocument()
     await user.click(start)
 
+    await changesFrom()('PluginPool')
     await screen.findByRole('button', { name: 'Stop Garage pool' })
     expect(recorded.enabled).toEqual([
       { id: GARAGE_APP_ID, body: { enabled: false } },
@@ -781,6 +785,7 @@ describe("The pools' update", () => {
         ],
       },
     ])
+    await changesFrom()('PluginPool')
     expect(await screen.findByTestId('pools-updating')).toHaveTextContent('version 1.1.0')
   })
 

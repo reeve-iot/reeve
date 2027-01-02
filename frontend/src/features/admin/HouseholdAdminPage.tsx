@@ -26,6 +26,12 @@ import { pluralize } from '../../lib/plural'
 import { useHasAnyPermission } from '../auth/authStore'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { ROOM_ICON_OPTIONS, findRoomIconOption, roomIconElement } from './roomIcons'
+import type { Room } from '../../contracts/generated/home'
+
+function withRooms(rooms: readonly Room[], changed: readonly Room[]): Room[] {
+  const byId = new Map([...rooms, ...changed].map((room) => [room.id, room]))
+  return [...byId.values()]
+}
 
 interface RoomIconPickerProps {
   value: string | null
@@ -118,29 +124,27 @@ export function HouseholdAdminPage() {
       const maxOrder = sortedRooms.length > 0 ? Math.max(...sortedRooms.map((r) => r.sortOrder)) : 0
       return apiClient.rooms.create({ name: payload.name, sortOrder: maxOrder + 10, icon: payload.icon })
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       setNewName('')
       setNewIcon(null)
-      return queryClient.invalidateQueries({ queryKey: queryKeys.rooms })
+      queryClient.setQueryData<Room[]>(queryKeys.rooms, (rooms) => rooms && withRooms(rooms, [created]))
     },
   })
 
   const updateRoomMutation = useMutation({
     mutationFn: ({ roomId, payload }: { roomId: string; payload: { name: string; sortOrder: number; icon: string | null } }) =>
       apiClient.rooms.update(roomId, payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.rooms }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<Room[]>(queryKeys.rooms, (rooms) => rooms && withRooms(rooms, [updated]))
+    },
   })
   const [deleting, setDeleting] = useState<(typeof sortedRooms)[number] | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deleteRoomMutation = useMutation({
     mutationFn: (roomId: string) => apiClient.rooms.delete(roomId),
-    onSuccess: () => {
+    onSuccess: (_result, roomId) => {
       setDeleteOpen(false)
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.rooms }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices }),
-        queryClient.invalidateQueries({ queryKey: ['logical-devices'] }),
-      ])
+      queryClient.setQueryData<Room[]>(queryKeys.rooms, (rooms) => rooms?.filter((room) => room.id !== roomId))
     },
   })
   const isWriting = isReordering || createRoomMutation.isPending || updateRoomMutation.isPending || deleteRoomMutation.isPending
@@ -175,15 +179,15 @@ export function HouseholdAdminPage() {
     setIsReordering(true)
     setReorderError(null)
     try {
-      await Promise.all(
+      const updated = await Promise.all(
         changes.map(({ room, sortOrder }) =>
           apiClient.rooms.update(room.id, { name: room.name, sortOrder, icon: room.icon }),
         ),
       )
+      queryClient.setQueryData<Room[]>(queryKeys.rooms, (rooms) => rooms && withRooms(rooms, updated))
     } catch (error) {
       setReorderError(error instanceof Error ? error.message : 'Could not reorder rooms')
     } finally {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.rooms })
       setIsReordering(false)
     }
   }

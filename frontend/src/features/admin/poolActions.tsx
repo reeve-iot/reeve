@@ -63,9 +63,6 @@ export function usePoolActions({ onDeleted }: { onDeleted?: () => void } = {}) {
     onSuccess: (_result, poolId) => {
       queryClient.setQueryData<PluginPoolResponse[]>(queryKeys.pluginPools, (old) =>
         old?.filter((p) => p.id !== poolId))
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools, refetchType: 'none' })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
       setDeleteTarget(null)
       onDeleted?.()
     },
@@ -86,9 +83,6 @@ export function usePoolActions({ onDeleted }: { onDeleted?: () => void } = {}) {
       change.makeDefault
         ? apiClient.pluginPools.setDefault(change.poolId)
         : apiClient.pluginPools.clearDefault(change.poolId),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
-    },
     onError: () => undefined,
   })
 

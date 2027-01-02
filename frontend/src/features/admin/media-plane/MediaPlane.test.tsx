@@ -347,17 +347,6 @@ describe('MediaPlaneOverviewPage', () => {
     })
   })
 
-  it('re-reads the status after a save', async () => {
-    const status = vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue(STATUS)
-    vi.spyOn(apiClient.mediaPlane, 'updateSwitches').mockResolvedValue(STATUS)
-    wrap(<MediaPlaneOverviewPage />)
-    await screen.findByRole('switch', { name: 'WebRTC' })
-    status.mockClear()
-
-    await userEvent.click(screen.getByRole('switch', { name: 'WebRTC' }))
-    await vi.waitFor(() => expect(status).toHaveBeenCalled())
-  })
-
   it('reports a failed save and leaves the switch where it was', async () => {
     vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue(STATUS)
     vi.spyOn(apiClient.mediaPlane, 'updateSwitches').mockRejectedValue(new Error('gateway timeout'))

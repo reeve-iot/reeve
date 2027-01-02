@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -106,7 +106,6 @@ function OnOffKindSelect({
 }
 
 export function MatterBridgeDevicesPage() {
-  const queryClient = useQueryClient()
   const canManage = useCanManageIntegrations()
   const devicesQuery = useQuery({
     queryKey: queryKeys.matterBridge.devices,
@@ -116,32 +115,20 @@ export function MatterBridgeDevicesPage() {
   const exposureMutation = useMutation({
     mutationFn: ({ id, isExposed }: { id: string; isExposed: boolean }) =>
       apiClient.matterBridge.setDeviceExposure(id, { isExposed }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.devices })
-    },
   })
 
   const nameMutation = useMutation({
     mutationFn: ({ id, exportedName }: { id: string; exportedName: string | null }) =>
       apiClient.matterBridge.setDeviceName(id, { exportedName }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.devices })
-    },
   })
 
   const onOffKindMutation = useMutation({
     mutationFn: ({ id, onOffKind }: { id: string; onOffKind: MatterBridgeOnOffKind | null }) =>
       apiClient.matterBridge.setDeviceOnOffKind(id, { onOffKind }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.devices })
-    },
   })
 
   const resyncMutation = useMutation({
     mutationFn: apiClient.matterBridge.resync,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matterBridge.devices })
-    },
   })
 
   const devices = devicesQuery.data?.devices ?? []
