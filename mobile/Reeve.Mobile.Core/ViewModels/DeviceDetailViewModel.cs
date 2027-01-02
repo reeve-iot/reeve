@@ -248,7 +248,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             IsUsingOfflineData = false;
             await offlineCacheStore.SaveDeviceAsync(new DeviceSnapshot(deviceId, detail, history, DateTimeOffset.UtcNow), cancellationToken);
         }
-        catch (ApiException exception) when (exception.StatusCode == (int)HttpStatusCode.NotFound)
+        catch (ApiException exception) when (exception.IsDeviceNotFound)
         {
             await CloseRemovedAsync(deviceId, epoch);
             return;
@@ -470,20 +470,32 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private async Task ReadChangedAsync(Guid deviceId)
     {
         var epoch = viewEpoch;
+        try
+        {
+            await ChangedRead.OnceMoreAsync(() => ReadShownAsync(deviceId, epoch), timeProvider);
+        }
+        catch (Exception exception)
+        {
+            logger.LogInformation(exception, "Reading changed device {DeviceId} failed; the last known state stands", deviceId);
+        }
+    }
+
+    private async Task ReadShownAsync(Guid deviceId, int epoch)
+    {
+        if (!IsShowing(deviceId, epoch))
+        {
+            return;
+        }
+
         var ticket = ++lastTicket;
         TypedDeviceDetailResponse detail;
         try
         {
             detail = await apiClient.GetDeviceAsync(deviceId);
         }
-        catch (ApiException exception) when (exception.StatusCode == (int)HttpStatusCode.NotFound)
+        catch (ApiException exception) when (exception.IsDeviceNotFound)
         {
             await CloseRemovedAsync(deviceId, epoch);
-            return;
-        }
-        catch (Exception exception)
-        {
-            logger.LogInformation(exception, "Reading changed device {DeviceId} failed; the last known state stands", deviceId);
             return;
         }
 
@@ -885,6 +897,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
 
         Device = detail;
+        rereadTicket = Math.Max(rereadTicket, ticket);
         stateTicket = availabilityTicket = commandLogTicket = ticket;
         commandStatusTickets.Clear();
         ApplyState(detail.State);

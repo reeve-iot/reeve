@@ -108,7 +108,10 @@ public partial class NumberControlRow : DeviceControlRow
         ValueDisplay = reported ? CanonicalValueFormatter.Number(Value, Unit) : CanonicalValueFormatter.Missing;
         Draft = reported ? Value.ToString(CultureInfo.CurrentCulture) : string.Empty;
         ownDraft = Draft;
+        moved = false;
     }
+
+    private bool moved;
 
     partial void OnDraftChanged(string value)
     {
@@ -125,7 +128,18 @@ public partial class NumberControlRow : DeviceControlRow
 
     public override void CarryInputTo(DeviceControlRow next)
     {
-        if (next is NumberControlRow number && !string.Equals(Draft, ownDraft, StringComparison.Ordinal))
+        if (next is not NumberControlRow number)
+        {
+            return;
+        }
+
+        var typed = !string.Equals(Draft, ownDraft, StringComparison.Ordinal);
+        if (moved)
+        {
+            number.Value = number.HasRange ? Math.Clamp(Value, number.Minimum, number.Maximum) : Value;
+        }
+
+        if (typed)
         {
             number.Draft = Draft;
         }
@@ -206,6 +220,7 @@ public partial class NumberControlRow : DeviceControlRow
 
     partial void OnValueChanged(double value)
     {
+        moved = true;
         ValueDisplay = HasReport ? CanonicalValueFormatter.Number(value, Unit) : CanonicalValueFormatter.Missing;
         SeedDraft();
         NotifySteppers();
@@ -251,6 +266,7 @@ public partial class NumberControlRow : DeviceControlRow
     [RelayCommand]
     private Task Commit()
     {
+        moved = false;
         return !IsControllable || send is null ? Task.CompletedTask : send(DeviceCommandValue.Number(Key, Value));
     }
 
@@ -273,6 +289,7 @@ public partial class NumberControlRow : DeviceControlRow
         if (newValue is double reported)
         {
             Value = HasRange ? Math.Clamp(reported, Minimum, Maximum) : reported;
+            moved = false;
         }
 
         HasReport = newValue is not null;

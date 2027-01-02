@@ -312,6 +312,128 @@ public sealed class ChangesFollowingTests
     }
 
     [Fact]
+    public async Task A_failed_read_of_a_changed_device_is_made_once_more()
+    {
+        var rig = await ListRig.LoadedAsync(First);
+        rig.Names[First] = "Reading lamp";
+        rig.FailingReads = 2;
+
+        rig.Updates.RaiseDeviceChanged(First);
+        rig.Clock.Advance(ChangedRead.RepeatAfter);
+        rig.Clock.Advance(ChangedRead.RepeatAfter);
+
+        rig.DeviceReads.Should().Equal(First, First);
+    }
+
+    [Fact]
+    public async Task An_open_sheet_reads_once_more_after_a_failed_read()
+    {
+        var sheet = new SheetRig();
+        await sheet.LoadAsync();
+        sheet.Name = "Reading lamp";
+        sheet.Fault = new HttpRequestException("unreachable");
+
+        sheet.Updates.RaiseDeviceChanged(First);
+        sheet.Clock.Advance(ChangedRead.RepeatAfter);
+
+        sheet.Reads.Should().Be(3);
+        sheet.Sut.Device!.FriendlyName.Should().Be("Reading lamp");
+    }
+
+    [Fact]
+    public async Task A_not_found_answer_that_is_not_the_apis_own_keeps_the_sheet()
+    {
+        var sheet = new SheetRig();
+        await sheet.LoadAsync();
+        sheet.Fault = new ApiException(404, "no such page");
+
+        sheet.Updates.RaiseDeviceChanged(First);
+
+        sheet.Notices.Posted.Should().BeEmpty();
+        sheet.Navigator.Routes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_older_answer_cannot_replace_a_reloaded_sheet()
+    {
+        var sheet = new SheetRig();
+        await sheet.LoadAsync();
+        var older = sheet.Detail(First);
+        var held = sheet.Held = new TaskCompletionSource<TypedDeviceDetailResponse>();
+        sheet.Updates.RaiseDeviceChanged(First);
+        sheet.Name = "Reading lamp";
+        sheet.Updates.RaiseResynchronised();
+
+        held.SetResult(older);
+
+        sheet.Sut.Device!.FriendlyName.Should().Be("Reading lamp");
+    }
+
+    [Fact]
+    public async Task A_number_being_dragged_survives_a_rebuilt_sheet()
+    {
+        var sheet = new SheetRig();
+        await sheet.LoadAsync();
+        sheet.Sut.ControlRows.OfType<NumberControlRow>().Single().Value = 42;
+        sheet.PowerLabel = "Mains";
+
+        sheet.Updates.RaiseDeviceChanged(First);
+
+        sheet.Sut.ControlRows.OfType<NumberControlRow>().Single().Value.Should().Be(42);
+    }
+
+    [Fact]
+    public async Task A_renamed_device_is_placed_again_on_the_devices_screen()
+    {
+        var api = new FakeReeveApiClient();
+        var updates = new FakeDeviceUpdatesClient();
+        var firstName = "Attic";
+        api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
+            [Named(First, firstName), Named(Second, "Cellar")]);
+        api.DeviceHandler = (id, _) => Task.FromResult(TestData.CreateDeviceDetail(id) with { FriendlyName = firstName });
+        using var devices = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        await devices.InitializeAsync();
+        firstName = "Yard";
+
+        updates.RaiseDeviceChanged(First);
+
+        devices.VisibleDevices.Select(device => device.FriendlyName).Should().Equal("Cellar", "Yard");
+    }
+
+    [Fact]
+    public async Task An_older_room_answer_is_dropped()
+    {
+        var api = new FakeReeveApiClient();
+        var updates = new FakeDeviceUpdatesClient();
+        api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
+            [TestData.CreateTypedDeviceSummary(First, Kitchen, "Kitchen", null, null)]);
+        api.RoomsHandler = _ => Task.FromResult<IReadOnlyCollection<RoomResponse>>([TestData.CreateRoom(Kitchen, "Kitchen", 1)]);
+        using var devices = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        await devices.InitializeAsync();
+        var slow = new TaskCompletionSource<IReadOnlyCollection<RoomResponse>>();
+        api.RoomsHandler = _ => slow.Task;
+        updates.RaiseChanged(new ServerChanges().Add(ChangeKind.Room));
+        api.RoomsHandler = _ => Task.FromResult<IReadOnlyCollection<RoomResponse>>([TestData.CreateRoom(Kitchen, "Galley", 1)]);
+        updates.RaiseChanged(new ServerChanges().Add(ChangeKind.Room));
+
+        slow.SetResult([TestData.CreateRoom(Kitchen, "Pantry", 1)]);
+
+        devices.Rooms.Should().ContainSingle().Which.Name.Should().Be("Galley");
+    }
+
+    [Fact]
+    public async Task A_change_that_arrives_while_the_connection_ends_is_dropped()
+    {
+        var rig = await HubRig.StartAsync();
+        rig.Connection.Disposing = () => rig.Connection.RaiseJson("changed", """{"kind":"Room"}""");
+
+        await rig.Client.StopAsync();
+        rig.Clock.Advance(DeviceUpdatesClient.ChangeCollectWindow);
+
+        rig.Changes.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Favourites_changed_elsewhere_are_announced()
     {
         var updates = new FakeDeviceUpdatesClient();
@@ -327,6 +449,9 @@ public sealed class ChangesFollowingTests
 
     private static SceneSummaryResponse Scene(string name) =>
         new(Guid.Parse("cccccccc-0000-0000-0000-000000000001"), name, null, null, null, true, 0, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+
+    private static TypedDeviceSummaryResponse Named(Guid id, string name) =>
+        TestData.CreateTypedDeviceSummary(id, Kitchen, "Kitchen", null, null) with { FriendlyName = name };
 
     private sealed class HubRig
     {
@@ -372,13 +497,23 @@ public sealed class ChangesFollowingTests
                 DeviceHandler = (id, _) =>
                 {
                     DeviceReads.Add(id);
+                    if (FailingReads > 0)
+                    {
+                        FailingReads--;
+                        return Task.FromException<TypedDeviceDetailResponse>(new HttpRequestException("unreachable"));
+                    }
+
                     return Ids.Contains(id)
                         ? Task.FromResult(TestData.CreateDeviceDetail(id) with { FriendlyName = NameOf(id) })
-                        : Task.FromException<TypedDeviceDetailResponse>(new ApiException(404, "gone"));
+                        : Task.FromException<TypedDeviceDetailResponse>(new ApiException(404, "gone", "device.not-found"));
                 },
             };
-            List = new DeviceList(api, new FakeSessionService(), Updates, new FakeMainThreadDispatcher(), new FakeTimeProvider());
+            List = new DeviceList(api, new FakeSessionService(), Updates, new FakeMainThreadDispatcher(), Clock);
         }
+
+        public FakeTimeProvider Clock { get; } = new();
+
+        public int FailingReads { get; set; }
 
         public List<Guid> Ids { get; }
 
@@ -416,14 +551,26 @@ public sealed class ChangesFollowingTests
                 DeviceHandler = (id, _) =>
                 {
                     Reads++;
+                    if (Fault is { } fault)
+                    {
+                        Fault = null;
+                        return Task.FromException<TypedDeviceDetailResponse>(fault);
+                    }
+
+                    if (Held is { } held)
+                    {
+                        Held = null;
+                        return held.Task;
+                    }
+
                     return Removed
-                        ? Task.FromException<TypedDeviceDetailResponse>(new ApiException(404, "gone"))
+                        ? Task.FromException<TypedDeviceDetailResponse>(new ApiException(404, "gone", "device.not-found"))
                         : Task.FromResult(Detail(id));
                 },
                 HistoryHandler = (id, _, _) => Task.FromResult(TestData.CreateHistory(id)),
             };
             Sut = new DeviceDetailViewModel(
-                api, new FakeOfflineCacheStore(), Navigator, Updates, new ViewModeService(new FakeReeveApiClient()), notices: Notices);
+                api, new FakeOfflineCacheStore(), Navigator, Updates, new ViewModeService(new FakeReeveApiClient()), notices: Notices, timeProvider: Clock);
         }
 
         public FakeDeviceUpdatesClient Updates { get; } = new();
@@ -440,11 +587,17 @@ public sealed class ChangesFollowingTests
 
         public bool Removed { get; set; }
 
+        public Exception? Fault { get; set; }
+
+        public TaskCompletionSource<TypedDeviceDetailResponse>? Held { get; set; }
+
+        public FakeTimeProvider Clock { get; } = new();
+
         public int Reads { get; private set; }
 
         public Task LoadAsync() => Sut.LoadAsync(First);
 
-        private TypedDeviceDetailResponse Detail(Guid id) => TestData.CreateDeviceDetail(id, canControl: true) with
+        public TypedDeviceDetailResponse Detail(Guid id) => TestData.CreateDeviceDetail(id, canControl: true) with
         {
             FriendlyName = Name,
             AvailabilityDescriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light,

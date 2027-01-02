@@ -170,6 +170,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         }
 
         await ended.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        DropCollectedChanges();
     }
 
     public async ValueTask DisposeAsync()

@@ -366,11 +366,27 @@ public sealed class DeviceList : IDisposable
         _ = ReadStaleListAsync();
     }
 
-    private async Task ReadStaleListAsync() =>
-        await ((Task)GetAsync()).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    private async Task ReadStaleListAsync()
+    {
+        var forgotten = timesForgotten;
+        await ChangedRead.OnceMoreAsync(() => forgotten == timesForgotten ? GetAsync() : Task.CompletedTask, timeProvider)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
 
     private async Task ReadChangedAsync(Guid deviceId)
     {
+        var forgotten = timesForgotten;
+        await ChangedRead.OnceMoreAsync(() => ReadOneChangedAsync(deviceId, forgotten), timeProvider)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private async Task ReadOneChangedAsync(Guid deviceId, int forgotten)
+    {
+        if (forgotten != timesForgotten)
+        {
+            return;
+        }
+
         try
         {
             await ReadDeviceAsync(deviceId).ConfigureAwait(false);
@@ -385,6 +401,8 @@ public sealed class DeviceList : IDisposable
             {
                 staleSince = ++lastNumber;
             }
+
+            throw;
         }
     }
 

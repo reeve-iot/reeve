@@ -1428,6 +1428,8 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
 
     public Task? StartBlocker { get; set; }
 
+    public Action? Disposing { get; set; }
+
     public void On<T>(string methodName, Action<T> handler) => handlers[methodName] = handler;
 
     public void On(string methodName, Action handler) => handlers[methodName] = handler;
@@ -1468,6 +1470,7 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
 
     public ValueTask DisposeAsync()
     {
+        Disposing?.Invoke();
         DisposeCalls++;
         State = HubConnectionState.Disconnected;
         Activity.Pulse();
