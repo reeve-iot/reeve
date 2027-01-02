@@ -111,7 +111,6 @@ export function HouseholdAdminPage() {
   const [newName, setNewName] = useState('')
   const [newIcon, setNewIcon] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ roomId: string; name: string } | null>(null)
-  const [isReordering, setIsReordering] = useState(false)
   const [reorderError, setReorderError] = useState<string | null>(null)
 
   const sortedRooms = useMemo(
@@ -147,7 +146,24 @@ export function HouseholdAdminPage() {
       queryClient.setQueryData<Room[]>(queryKeys.rooms, (rooms) => rooms?.filter((room) => room.id !== roomId))
     },
   })
-  const isWriting = isReordering || createRoomMutation.isPending || updateRoomMutation.isPending || deleteRoomMutation.isPending
+  const reorderMutation = useMutation({
+    mutationFn: async (changes: ReadonlyArray<{ room: Room; sortOrder: number }>) => {
+      const results = await Promise.allSettled(
+        changes.map(({ room, sortOrder }) =>
+          apiClient.rooms.update(room.id, { name: room.name, sortOrder, icon: room.icon }),
+        ),
+      )
+      const updated = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+      queryClient.setQueryData<Room[]>(queryKeys.rooms, (rooms) => rooms && withRooms(rooms, updated))
+      const refused = results.find((result) => result.status === 'rejected')
+      if (refused) throw refused.reason
+    },
+    onError: (error: unknown) => {
+      setReorderError(error instanceof Error ? error.message : 'Could not reorder rooms')
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rooms })
+    },
+  })
+  const isWriting = reorderMutation.isPending || createRoomMutation.isPending || updateRoomMutation.isPending || deleteRoomMutation.isPending
   const failedRoomId = updateRoomMutation.isError ? updateRoomMutation.variables.roomId : null
 
   function saveRename(room: (typeof sortedRooms)[number]) {
@@ -163,7 +179,7 @@ export function HouseholdAdminPage() {
     )
   }
 
-  async function handleMoveRoom(index: number, direction: 'up' | 'down') {
+  function handleMoveRoom(index: number, direction: 'up' | 'down') {
     const targetIndex = direction === 'up' ? index - 1 : index + 1
     if (isWriting || targetIndex < 0 || targetIndex >= sortedRooms.length) return
 
@@ -176,20 +192,8 @@ export function HouseholdAdminPage() {
       return sortOrder === room.sortOrder ? [] : [{ room, sortOrder }]
     })
 
-    setIsReordering(true)
     setReorderError(null)
-    try {
-      const updated = await Promise.all(
-        changes.map(({ room, sortOrder }) =>
-          apiClient.rooms.update(room.id, { name: room.name, sortOrder, icon: room.icon }),
-        ),
-      )
-      queryClient.setQueryData<Room[]>(queryKeys.rooms, (rooms) => rooms && withRooms(rooms, updated))
-    } catch (error) {
-      setReorderError(error instanceof Error ? error.message : 'Could not reorder rooms')
-    } finally {
-      setIsReordering(false)
-    }
+    reorderMutation.mutate(changes)
   }
 
   if (roomsQuery.error) {
@@ -272,7 +276,7 @@ export function HouseholdAdminPage() {
                       <IconButton
                         size="small"
                         disabled={index === 0 || isWriting}
-                        onClick={() => void handleMoveRoom(index, 'up')}
+                        onClick={() => handleMoveRoom(index, 'up')}
                         aria-label={`Move ${room.name} up`}
                       >
                         <KeyboardArrowUpIcon fontSize="small" />
@@ -280,7 +284,7 @@ export function HouseholdAdminPage() {
                       <IconButton
                         size="small"
                         disabled={index === sortedRooms.length - 1 || isWriting}
-                        onClick={() => void handleMoveRoom(index, 'down')}
+                        onClick={() => handleMoveRoom(index, 'down')}
                         aria-label={`Move ${room.name} down`}
                       >
                         <KeyboardArrowDownIcon fontSize="small" />
