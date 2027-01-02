@@ -134,6 +134,31 @@ public sealed class WorkflowExpressionNames(
         return new WorkflowNamedDefinition(changed ? document.ToJsonString() : definitionJson, faults);
     }
 
+    public string? WithStandaloneNames(string? definitionJson)
+    {
+        if (definitionJson is null || WorkflowExpressionSites.Read(definitionJson) is not var (document, sites))
+            return definitionJson;
+
+        var helpers = helperState.Current.Helpers;
+        var changed = false;
+        foreach (var site in sites)
+        {
+            var body = ExpressionSource.Strip(site.Text);
+            if (body.Length > ExpressionLimits.MaxExpressionLength)
+                continue;
+            var written = HelperExpressionIds.NameStandalone(body, id =>
+                helpers.TryGetValue(id, out var helper) && helper.AttachedDeviceId is null && HelperIdSegment.Of(helper.Name) is null
+                    ? helper.Name
+                    : null);
+            if (written == body)
+                continue;
+            site.Holder[site.Key] = ExpressionSource.Prefix + written;
+            changed = true;
+        }
+
+        return changed ? document.ToJsonString() : definitionJson;
+    }
+
     private static Named NamedIn(WorkflowExpressionSite site)
     {
         var body = ExpressionSource.Strip(site.Text);

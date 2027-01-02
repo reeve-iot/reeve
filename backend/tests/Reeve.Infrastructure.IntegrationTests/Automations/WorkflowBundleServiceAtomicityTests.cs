@@ -48,7 +48,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         return new WorkflowBundleService(db, db.WorkflowStore(), clock, workflowService,
             WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([], [], true)),
             new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), capabilities, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), capabilities, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), WorkflowContextForTests.NamesFor(db));
     }
 
     private const string DefinitionThatDoesNotCompile =
@@ -344,7 +344,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         var bundleService = new WorkflowBundleService(db, db.WorkflowStore(), clock, service,
             WorkflowContextForTests.DraftPublisherFor(db, blocks),
             new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), WorkflowContextForTests.NamesFor(db));
 
         var (sourceA, sourceB) = (Guid.NewGuid(), Guid.NewGuid());
         var workflows = new Dictionary<string, WorkflowExportDto>

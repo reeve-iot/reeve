@@ -110,6 +110,21 @@ internal static class HelperExpressionIds
             stored.Append(expressionBody, copied, expressionBody.Length - copied).ToString(), replaced, refusals);
     }
 
+    internal static string NameStandalone(string expressionBody, Func<Guid, string?> nameOf)
+    {
+        var written = new StringBuilder();
+        var copied = 0;
+        foreach (var use in NameUses(expressionBody).OfType<HelperNameUse.OfStandalone>())
+        {
+            if (HelperIdSegment.Of(use.Name) is not { } id || nameOf(id) is not { } name)
+                continue;
+            written.Append(expressionBody, copied, use.Start - copied).Append(name);
+            copied = use.Start + use.Length;
+        }
+
+        return written.Append(expressionBody, copied, expressionBody.Length - copied).ToString();
+    }
+
     internal static string ReplaceDevice(string expressionBody, Guid fromId, Guid toId)
     {
         var replacement = toId.ToString("N");

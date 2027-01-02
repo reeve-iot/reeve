@@ -70,8 +70,9 @@ suggestions. When a reference no longer leads to a device or helper, a stored he
 [`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found) alert, and a workflow does not pass its
 check.
 
-The workflow editor suggests the standalone helpers and the helpers of the devices you can view, and writes their ids. A
-workflow that holds an id works only in the home it was written in.
+The workflow editor suggests the standalone helpers and the helpers of the devices you can view, and writes their ids.
+An [export](automation-and-workflows.md#sharing-and-import) writes the id of a standalone helper back as its name. The
+id of a helper of a device stays, so a workflow that reads one works only in the home it was written in.
 
 ### What the trigger namespace holds
 

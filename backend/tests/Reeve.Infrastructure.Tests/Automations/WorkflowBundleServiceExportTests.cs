@@ -40,7 +40,7 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
 
         _sut = new WorkflowBundleService(_db, _db.WorkflowStore(), clock, workflowService, draftPublisher: null!,
             findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
-            secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+            secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), WorkflowContextForTests.NamesFor(_db));
     }
 
     public void Dispose() => _db.Dispose();

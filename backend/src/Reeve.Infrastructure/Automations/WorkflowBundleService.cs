@@ -34,7 +34,8 @@ public sealed partial class WorkflowBundleService(
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets secrets,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities,
     Reeve.Application.Scenes.ISceneService sceneService,
-    IBusinessEvents events) : IWorkflowBundleService
+    IBusinessEvents events,
+    WorkflowExpressionNames expressionNames) : IWorkflowBundleService
 {
     private const long MaxBundleSizeBytes = 5 * 1024 * 1024;
     private const int MaxBundleFiles = 50;
@@ -100,7 +101,8 @@ public sealed partial class WorkflowBundleService(
                     ExportedAtUtc: clock.UtcNow,
                     Name: workflow.Name,
                     Description: workflow.Description,
-                    DefinitionJson: shown?.DefinitionJson is { } definition ? secrets.Mask(definition) : null,
+                    DefinitionJson: expressionNames.WithStandaloneNames(
+                        shown?.DefinitionJson is { } definition ? secrets.Mask(definition) : null),
                     InputParametersJson: shown?.InputParametersJson,
                     OutputParametersJson: shown?.OutputParametersJson,
                     ExecutionTimeoutSeconds: workflow.ExecutionTimeoutSeconds,

@@ -57,29 +57,7 @@ public sealed class WorkflowExpressionNamesApiTests(ReeveApiFactory factory) : I
     public async Task A_name_inside_a_nested_canvas_is_stored_as_an_id()
     {
         var helperId = await CreateHelperAsync("brightness", deviceId);
-        var nested = SeededWorkflow.WellFormed(JsonSerializer.Serialize(new
-        {
-            nodes = new object[]
-            {
-                new
-                {
-                    id = "outer",
-                    blockTypeId = "TryCatch",
-                    configuration = new { },
-                    subCanvases = new Dictionary<string, object>
-                    {
-                        ["try"] = new
-                        {
-                            nodes = new object[]
-                            {
-                                new { id = "inner", blockTypeId = "Expression", position = new { x = 0, y = 0 }, configuration = new { Expression = "expr:${helper." + Named + "}" } },
-                            },
-                            edges = Array.Empty<object>(),
-                        },
-                    },
-                },
-            },
-        }));
+        var nested = Nested(Named);
 
         var response = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Nested", null, nested, null, null));
 
@@ -174,6 +152,47 @@ public sealed class WorkflowExpressionNamesApiTests(ReeveApiFactory factory) : I
     }
 
     [Fact]
+    public async Task An_export_names_a_standalone_helper_and_the_import_finds_the_one_of_that_name()
+    {
+        var original = await CreateHelperAsync("vacation", null);
+        var workflowId = (await CreateAsync(Definition("vacation"))).GetProperty("workflow").GetProperty("id").GetGuid();
+        var export = await client.GetFromJsonAsync<JsonElement>($"api/workflows/{workflowId}/export");
+        var replacement = await ReplaceHelperAsync(original, "vacation");
+
+        var imported = await client.PostAsJsonAsync("api/workflows/import",
+            new { definition = export, overrideName = "Imported" });
+
+        export.GetProperty("definitionJson").GetString().Should().Contain("helper.vacation").And.NotContain($"{original:N}");
+        imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
+        StoredDefinition(await imported.Content.ReadFromJsonAsync<JsonElement>()).Should().Contain($"helper.{replacement:N}");
+    }
+
+    [Fact]
+    public async Task A_bundle_names_a_standalone_helper_of_a_nested_canvas_and_the_import_finds_it_again()
+    {
+        var original = await CreateHelperAsync("vacation", null);
+        var created = await client.PostAsJsonAsync("api/workflows",
+            new CreateWorkflowRequest("Nested", null, Nested("vacation"), null, null));
+        var saved = await created.Content.ReadFromJsonAsync<JsonElement>();
+        saved.GetProperty("outcome").GetString().Should().Be("Published", saved.GetRawText());
+        var workflowId = saved.GetProperty("workflow").GetProperty("id").GetGuid();
+        var bundle = await client.GetByteArrayAsync($"api/workflows/bundle/export?ids={workflowId}");
+        var replacement = await ReplaceHelperAsync(original, "vacation");
+        using var upload = new MultipartFormDataContent { { new ByteArrayContent(bundle), "file", "bundle.zip" } };
+
+        var imported = await client.PostAsync("api/workflows/bundle/import", upload);
+
+        imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
+        using var scope = factory.Services.CreateScope();
+        var definitions = await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions
+            .Where(version => version.WorkflowId != workflowId)
+            .Select(version => version.DefinitionJson)
+            .ToListAsync();
+        definitions.Should().NotBeEmpty().And.AllSatisfy(definition =>
+            definition.Should().Contain($"helper.{replacement:N}"));
+    }
+
+    [Fact]
     public async Task The_workflow_editor_is_offered_every_helper_by_id()
     {
         var attached = await CreateHelperAsync("brightness", deviceId);
@@ -191,6 +210,45 @@ public sealed class WorkflowExpressionNamesApiTests(ReeveApiFactory factory) : I
         var response = await client.PostAsJsonAsync("api/helpers", new CreateHelperRequest("Number", name, name, "75", "{}", device));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private async Task<Guid> ReplaceHelperAsync(Guid id, string name)
+    {
+        (await client.DeleteAsync($"api/helpers/{id}")).EnsureSuccessStatusCode();
+        return await CreateHelperAsync(name, null);
+    }
+
+    private static string Nested(string helper)
+    {
+        object Start(string id) => new { id, blockTypeId = "WorkflowInput", position = new { x = 0, y = 0 }, configuration = new { } };
+        object Edge(string id, string from, string to) => new { id, sourceNodeId = from, targetNodeId = to, mappings = new { } };
+        object Canvas(object[] nodes, params object[] edges) => new { nodes, edges };
+
+        return SeededWorkflow.WellFormed(JsonSerializer.Serialize(new
+        {
+            nodes = new[]
+            {
+                Start("start"),
+                new
+                {
+                    id = "outer",
+                    blockTypeId = "TryCatch",
+                    configuration = new { },
+                    subCanvases = new Dictionary<string, object>
+                    {
+                        ["Try"] = Canvas(
+                            [
+                                Start("tryIn"),
+                                new { id = "inner", blockTypeId = "Expression", position = new { x = 0, y = 0 }, configuration = new { Expression = "expr:${helper." + helper + "}" } },
+                            ],
+                            Edge("t1", "tryIn", "inner")),
+                        ["Catch"] = Canvas([Start("catchIn")]),
+                        ["Finally"] = Canvas([Start("finIn")]),
+                    },
+                },
+            },
+            edges = new[] { Edge("c1", "start", "outer") },
+        }));
     }
 
     private static string[] Messages(JsonElement saved) =>

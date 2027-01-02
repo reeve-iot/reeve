@@ -405,7 +405,8 @@ public sealed class WorkflowService(
             ExportedAtUtc: clock.UtcNow,
             Name: workflow.Name,
             Description: workflow.Description,
-            DefinitionJson: shown?.DefinitionJson is { } definition ? secrets.Mask(definition) : null,
+            DefinitionJson: expressionNames.WithStandaloneNames(
+                shown?.DefinitionJson is { } definition ? secrets.Mask(definition) : null),
             InputParametersJson: shown?.InputParametersJson,
             OutputParametersJson: shown?.OutputParametersJson,
             ExecutionTimeoutSeconds: workflow.ExecutionTimeoutSeconds,
