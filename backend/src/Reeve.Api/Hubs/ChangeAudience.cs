@@ -60,7 +60,7 @@ public abstract record ChangeAudience
         ChangeKind.Access => new Owner([PermissionCodes.UsersManage, PermissionCodes.RolesManage]),
         ChangeKind.Preferences or ChangeKind.Notification => new Owner([]),
         ChangeKind.BabyMonitor => new SignedInOrHolders([PermissionCodes.BabyMonitorManage]),
-        ChangeKind.LiveDevice or ChangeKind.LiveHelper or ChangeKind.BusinessEvent => new Nobody(),
+        ChangeKind.LiveDevice or ChangeKind.LiveHelper or ChangeKind.BusinessEvent or ChangeKind.DeviceHealth => new Nobody(),
     };
 #pragma warning restore CS8524
 

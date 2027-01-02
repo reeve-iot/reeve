@@ -329,7 +329,8 @@ public sealed class LogicalDevice
 
     public Guid? ActiveSourceId => ActiveSourceSelection.Select(sources, FailoverPolicy, LastActiveSourceId);
 
-    private void RememberActiveSource() => LastActiveSourceId = ActiveSourceId;
+    private void RememberActiveSource() =>
+        LastActiveSourceId = ActiveSourceId ?? (sources is [var only] ? only.Id : null);
 
     public IReadOnlyCollection<DeviceCapabilityDto> ActiveCapabilities
     {

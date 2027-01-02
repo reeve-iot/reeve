@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -21,7 +22,7 @@ public sealed class HouseholdBabyMonitorOptionTests
         new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options),
         NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
         _authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions { Enabled = optionEnabled }),
-        HomeConfigs.Default, Substitute.For<ICurrentUserAccessor>());
+        HomeConfigs.Default, Substitute.For<ICurrentUserAccessor>(), StoredViews.Devices(new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options)));
 
     [Theory]
     [InlineData(true, false)]

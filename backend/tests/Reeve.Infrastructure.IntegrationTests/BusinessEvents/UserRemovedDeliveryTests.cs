@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -251,12 +252,15 @@ public sealed class UserRemovedDeliveryTests : IAsyncLifetime
             Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance);
         var host = Substitute.For<IMatterBridgeIntegrationHost>();
         return new MatterBridgeIntegrationService(db, settings, Substitute.For<IAuthorizationService>(),
-            scope.GetRequiredService<ISystemClock>(), host, Substitute.For<IDeviceService>(),
+            scope.GetRequiredService<ISystemClock>(), host,
             new SqlDeviceExposureMetadataStore(db), Substitute.For<IWorkloadSessionRegistry>(),
             Substitute.For<IApplicationWorkloadLocator>(), new MatterBridgeLinkRequestHandler(host),
             Substitute.For<IReplicaRequests>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             new UserReferences(db),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<MatterBridgeIntegrationService>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MatterBridgeIntegrationService>.Instance,
+            StoredViews.Devices(db),
+            new SettableConfigView<Reeve.Infrastructure.Integrations.MatterBridge.Reconciling.MatterBridgeState>(),
+            Substitute.For<Reeve.Application.Authorization.ICurrentUserAccessor>());
     }
 
     private static AutomationFolderService Folders(IServiceProvider scope) =>

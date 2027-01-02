@@ -90,7 +90,7 @@ export const alertSnoozeRequestSchema = z.object({
 })
 export type AlertSnoozeRequest = z.infer<typeof alertSnoozeRequestSchema>
 
-export const changeKindSchema = z.enum(['Home', 'Room', 'AutomationFolder', 'Device', 'DeviceSource', 'DeviceFinding', 'LiveDevice', 'MatterExposure', 'Scene', 'Helper', 'LiveHelper', 'Dashboard', 'Automation', 'Workflow', 'Geofence', 'Meter', 'Tariff', 'User', 'Access', 'Preferences', 'Token', 'PluginType', 'PluginInstance', 'PluginPool', 'PluginRepository', 'TrustedKey', 'ResourceIndex', 'RepositoryCredential', 'Blueprint', 'Widget', 'Workload', 'Alert', 'Notification', 'BabyMonitor', 'Egress', 'Setting', 'ObjectStorage', 'Onboarding', 'MergeSuggestion', 'DiscoveredCandidate', 'BusinessEvent'])
+export const changeKindSchema = z.enum(['Home', 'Room', 'AutomationFolder', 'Device', 'DeviceSource', 'DeviceFinding', 'LiveDevice', 'MatterExposure', 'Scene', 'Helper', 'LiveHelper', 'Dashboard', 'Automation', 'Workflow', 'Geofence', 'Meter', 'Tariff', 'User', 'Access', 'Preferences', 'Token', 'PluginType', 'PluginInstance', 'PluginPool', 'PluginRepository', 'TrustedKey', 'ResourceIndex', 'RepositoryCredential', 'Blueprint', 'Widget', 'Workload', 'Alert', 'Notification', 'BabyMonitor', 'Egress', 'Setting', 'ObjectStorage', 'Onboarding', 'MergeSuggestion', 'DiscoveredCandidate', 'BusinessEvent', 'DeviceHealth'])
 export type ChangeKind = z.infer<typeof changeKindSchema>
 
 export const changedMessageSchema = z.object({

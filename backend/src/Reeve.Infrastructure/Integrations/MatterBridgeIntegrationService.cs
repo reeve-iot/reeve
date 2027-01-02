@@ -1,3 +1,6 @@
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -17,7 +20,6 @@ using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions.Devices;
-using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Integrations;
 
@@ -27,7 +29,6 @@ public sealed partial class MatterBridgeIntegrationService(
     IAuthorizationService authorizationService,
     ISystemClock systemClock,
     IMatterBridgeIntegrationHost integrationHost,
-    IDeviceService deviceService,
     IDeviceExposureMetadataStore exposureMetadataStore,
     IWorkloadSessionRegistry sessions,
     IApplicationWorkloadLocator workloads,
@@ -35,7 +36,10 @@ public sealed partial class MatterBridgeIntegrationService(
     IReplicaRequests replicaRequests,
     IDeploymentCapabilities deploymentCapabilities,
     IUserReferences userReferences,
-    ILogger<MatterBridgeIntegrationService> logger) : IMatterBridgeIntegrationService
+    ILogger<MatterBridgeIntegrationService> logger,
+    IConfigView<DeviceState> deviceState,
+    IConfigView<MatterBridgeState> bridgeState,
+    ICurrentUserAccessor currentUser) : IMatterBridgeIntegrationService
 {
     private static readonly TimeSpan HolderAnswerTime = TimeSpan.FromSeconds(10);
 
@@ -144,17 +148,15 @@ public sealed partial class MatterBridgeIntegrationService(
     {
         var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
 
-        var options = await LoadOptionsAsync(cancellationToken);
+        var options = bridgeState.Current.Options;
         var bridgeIdentityId = options.BridgeIdentityId ?? await ResolveDefaultBridgeIdentityAsync(cancellationToken);
         if (bridgeIdentityId is null)
         {
             return new MatterBridgeDevicesResponse(options.ExposeCoordinators, []);
         }
 
-        var bridged = await deviceService.GetTypedDevicesAsync(bridgeIdentityId.Value, cancellationToken);
-        var visible = access == IntegrationAccess.Manage
-            ? bridged
-            : await OnlyAccessibleAsync(actorUserId, bridged, cancellationToken);
+        var visible = await BridgedDevicesAsync(bridgeIdentityId.Value,
+            access == IntegrationAccess.Manage ? null : actorUserId, cancellationToken);
         var exposureByDevice = await LoadExposureFlagsAsync(cancellationToken);
 
         var devices = new List<MatterBridgeExposableDevice>();
@@ -170,7 +172,9 @@ public sealed partial class MatterBridgeIntegrationService(
             }
 
             exposureByDevice.TryGetValue(device.Id, out var exposure);
-            var effective = MatterBridgeProjection.DescribeOnOffKind(type, device.BasicTilePreferences?.PresentsAs, exposure?.AppliedAutoOnOffKind, exposure?.OnOffKind);
+            var effective = MatterBridgeProjection.DescribeOnOffKind(type,
+                (Reeve.Contracts.Devices.BasicTilePresentation?)device.BasicTilePreferences?.PresentsAs,
+                exposure?.AppliedAutoOnOffKind, exposure?.OnOffKind);
             devices.Add(new MatterBridgeExposableDevice(
                 LogicalDeviceId: device.Id,
                 FriendlyName: device.FriendlyName,
@@ -476,14 +480,24 @@ public sealed partial class MatterBridgeIntegrationService(
             IsExposed: request.IsExposed);
     }
 
-    private async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> OnlyAccessibleAsync(
-        Guid userId, IReadOnlyCollection<TypedDeviceSummaryResponse> devices, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<DeviceRecord>> BridgedDevicesAsync(
+        Guid bridgeIdentityId, Guid? viewerId, CancellationToken cancellationToken)
     {
-        var accessible = await dbContext.LogicalDevices
-            .Where(await authorizationService.GetAccessibleDevicesFilterAsync(userId, cancellationToken))
+        var query = dbContext.LogicalDevices.AsNoTracking()
+            .Where(await authorizationService.GetAccessibleDevicesFilterAsync(bridgeIdentityId, cancellationToken));
+        if (viewerId is { } viewer)
+        {
+            query = query.Where(await authorizationService.GetAccessibleDevicesFilterAsync(viewer, cancellationToken));
+        }
+
+        var ordered = await query.OrderBy(device => device.FriendlyName).ThenBy(device => device.Id)
             .Select(device => device.Id)
-            .ToHashSetAsync(cancellationToken);
-        return [.. devices.Where(device => accessible.Contains(device.Id))];
+            .ToListAsync(cancellationToken);
+        var allowed = currentUser.Principal is { } principal
+            ? await authorizationService.FilterDevicesWithinPatScopeAsync(principal, ordered, cancellationToken)
+            : ordered.ToHashSet();
+        var devices = deviceState.Current.Devices;
+        return [.. ordered.Where(id => allowed.Contains(id) && devices.ContainsKey(id)).Select(id => devices[id])];
     }
 
     private static MatterBridgeStatusResponse ShownToViewer(MatterBridgeStatusResponse status) => status with

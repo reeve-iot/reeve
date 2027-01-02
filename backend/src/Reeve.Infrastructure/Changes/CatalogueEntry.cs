@@ -39,6 +39,11 @@ internal abstract record ColumnFilter(IReadOnlySet<string> Properties)
         public override bool Counts(string property) => Properties.Contains(property);
     }
 
+    public sealed record UpdateOnly(IReadOnlySet<string> Properties) : ColumnFilter(Properties)
+    {
+        public override bool Counts(string property) => Properties.Contains(property);
+    }
+
     public sealed record Insert() : ColumnFilter(new HashSet<string>())
     {
         public override bool Counts(string property) => false;
@@ -95,6 +100,10 @@ internal sealed class EntryOf<TEntity>
     public EntryOf<TEntity> WhenChanged(ChangeKind kind, params Expression<Func<TEntity, object?>>[] columns) =>
         Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Only(columns.Select(NameOf).ToHashSet()));
 
+    public EntryOf<TEntity> OwnerWhenUpdated(
+        ChangeKind kind, Expression<Func<TEntity, object?>> owner, params Expression<Func<TEntity, object?>>[] columns) =>
+        Kind(kind, new IdSource.Owner(NameOf(owner)), UpdatesOf(columns));
+
     public EntryOf<TEntity> WhenLeft(ChangeKind kind, Expression<Func<TEntity, object?>> owner) =>
         Kind(kind, new IdSource.Left(NameOf(owner)), new ColumnFilter.Only(new HashSet<string> { NameOf(owner) }));
 
@@ -103,6 +112,9 @@ internal sealed class EntryOf<TEntity>
         kinds.Add(new KindRule(kind, id, columns));
         return this;
     }
+
+    private static ColumnFilter.UpdateOnly UpdatesOf(Expression<Func<TEntity, object?>>[] columns) =>
+        new(columns.Select(NameOf).ToHashSet());
 
     private static ColumnFilter.AllExcept Except(Expression<Func<TEntity, object?>>[] runtime) =>
         new(runtime.Select(NameOf).ToHashSet());

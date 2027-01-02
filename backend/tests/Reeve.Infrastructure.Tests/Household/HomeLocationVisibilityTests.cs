@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -82,5 +83,5 @@ public sealed class HomeLocationVisibilityTests
         dbContext,
         NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
         HomeConfigs.Over(dbContext),
-        Substitute.For<ICurrentUserAccessor>());
+        Substitute.For<ICurrentUserAccessor>(), StoredViews.Devices(dbContext));
 }

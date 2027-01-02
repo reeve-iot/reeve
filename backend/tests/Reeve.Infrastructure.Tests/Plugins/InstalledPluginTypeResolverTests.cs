@@ -14,9 +14,8 @@ public sealed class InstalledPluginTypeResolverTests
     private const string TypeId = "acme.driver";
 
     private readonly PluginRegistry registry = TestPluginRegistry.Of();
-    private readonly IPluginTypeView types = Substitute.For<IPluginTypeView>();
 
-    private InstalledPluginTypeResolver Resolver() => new(registry, types);
+    private InstalledPluginTypeResolver Resolver() => new(registry);
 
     private static IPluginFactory Factory()
     {
@@ -26,34 +25,19 @@ public sealed class InstalledPluginTypeResolverTests
     }
 
     [Fact]
-    public async Task A_loaded_type_is_answered_without_a_refresh()
+    public async Task A_loaded_type_is_answered()
     {
         var factory = Factory();
         registry.Register(factory, "1.0.0");
 
-        (await Resolver().ResolveAsync(TypeId, CancellationToken.None)).Should().BeSameAs(factory);
-
-        await types.DidNotReceiveWithAnyArgs().RefreshAsync(default);
+        (await Resolver().ResolveAsync($" {TypeId} ", CancellationToken.None)).Should().BeSameAs(factory);
     }
 
     [Fact]
-    public async Task A_missing_type_is_found_after_one_refresh()
-    {
-        var factory = Factory();
-        types.When(view => view.RefreshAsync(Arg.Any<CancellationToken>())).Do(_ => registry.Register(factory, "1.0.0"));
-
-        (await Resolver().ResolveAsync(TypeId, CancellationToken.None)).Should().BeSameAs(factory);
-
-        await types.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_type_that_is_still_missing_after_the_refresh_is_not_installed()
+    public async Task A_type_this_replica_has_not_loaded_is_not_installed()
     {
         await Resolver().Invoking(resolver => resolver.ResolveAsync(TypeId, CancellationToken.None))
             .Should().ThrowAsync<PluginTypeNotFoundException>();
-
-        await types.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

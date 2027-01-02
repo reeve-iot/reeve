@@ -681,7 +681,7 @@ public sealed class SceneActivationCanonicalCommandTests
             services.AddScoped<ICommandAssignmentPreflight>(sp => sp.GetRequiredService<DeviceService>());
             var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
-            SceneService = new SceneService(countsEveryStatement ? CreateSiblingContext(dbContext) : dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, Substitute.For<IDeviceService>(), Audit,
+            SceneService = new SceneService(countsEveryStatement ? CreateSiblingContext(dbContext) : dbContext, StoredViews.Devices(dbContext), StoredViews.HeldObjects(dbContext), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, Substitute.For<IDeviceService>(), Audit,
                 Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), logger: Logger,
                 scopeFactory: scopeFactory, modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>());
         }

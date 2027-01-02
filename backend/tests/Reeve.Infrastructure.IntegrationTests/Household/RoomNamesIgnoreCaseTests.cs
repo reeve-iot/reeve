@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -94,7 +95,7 @@ public sealed class RoomNamesIgnoreCaseTests
     }
 
     private static HouseholdService CreateService(ReeveDbContext db) =>
-        new(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller());
+        new(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), StoredViews.Devices(db));
 
     private sealed class CLocaleDatabase : IAsyncDisposable
     {

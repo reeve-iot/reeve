@@ -114,6 +114,28 @@ public sealed class DashboardServiceTests
     }
 
     [Fact]
+    public async Task A_new_order_of_tabs_leaves_the_tab_that_did_not_move_as_it_was()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_new_order_of_tabs_leaves_the_tab_that_did_not_move_as_it_was));
+        var created = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var user = await CreateUserAsync(dbContext, "user", SeedIds.HouseholdMemberRoleId, created);
+        var still = new UserDashboard(Guid.NewGuid(), user.Id, "Still", "{}", 0, created);
+        var moved = new UserDashboard(Guid.NewGuid(), user.Id, "Moved", "{}", 1, created);
+        dbContext.UserDashboards.AddRange(still, moved);
+        await dbContext.SaveChangesAsync();
+        var service = new DashboardService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            new TestClock(created.AddDays(1)));
+
+        await service.UpdateTabConfigAsync(user.Id, new UpdateTabConfigRequest(
+            [new TabEntryDto(still.Id, DashboardType.Personal, 0), new TabEntryDto(moved.Id, DashboardType.Personal, 2)]));
+
+        var stored = await dbContext.UserDashboards.AsNoTracking().ToDictionaryAsync(d => d.Id);
+        stored[still.Id].UpdatedAtUtc.Should().Be(created);
+        stored[moved.Id].SortOrder.Should().Be(2);
+        stored[moved.Id].UpdatedAtUtc.Should().Be(created.AddDays(1));
+    }
+
+    [Fact]
     public async Task GetTabConfig_AutoInitialisesWithDefaultSharedDashboard()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(GetTabConfig_AutoInitialisesWithDefaultSharedDashboard));

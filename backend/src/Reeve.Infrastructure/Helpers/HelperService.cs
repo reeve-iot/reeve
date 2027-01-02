@@ -342,8 +342,11 @@ public sealed partial class HelperService : IHelperService
                 var existingDeps = await dbContext.HelperExpressionDependencies
                     .Where(d => d.HelperId == id)
                     .ToListAsync(cancellationToken).ConfigureAwait(false);
-                dbContext.HelperExpressionDependencies.RemoveRange(existingDeps);
-                AddDependencyRows(dbContext, entity.Id, newDeps, now);
+                dbContext.HelperExpressionDependencies.RemoveRange(
+                    existingDeps.Where(dependency => !newDeps.Contains(dependency.DependencyKey)));
+                AddDependencyRows(dbContext, entity.Id,
+                    newDeps.Except(existingDeps.Select(dependency => dependency.DependencyKey), StringComparer.Ordinal)
+                        .ToHashSet(StringComparer.Ordinal), now);
                 if (retyping)
                 {
                     var held = await RequireHeldAsync(id, cancellationToken).ConfigureAwait(false);

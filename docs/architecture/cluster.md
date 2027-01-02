@@ -1456,8 +1456,9 @@ WebSocket upgrades gets no realtime, and nothing falls back to long polling or s
   socket was down is re-read by the clients ([clients](clients.md), [SignalR reference](../reference/signalr.md)).
 
 **Any replica answers for an installed type.** Whether a plugin type is installed is read from its installation record,
-and every replica keeps its registry in step with the records. A replica asked for a type it does not know reads the
-records before it answers. Starting, resuming and submitting a flow resolve the type the same way; for a type whose record
+and every replica keeps its registry in step with the records. A replica answers from its registry: one whose refresh
+after the change of a new installation has not run yet answers that the type is not installed. Starting, resuming and
+submitting a flow resolve the type the same way; for a type whose record
 the replica refuses they answer `503 PLUGIN_TYPE_NOT_LOADED`, leaving the flow as it was. Every replica applies every enabled instance: an instance runs in its pool and every replica holds a proxy for it ([every replica runs the instances of a pool](plugins.md#every-replica-runs-the-instances-of-a-pool)). Creates, deletes, enables and disables reach each
 replica as a change of the plugin configuration. See [plugins](plugins.md).
 

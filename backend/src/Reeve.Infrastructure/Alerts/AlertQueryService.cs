@@ -26,7 +26,7 @@ public sealed class AlertQueryService(
         ArgumentNullException.ThrowIfNull(viewer);
         ArgumentNullException.ThrowIfNull(query);
         var now = clock.UtcNow;
-        var matching = Filter(await VisibleAsync(viewer, cancellationToken), query, now);
+        var matching = Filter(await VisibleAsync(viewer, cancellationToken, query.SubjectType, query.SubjectId), query, now);
         var (total, critical) = await CountTotalAndCriticalAsync(matching, cancellationToken);
         var attention = await matching.Where(NeedsAttention(now)).CountAsync(cancellationToken);
         var rows = await matching
@@ -105,7 +105,8 @@ public sealed class AlertQueryService(
         return row is null ? null : (await ToItemsAsync([row], clock.UtcNow, cancellationToken))[0];
     }
 
-    private async Task<IQueryable<AlertRow>> VisibleAsync(AlertViewer viewer, CancellationToken cancellationToken)
+    private async Task<IQueryable<AlertRow>> VisibleAsync(AlertViewer viewer, CancellationToken cancellationToken,
+        AlertSubjectType? asked = null, Guid? askedId = null)
     {
         var viewable = AlertKindCatalog.All.Values.Where(kind => AlertAccess.MayView(kind.Code, viewer.PermissionCodes)).ToList();
         var unscoped = viewable.Where(kind => kind.SubjectType is null).Select(kind => kind.Code).ToList();
@@ -123,11 +124,13 @@ public sealed class AlertQueryService(
                 user.Id == automation.CreatedByUserId && user.Status == UserStatus.Active && user.UserRoles.Any(userRole =>
                     userRole.Role.RolePermissions.Any(rolePermission => automationPermissions.Contains(rolePermission.Permission.Code)))))
             .Select(automation => automation.Id.ToString());
-        var outsidePatScope = await DevicesOutsidePatScopeAsync(viewer, deviceKinds, cancellationToken);
-        var sceneKinds = viewable.Where(kind => kind.SubjectType == AlertSubjectType.Scene).ToList();
+        var outsidePatScope = asked is null or AlertSubjectType.Device
+            ? await DevicesOutsidePatScopeAsync(viewer, deviceKinds, askedId, cancellationToken)
+            : [];
+        var sceneKinds = AskedKinds(viewable, AlertSubjectType.Scene, asked);
         var sceneKindCodes = sceneKinds.Select(kind => kind.Code).ToList();
         var visibleSceneAlerts = await SceneAlertFingerprintsAsync(viewer, sceneKinds, cancellationToken);
-        var workflowKinds = viewable.Where(kind => kind.SubjectType == AlertSubjectType.Workflow).ToList();
+        var workflowKinds = AskedKinds(viewable, AlertSubjectType.Workflow, asked);
         var workflowKindCodes = workflowKinds.Select(kind => kind.Code).ToList();
         var visibleWorkflowAlerts = await WorkflowAlertFingerprintsAsync(viewer, workflowKinds, cancellationToken);
 
@@ -139,6 +142,10 @@ public sealed class AlertQueryService(
             || (sceneKindCodes.Contains(alert.Kind) && visibleSceneAlerts.Contains(alert.Fingerprint))
             || (workflowKindCodes.Contains(alert.Kind) && visibleWorkflowAlerts.Contains(alert.Fingerprint)));
     }
+
+    private static List<AlertKindDefinition> AskedKinds(
+        List<AlertKindDefinition> viewable, AlertSubjectType subjectType, AlertSubjectType? asked) =>
+        asked is null || asked == subjectType ? viewable.Where(kind => kind.SubjectType == subjectType).ToList() : [];
 
     private async Task<List<string>> SceneAlertFingerprintsAsync(AlertViewer viewer, List<AlertKindDefinition> sceneKinds, CancellationToken cancellationToken)
     {
@@ -179,9 +186,15 @@ public sealed class AlertQueryService(
     private static string SubjectFingerprint(AlertKindDefinition kind, Guid subjectId) =>
         AlertFingerprint.Create(kind, new Dictionary<string, string?> { [kind.SubjectAccessParameter!] = subjectId.ToString("D") }).Hash;
 
-    private async Task<List<string>> DevicesOutsidePatScopeAsync(AlertViewer viewer, List<string> deviceKinds, CancellationToken cancellationToken)
+    private async Task<List<string>> DevicesOutsidePatScopeAsync(AlertViewer viewer, List<string> deviceKinds, Guid? askedId,
+        CancellationToken cancellationToken)
     {
         if (!IsTokenScoped(viewer) || deviceKinds.Count == 0) return [];
+        if (askedId is { } one)
+        {
+            return (await WithinTokenScopeAsync(viewer, [one], cancellationToken)).Contains(one) ? [] : [one.ToString("D")];
+        }
+
         var subjects = await db.AlertRows.AsNoTracking().Where(alert => deviceKinds.Contains(alert.Kind) && alert.SubjectDeviceId != null)
             .Select(alert => alert.SubjectDeviceId!).Distinct().ToListAsync(cancellationToken);
         var ids = subjects.Select(subject => Guid.TryParse(subject, out var id) ? id : (Guid?)null).Where(id => id.HasValue).Select(id => id!.Value).ToList();

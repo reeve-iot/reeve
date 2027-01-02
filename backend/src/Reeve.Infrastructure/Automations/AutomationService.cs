@@ -46,7 +46,8 @@ public sealed class AutomationService(
     IObjectFindings findings,
     IBusinessEvents events,
     Reeve.Application.Auditing.IAuditWriter auditWriter,
-    IMachineRunStore machineRuns) : IAutomationService
+    IMachineRunStore machineRuns,
+    HeldObjects held) : IAutomationService
 {
     private const string WebhookTriggerTypeId = "Webhook";
     private const string AutomationObjectType = "automation";
@@ -70,19 +71,18 @@ public sealed class AutomationService(
             .OrderBy(a => a.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var missing = await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, automations, cancellationToken).ConfigureAwait(false);
+        var read = held.ForOneRead(db, workflowDb);
+        var missing = await MissingReferenceReader.ForAutomationsAsync(read, automations, cancellationToken).ConfigureAwait(false);
 
-        var workflowNames = await WorkflowNamesAsync(
-            automations.Select(a => a.WorkflowId), cancellationToken).ConfigureAwait(false);
         var automationIds = automations.Select(a => a.Id).ToArray();
-        var findingCounts = await AutomationModelBlock.CountAsync(db, automationIds, cancellationToken).ConfigureAwait(false);
+        var findingCounts = await CountErrorsAsync(read, automations, cancellationToken).ConfigureAwait(false);
         var warningCounts = await AutomationModelBlock.CountWarningsAsync(db, automationIds, cancellationToken).ConfigureAwait(false);
 
         return automations.Select(a =>
         {
             var holds = HoldsOf(a);
             return new AutomationSummaryResponse(
-                a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, NameOf(workflowNames, a.WorkflowId),
+                a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, held.WorkflowName(a.WorkflowId),
                 AutomationRun.RunsNow(a), a.IsDebugMode, a.Triggers.Count, a.UpdatedAtUtc,
                 a.Triggers.Count(t => ReferencesMissing(t, missing[a.Id])),
                 a.TriggerMatchMode.ToString(), findingCounts.GetValueOrDefault(a.Id), HeldForDeviceModel(holds), holds.FirstOrDefault()?.Reason)
@@ -96,6 +96,13 @@ public sealed class AutomationService(
             };
         }).ToArray();
     }
+
+    private async Task<IReadOnlyDictionary<Guid, int>> CountErrorsAsync(INamedObjects read,
+        IReadOnlyCollection<Automation> automations, CancellationToken cancellationToken) =>
+        automations.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await AutomationModelBlock.CountErrorsAsync(db, automations.ToDictionary(a => a.Id, a => a.WorkflowId),
+                await read.ClosuresAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
 
     private static AutomationHoldResponse[] HoldsOf(Automation automation) => automation.Holds
         .OrderBy(hold => AutomationHoldSettlement.RankOf(hold.Reason))
@@ -133,10 +140,11 @@ public sealed class AutomationService(
     private async Task<AutomationResponse> AnswerAsync(Automation automation, AutomationHoldResponse[] holds,
         CancellationToken cancellationToken)
     {
-        var findingCount = (await AutomationModelBlock.CountAsync(db, [automation.Id], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automation.Id);
-        var missing = (await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, [automation], cancellationToken).ConfigureAwait(false))[automation.Id].ToArray();
+        var read = held.ForOneRead(db, workflowDb);
+        var findingCount = (await CountErrorsAsync(read, [automation], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automation.Id);
+        var missing = (await MissingReferenceReader.ForAutomationsAsync(read, [automation], cancellationToken).ConfigureAwait(false))[automation.Id].ToArray();
         var warningCount = (await AutomationModelBlock.CountWarningsAsync(db, [automation.Id], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automation.Id);
-        return MapToResponse(automation, holds, await WorkflowNameAsync(automation.WorkflowId, cancellationToken).ConfigureAwait(false),
+        return MapToResponse(automation, holds, held.WorkflowName(automation.WorkflowId),
             missing, findingCount, warningCount);
     }
 
@@ -1157,26 +1165,6 @@ public sealed class AutomationService(
             MissingReferences = missing.Select(item => item.ToResponse()).ToArray(),
         };
     }
-
-    private async Task<string> WorkflowNameAsync(Guid workflowId, CancellationToken cancellationToken) =>
-        await workflowDb.Workflows.AsNoTracking()
-            .Where(w => w.Id == workflowId)
-            .Select(w => w.Name)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false) ?? string.Empty;
-
-    private async Task<Dictionary<Guid, string>> WorkflowNamesAsync(
-        IEnumerable<Guid> workflowIds, CancellationToken cancellationToken)
-    {
-        var ids = workflowIds.Distinct().ToArray();
-        return await workflowDb.Workflows.AsNoTracking()
-            .Where(w => ids.Contains(w.Id))
-            .ToDictionaryAsync(w => w.Id, w => w.Name, cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    private static string NameOf(Dictionary<Guid, string> names, Guid workflowId) =>
-        names.TryGetValue(workflowId, out var name) ? name : string.Empty;
 
     private AutomationTriggerResponse MapTriggerResponse(
         AutomationTrigger t, IEnumerable<MissingReference>? missing = null)

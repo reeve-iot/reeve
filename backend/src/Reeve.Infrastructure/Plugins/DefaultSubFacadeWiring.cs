@@ -391,6 +391,12 @@ internal sealed class ScopeResolvingDeviceService(IServiceScopeFactory scopeFact
         return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetTypedDevicesBulkAsync(userId, deviceIds, cancellationToken);
     }
 
+    public async Task EnsureDeviceViewableAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IDeviceService>().EnsureDeviceViewableAsync(userId, deviceId, cancellationToken);
+    }
+
     public async Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid userId, Guid deviceId, DeviceHistoryQuery query, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();

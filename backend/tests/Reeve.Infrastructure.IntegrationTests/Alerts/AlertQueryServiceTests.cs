@@ -340,6 +340,9 @@ public sealed class AlertQueryServiceTests
         page.Items.Select(item => item.Alert.Id).Should().Equal(inAlert.Id);
         (page.Total, page.AttentionCount).Should().Be((1, 1));
         (await service.GetAsync(viewer, outAlert.Id)).Should().BeNull();
+        (await service.ListAsync(viewer, new AlertListQuery(SubjectType: AlertSubjectType.Device, SubjectId: outOfScope))).Total.Should().Be(0);
+        (await service.ListAsync(viewer, new AlertListQuery(SubjectType: AlertSubjectType.Device, SubjectId: inScope)))
+            .Items.Select(item => item.Alert.Id).Should().Equal(inAlert.Id);
     }
 
     [Fact]

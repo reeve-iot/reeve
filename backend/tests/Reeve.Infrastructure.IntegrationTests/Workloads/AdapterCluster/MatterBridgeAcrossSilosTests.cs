@@ -183,6 +183,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
 
         services.AddSingleton(Substitute.For<IAuthorizationService>());
         services.AddSingleton(Substitute.For<IDeviceService>());
+        services.AddSingleton(Substitute.For<Reeve.Application.Authorization.ICurrentUserAccessor>());
         services.AddSingleton(Substitute.For<IDeviceExposureMetadataStore>());
         services.AddSingleton<IDeploymentCapabilities>(DeploymentCapabilities.All);
         services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(

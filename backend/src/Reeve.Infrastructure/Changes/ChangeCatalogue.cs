@@ -124,7 +124,7 @@ internal sealed partial class ChangeCatalogue
             changes.Add(rule.Group, entry.Entity);
         }
 
-        foreach (var rule in entry.Kinds.Where(rule => rule.Columns is not ColumnFilter.Insert))
+        foreach (var rule in entry.Kinds.Where(rule => rule.Columns is not (ColumnFilter.Insert or ColumnFilter.UpdateOnly)))
         {
             Name(changes, rule, original(ColumnOf(entity, rule)), removed: rule.Id is IdSource.OwnKey or IdSource.Unnamed);
         }
@@ -241,7 +241,7 @@ internal sealed partial class ChangeCatalogue
 
     private static Announcement Announced(KindRule rule, ReachedKey reached, IEntityType deleted)
     {
-        if (!reached.Changes(rule.Columns.Counts))
+        if (!reached.Changes(rule.Columns.Counts) || (reached.Cascades && rule.Columns is ColumnFilter.UpdateOnly))
         {
             return new Announcement.Nothing();
         }

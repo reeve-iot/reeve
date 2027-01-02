@@ -1,3 +1,5 @@
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices.Reconciling;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -16,13 +18,14 @@ public sealed class DeviceAreaLabelService(
     ReeveDbContext dbContext,
     IAuthorizationService authorizationService,
     DeviceAccessContextProvider accessContexts,
-    ISystemClock systemClock) : IDeviceAreaLabelService
+    ISystemClock systemClock,
+    IConfigView<DeviceState> deviceState) : IDeviceAreaLabelService
 {
     private const string VacuumSelectedAreasKey = "vacuum.selectedAreas";
 
     public async Task<DeviceAreaLabelsResponse> GetAsync(Guid actorUserId, Guid deviceId, CancellationToken cancellationToken = default)
     {
-        if (!await dbContext.LogicalDevices.AsNoTracking().AnyAsync(entity => entity.Id == deviceId, cancellationToken))
+        if (!deviceState.Current.Devices.ContainsKey(deviceId))
         {
             throw new DeviceNotFoundException(deviceId);
         }

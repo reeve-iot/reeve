@@ -31,7 +31,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     public async Task<ActionResult<IReadOnlyList<DeviceModelFindingDto>>> GetModelFindings(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId)) return Unauthorized();
-        try { await deviceService.GetTypedDeviceAsync(userId, id, cancellationToken); }
+        try { await deviceService.EnsureDeviceViewableAsync(userId, id, cancellationToken); }
         catch (DeviceNotFoundException) { return NotFound(); }
         var items = await findingQuery.ReadForDeviceAsync(id, cancellationToken);
         var visibleObjects = new HashSet<(string Type, Guid Id)>();
@@ -42,6 +42,9 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         return Ok(await ModelFindingsController.ToDtosAsync(findingQuery, items, cancellationToken));
     }
 
+    private const string HistoryDescription =
+        "State events and telemetry of the device within the range. includeTelemetry=false leaves telemetry empty; "
+        + "it is true when omitted.";
     private const string ListDescription = "Every logical device the caller may view, at list weight.";
     private const string ViewDescription =
         "Omitted or 'full': every summary member, nulls written. 'lean': capabilities and every null member omitted, "
@@ -126,6 +129,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     }
 
     [HttpGet("{id:guid}/history")]
+    [EndpointDescription(HistoryDescription)]
     [ProducesResponseType<DeviceHistoryResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

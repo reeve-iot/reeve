@@ -35,6 +35,7 @@ public sealed class DeviceIngestViewFollowerTests : IDisposable
     [Theory]
     [InlineData(ChangeKind.Device, false)]
     [InlineData(ChangeKind.Device, true)]
+    [InlineData(ChangeKind.DeviceHealth, false)]
     [InlineData(ChangeKind.DeviceFinding, false)]
     public async Task A_named_device_is_read_again_and_the_others_are_kept(ChangeKind kind, bool removed)
     {

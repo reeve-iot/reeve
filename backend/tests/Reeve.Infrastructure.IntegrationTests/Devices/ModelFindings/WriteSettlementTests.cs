@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using System.Linq.Expressions;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -106,7 +107,7 @@ public sealed class WriteSettlementTests
     }
 
     private static SceneService Scenes(ReeveDbContext db) =>
-        new(db, Substitute.For<IBusinessEvents>(), Clock(), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+        new(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), Substitute.For<IBusinessEvents>(), Clock(), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
             findings: Findings(db), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<IServiceScopeFactory>());
 
@@ -324,7 +325,7 @@ public sealed class WriteSettlementTests
         authorization.GetEffectiveDeviceAccessAsync(userId, device, Arg.Any<CancellationToken>())
             .Returns(new EffectiveDeviceAccessResponse(device, true, true, "test", null));
         var household = new HouseholdService(db, Substitute.For<IBusinessEvents>(), authorization, Clock(),
-            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller());
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), StoredViews.Devices(db));
         UpdateDeviceMetadataRequest Label(string? name) =>
             new("Test", new Dictionary<string, string?> { ["switch.channels[7].isOn"] = name });
 

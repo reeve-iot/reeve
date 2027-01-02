@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +23,7 @@ public sealed class SceneSaveTests
     private const string On = """{"kind":0,"boolValue":true}""";
 
     private static SceneService Service(ReeveDbContext db, DateTimeOffset now, IAuditWriter audit) =>
-        new(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new TestClock(now), Substitute.For<IDeviceService>(), audit,
+        new(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new TestClock(now), Substitute.For<IDeviceService>(), audit,
             findings: new ObjectFindings(db, Substitute.For<IBusinessEvents>()),
             modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<IServiceScopeFactory>());

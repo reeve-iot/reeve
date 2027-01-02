@@ -60,7 +60,7 @@ public sealed class SceneEditAccessTests : IDisposable
             .Returns(call => (IReadOnlySet<Guid>)call.ArgAt<IReadOnlyCollection<Guid>>(1).Where(id => tokenDevices?.Contains(id) ?? true).ToHashSet());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        sut = new SceneService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+        sut = new SceneService(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), Substitute.For<IDeviceModelFindingQuery>(),
             Substitute.For<IServiceScopeFactory>(), authorizationService: access, currentUser: currentUser);
     }
