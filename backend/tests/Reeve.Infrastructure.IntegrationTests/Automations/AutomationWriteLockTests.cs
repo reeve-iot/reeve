@@ -89,7 +89,8 @@ public sealed class AutomationWriteLockTests
         await using var advisoryTransaction = await advisory.Database.BeginTransactionAsync();
         await DeviceModelLock.TakeAsync(advisory, CancellationToken.None);
 
-        var save = s.Service.UpdateAutomationAsync(s.UserId, s.Automation.Id, new UpdateAutomationRequest("Renamed", null, s.Workflow.Id, null));
+        var save = s.Service.UpdateAutomationAsync(s.UserId, s.Automation.Id, new UpdateAutomationRequest("Auto", null, s.Workflow.Id, null,
+            Triggers: [new UpdateAutomationTriggerItem(s.TriggerId, "Cron", """{"cronExpression":"0 13 * * *"}""")]));
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, save);
 
         save.IsCompleted.Should().BeFalse("the model lock is held");
@@ -97,6 +98,21 @@ public sealed class AutomationWriteLockTests
             .Should().BeTrue("a writer waiting on an advisory lock that ranks above the row lock holds no row");
         await advisoryTransaction.CommitAsync();
         await save;
+    }
+
+    [Fact]
+    public async Task A_rename_does_not_wait_for_the_model_lock()
+    {
+        var s = await SeedAsync(nameof(A_rename_does_not_wait_for_the_model_lock));
+        await using var advisory = TestDbContextFactory.Create(s.DbName, ensureFresh: false);
+        await using var advisoryTransaction = await advisory.Database.BeginTransactionAsync();
+        await DeviceModelLock.TakeAsync(advisory, CancellationToken.None);
+
+        var rename = s.Service.UpdateAutomationAsync(s.UserId, s.Automation.Id, new UpdateAutomationRequest("Renamed", null, s.Workflow.Id, null));
+        await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, rename);
+
+        rename.IsCompleted.Should().BeTrue("a rename changes nothing the model lock guards");
+        (await rename).Name.Should().Be("Renamed");
     }
 
     [Fact]

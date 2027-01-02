@@ -585,20 +585,27 @@ public sealed class AutomationServiceTests
     }
 
     [Fact]
-    public async Task A_trigger_whose_device_is_removed_after_its_save_is_reported_and_must_be_rebound_to_save()
+    public async Task A_trigger_whose_device_is_removed_after_its_save_is_reported_and_a_change_must_rebind_it()
     {
-        var (service, db) = CreateService(nameof(A_trigger_whose_device_is_removed_after_its_save_is_reported_and_must_be_rebound_to_save));
+        var (service, db) = CreateService(nameof(A_trigger_whose_device_is_removed_after_its_save_is_reported_and_a_change_must_rebind_it));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
-        static string Bound(Guid deviceId) => $$"""{"deviceId":"{{deviceId}}","eventType":"button.singleClick","buttonIndex":0}""";
+        static string Bound(Guid deviceId, string eventType = "button.singleClick") =>
+            $$"""{"deviceId":"{{deviceId}}","eventType":"{{eventType}}","buttonIndex":0}""";
         var removed = SeedCanonicalDevice(db, "SceneController", typedState: null);
         var present = SeedCanonicalDevice(db, "SceneController", typedState: null);
 
         var added = await service.AddTriggerAsync(userId, automation.Id, new CreateAutomationTriggerRequest("DeviceEvent", Bound(removed)));
         await db.LogicalDevices.Where(device => device.Id == removed).ExecuteDeleteAsync();
         var read = await service.GetAutomationAsync(userId, automation.Id);
-        var keep = async () => await service.UpdateTriggerAsync(userId, automation.Id, added.Id, new UpdateAutomationTriggerRequest("DeviceEvent", Bound(removed)));
-        await keep.Should().ThrowAsync<ArgumentException>().WithMessage("*does not exist*");
+        var savedAt = (await db.Automations.AsNoTracking().SingleAsync(row => row.Id == automation.Id)).UpdatedAtUtc;
+        _clock.UtcNow = _clock.UtcNow.AddHours(1);
+        var unchanged = await service.UpdateTriggerAsync(userId, automation.Id, added.Id, new UpdateAutomationTriggerRequest("DeviceEvent", Bound(removed)));
+        unchanged.HasMissingDeviceReference.Should().BeTrue();
+        (await db.Automations.AsNoTracking().SingleAsync(row => row.Id == automation.Id)).UpdatedAtUtc.Should().Be(savedAt);
+        var change = async () => await service.UpdateTriggerAsync(userId, automation.Id, added.Id,
+            new UpdateAutomationTriggerRequest("DeviceEvent", Bound(removed, "button.doubleClick")));
+        await change.Should().ThrowAsync<ArgumentException>().WithMessage("*does not exist*");
         var rebound = await service.UpdateTriggerAsync(userId, automation.Id, added.Id, new UpdateAutomationTriggerRequest("DeviceEvent", Bound(present)));
 
         added.HasMissingDeviceReference.Should().BeFalse();

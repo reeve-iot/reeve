@@ -668,7 +668,7 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
     private static Task<List<DeviceModelFinding>> OpenFindings(ReeveDbContext db) =>
         db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null).ToListAsync();
 
-    private static string TriggerJson(Guid deviceId, string key) => JsonSerializer.Serialize(new { deviceId, canonicalCapabilityKey = key });
+    private static string TriggerJson(Guid deviceId, string key) => JsonSerializer.Serialize(new { deviceId, canonicalCapabilityKey = key, toValue = "true" });
 
     private static DeviceModelRevalidator NewRevalidator(ReeveDbContext db)
     {

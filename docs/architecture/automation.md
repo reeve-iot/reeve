@@ -147,7 +147,8 @@ with an unfinished run refuses deletion with 409.
 A trigger that never fires would show a healthy card, so the save refuses a device-bound trigger whose device does not exist, a state-change key the device cannot resolve (channel membership comes
 from the active source's descriptor), an unknown comparison operator (or one paired with a `fromValue`), an unknown edge
 name or match mode, a watch list past the editor's bounds and a Cron expression that does not parse. An edit is one unit
-of work: triggers reconcile before the single save.
+of work: triggers reconcile before the single save. A save that changes nothing is answered without a check or a write,
+also when a device it names is gone.
 
 ### An all-match set must be satisfiable by shape alone
 
