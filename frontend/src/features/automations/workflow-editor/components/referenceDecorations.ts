@@ -1,8 +1,6 @@
 import { Decoration, EditorView, MatchDecorator, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
-import type { NamedReference, ReferenceNames } from '../../../helpers/helperReferences'
-
-const REFERENCE = /\$\{\s*(device|deviceRaw|helper)\.([0-9a-fA-F]{32})(?![0-9A-Za-z_])/g
+import { ID_IN_EXPRESSION, type NamedReference, type ReferenceNames } from '../../../helpers/helperReferences'
 
 class ReferenceWidget extends WidgetType {
   private readonly id: string
@@ -37,7 +35,7 @@ class ReferenceWidget extends WidgetType {
 
 export function referenceDecorations(names: ReferenceNames): Extension {
   const matcher = new MatchDecorator({
-    regexp: REFERENCE,
+    regexp: ID_IN_EXPRESSION,
     decorate: (add, from, _to, match, view) => {
       const [whole, root = '', id = ''] = match
       const end = from + whole.length

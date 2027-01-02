@@ -5,6 +5,7 @@ const GONE_HELPER = 'a helper that no longer exists or that you cannot view'
 
 const ID_READ = /(\$\{\s*)?\b(device|deviceRaw|helper)\.([0-9a-fA-F]{32})((?:\.\w+)*)(\s*\})?/g
 const ID = /^[0-9a-fA-F]{32}$/
+export const ID_IN_EXPRESSION = /\$\{\s*(device|deviceRaw|helper)\.([0-9a-fA-F]{32})(?![0-9A-Za-z_])/g
 
 type Root = 'device' | 'deviceRaw' | 'helper'
 
@@ -43,6 +44,20 @@ export const mentionsId = (message: string) => message.search(ID_READ) >= 0
 export interface NamedReference {
   name: string
   gone: boolean
+}
+
+export function shownAt(body: string, position: number, names: ReferenceNames): string {
+  for (const match of body.matchAll(ID_IN_EXPRESSION)) {
+    const [whole, root = '', id = ''] = match
+    const end = match.index + whole.length
+    if (position < end - id.length || position >= end) continue
+    const named = names.of(root, id, body[end] === '.')
+    if (named !== undefined) return named.name
+  }
+  const rest = body.slice(position)
+  if (rest.trim() === '') return 'the end of the text'
+  const character = String.fromCodePoint(rest.codePointAt(0)!)
+  return character.trim() === '' ? 'a space' : character
 }
 
 export interface ReferenceNames {

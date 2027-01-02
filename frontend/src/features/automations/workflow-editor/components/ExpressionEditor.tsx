@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { Autocomplete, Box, Button, TextField, Typography, List, ListItemButton, ListItemText, Menu, MenuItem, Paper, Skeleton, createFilterOptions, type FilterOptionsState } from '@mui/material'
 import { apiClient } from '../../../../lib/api'
 import { describePreviousReads, previousReadProblem, type UpstreamNode } from '../library/upstreamOutputs'
-import { referenceNames } from '../../../helpers/helperReferences'
+import { referenceNames, shownAt } from '../../../helpers/helperReferences'
 import type { ExpressionFieldHandle } from './ExpressionTextField'
 
 const ExpressionTextField = lazy(() => import('./ExpressionTextField'))
@@ -51,6 +51,7 @@ export interface PreviewOutcome {
   } | null
 }
 
+const visuallyHiddenSx = { position: 'absolute', width: '1px', height: '1px', margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const
 const OUT_OF_SCOPE = 'expression-out-of-scope'
 const RUNTIME_ERROR = 'expression-runtime-error'
 const RUN_VALUE_READ = /\$\{\s*(previous|parameter|trigger)[.[]/
@@ -367,6 +368,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
         ) : (
           <Typography variant="caption" color="errorText">
             error: {names.text(preview.error?.message ?? 'unknown error')}
+            {problemAt !== undefined && <Box component="span" sx={visuallyHiddenSx}>{` at ${shownAt(value, problemAt, names)}`}</Box>}
             {preview.error?.suggestion && ` — did you mean ${names.text(preview.error.suggestion)}?`}
           </Typography>
         )}

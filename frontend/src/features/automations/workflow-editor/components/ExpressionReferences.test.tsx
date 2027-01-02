@@ -92,7 +92,8 @@ describe('references in the expression field', () => {
     const field = await findExpressionField()
 
     await waitFor(() => expect(field.querySelector('.cm-problem')?.textContent).toBe(marked))
-    expect(screen.getByTestId('expression-preview').textContent).toBe('error: Refused')
+    const said = marked === '\u00a0' ? 'the end of the text' : marked
+    expect(screen.getByTestId('expression-preview').textContent).toBe(`error: Refused at ${said}`)
   })
 
   it('drops the mark once the text is no longer the one that was refused', async () => {
