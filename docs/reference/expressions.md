@@ -55,23 +55,23 @@ calls and variable resolution.
 
 | Namespace | Shape | Notes |
 |---|---|---|
-| `device` | `${device.<name or id>.<type>.<member>}` | A helper expression only. The device's canonical capabilities, each with the term of its kind (see [helpers](helpers.md)). A workflow does not register it, see [Device state in a workflow](#device-state-in-a-workflow). |
-| `deviceRaw` | `${deviceRaw.<name or id>}` | A helper expression only. The device's raw vendor payload as `Json?`, read through `jsonPath` or `jsonPathText`. |
+| `device` | `${device.<id>.<type>.<member>}` | A helper expression only. The device's canonical capabilities, each with the term of its kind (see [helpers](helpers.md)). A workflow does not register it, see [Device state in a workflow](#device-state-in-a-workflow). |
+| `deviceRaw` | `${deviceRaw.<id>}` | A helper expression only. The device's raw vendor payload as `Json?`, read through `jsonPath` or `jsonPathText`. |
 | `trigger` | `${trigger.<field>}` | Envelope that fired the workflow. `id` and `firedAt` are set by the host on every fire. `id` is the automation trigger's own id and is identical on every fire of that trigger, so it does not identify a run. The remaining leaves are the payload fields of the workflow's trigger types, and `GET /api/expressions/context-schema?scope=workflow:<id>` returns exactly that set. |
 | `now` | `${now}`, `${now.year}`, `${now.hour}`, `${now.iso}`, … | UTC. |
 | `now` (local) | `${now.localyear}`, `${now.localhour}`, `${now.localdayofweek}`, `${now.localiso}`, … | Household time zone. Both sets derive from one captured instant, so they never skew. The editor's autocomplete offers both sets, `iso` and `localiso` as `String` and every other field as `Int`. |
 | `parameter` | `${parameter.<name>}` | Workflow input parameters. |
 | `previous` | `${previous.<nodeId>.<output>}` | Outputs of nodes that run before this one on the same canvas. The node is named by its id, never its display name; the editor's *Insert value* writes the reference at the cursor (replacing any selection) and leaves the cursor in the field right after it. |
-| `helper` | `${helper.<name>}`, `${helper.<device>.<helper>}` or `${helper.<helper id>}` | Resolves live against [helpers](helpers.md). One segment names a helper attached to no device; two name a helper of the live (not retired) device with that friendly name. A path that matches no helper, or more than one, is refused when the expression is checked and reads as absent in a run. Boolean answers as `Boolean`, Number as `Number`, Counter as `Int`, and DateTime as `Int`, its whole Unix seconds (the term of `${now.epoch}`); an expression-derived helper answers the result type it declared (required at create, changed only through a [type change](helpers.md#type-change)), and one that declares none is refused. |
+| `helper` | `${helper.<name>}` or `${helper.<helper id>}` | Resolves live against [helpers](helpers.md). A name finds a helper attached to no device; a helper of a device is read by its id. A path that matches no helper is refused when the expression is checked and reads as absent in a run. Boolean answers as `Boolean`, Number as `Number`, Counter as `Int`, and DateTime as `Int`, its whole Unix seconds (the term of `${now.epoch}`); an expression-derived helper answers the result type it declared (required at create, changed only through a [type change](helpers.md#type-change)), and one that declares none is refused. |
 
-A helper expression names devices and helpers by name or by [id](helpers.md#names-and-ids). A name with a hyphen,
-parentheses, a slash or a dot cannot be written, so use the id. When a reference no longer leads to exactly one device or
-helper, a stored helper raises the [`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found) alert.
+A helper expression may be typed with device names and `${helper.<device>.<helper>}`; saving and previewing turn them
+into [ids](helpers.md#names-and-ids). A name with a hyphen, parentheses, a slash or a dot cannot be written, so use the
+id. When a reference no longer leads to a device or helper, a stored helper raises the
+[`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found) alert.
 
-A workflow can read a helper by id too, as `${helper.<helper id>}`. The workflow editor does not suggest it, because a
-workflow that holds an id works only in the home it was written in. A workflow that names `${helper.<device>.<helper>}`
-raises no alert: its check refuses the name when the workflow is saved or started, so rename the reference together with
-the device.
+A workflow can read a helper of a device by its id only, `${helper.<helper id>}`. The workflow editor does not suggest
+it, because a workflow that holds an id works only in the home it was written in. A workflow that names
+`${helper.<device>.<helper>}` raises no alert: its check refuses it when the workflow is saved or started.
 
 ### What the trigger namespace holds
 

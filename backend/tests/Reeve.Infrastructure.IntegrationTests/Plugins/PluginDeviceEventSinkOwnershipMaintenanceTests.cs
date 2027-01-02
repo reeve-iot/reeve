@@ -198,7 +198,6 @@ public sealed class PluginDeviceEventSinkOwnershipMaintenanceTests
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
 
         services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();

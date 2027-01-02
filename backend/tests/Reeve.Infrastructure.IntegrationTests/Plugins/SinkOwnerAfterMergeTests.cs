@@ -245,7 +245,6 @@ public sealed class SinkOwnerAfterMergeTests
             services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
             services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-            services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<TelemetryLastValues>();
             return services.BuildServiceProvider();
         }

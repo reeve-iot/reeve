@@ -37,6 +37,28 @@ public abstract record HelperExpressionReads
     public sealed record UnknownId : HelperExpressionReads;
 }
 
+public delegate Task<IReadOnlySet<Guid>> HelperDeviceVisibility(
+    IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken);
+
+public enum HelperNameFault
+{
+    None,
+    Several,
+}
+
+public sealed record HelperNamedReference(string Device, string? Helper);
+
+public abstract record HelperExpressionStorage
+{
+    private HelperExpressionStorage()
+    {
+    }
+
+    public sealed record Stored(string Body) : HelperExpressionStorage;
+
+    public sealed record Refused(HelperNamedReference Reference, HelperNameFault Fault) : HelperExpressionStorage;
+}
+
 public interface IHelperService
 {
     Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken);
@@ -54,6 +76,9 @@ public interface IHelperService
     Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken);
 
     Task<HelperValueChange> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken);
+
+    Task<HelperExpressionStorage> StoreExpressionAsync(
+        string expressionBody, HelperDeviceVisibility visible, CancellationToken cancellationToken);
 
     Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken);
 }

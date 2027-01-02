@@ -303,7 +303,6 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }

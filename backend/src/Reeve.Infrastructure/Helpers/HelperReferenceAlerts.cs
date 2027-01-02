@@ -59,7 +59,7 @@ public sealed class HelperReferenceAlerts(
         var helperNames = helpers.ToDictionary(helper => helper.Id, helper => helper.DisplayName);
 
         var lookup = new HelperNameLookup(
-            devices.Where(device => device.RetiredAtUtc == null).Select(device => (device.Id, device.FriendlyName)),
+            devices.Where(device => device.RetiredAtUtc == null).Select(device => device.Id),
             helpers.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
 
         string? Problem(HelperReference reference) => lookup.Find(reference) switch
@@ -95,26 +95,26 @@ public sealed class HelperReferenceAlerts(
         HelperReference reference, IReadOnlyDictionary<Guid, string> lastDeviceNames, IReadOnlyDictionary<Guid, string> helperNames) =>
         reference switch
         {
-            HelperReference.Device device when HelperIdSegment.Of(device.DeviceName) is { } id =>
-                lastDeviceNames.TryGetValue(id, out var name)
+            HelperReference.Device device =>
+                lastDeviceNames.TryGetValue(device.Id, out var name)
                     ? $"the device '{name}', read by its id, no longer exists"
                     : "a device read by its id no longer exists",
-            HelperReference.Device device => $"no device is named '{device.DeviceName}'",
-            HelperReference.Standalone helper when HelperIdSegment.Of(helper.Name) is { } id =>
+            HelperReference.Helper helper when HelperIdSegment.Of(helper.Segment) is { } id =>
                 helperNames.TryGetValue(id, out var name)
                     ? $"the helper '{name}', read by its id, belongs to a device that no longer exists"
                     : "a helper read by its id no longer exists",
-            HelperReference.Standalone helper => $"no helper is named '{helper.Name}'",
-            HelperReference.Attached helper => $"no helper '{helper.Name}' of a device named '{helper.DeviceName}' exists",
+            HelperReference.Helper helper => $"no helper is named '{helper.Segment}'",
+            HelperReference.DeviceName { HelperName: null } named =>
+                $"the expression names the device '{named.Name}'; point it at the device again",
+            HelperReference.DeviceName named =>
+                $"the expression names the device '{named.Name}' to reach its helper '{named.HelperName}'; point it at the helper again",
             _ => throw new InvalidOperationException($"Unknown helper reference {reference.GetType().Name}."),
         };
 
     private static string Ambiguous(HelperReference reference) => reference switch
     {
-        HelperReference.Device device => $"more than one device is named '{device.DeviceName}'",
-        HelperReference.Standalone helper => $"more than one helper is named '{helper.Name}'",
-        HelperReference.Attached helper => $"more than one helper '{helper.Name}' belongs to a device named '{helper.DeviceName}'",
-        _ => throw new InvalidOperationException($"Unknown helper reference {reference.GetType().Name}."),
+        HelperReference.Helper helper => $"more than one helper is named '{helper.Segment}'",
+        _ => throw new InvalidOperationException($"A reference of kind {reference.GetType().Name} cannot be ambiguous."),
     };
 
     private static string Bounded(IReadOnlyList<string> problems)

@@ -307,7 +307,6 @@ public sealed class InfrastructureDeviceEventSinkStateEventTests
                 services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
                 services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
                 services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-                services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
                 services.AddSingleton(window);
                 services.AddSingleton<TelemetryLastValues>();
                 var provider = services.BuildServiceProvider();

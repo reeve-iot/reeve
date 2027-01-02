@@ -92,14 +92,14 @@ public sealed class HelperEvaluatorRowTests
         }
 
         var id = Guid.NewGuid();
-        var helper = Definition("""jsonPath(${deviceRaw.kitchen}, "$.v", "Number")""", id);
+        var helper = Definition("""jsonPath(${deviceRaw.KITCHEN}, "$.v", "Number")""".Replace("KITCHEN", deviceId.ToString("N")), id);
         var services = Services();
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
         var view = new FakeConfigView<DeviceState>(
             DeviceState.Load([new DeviceRow(deviceId, "kitchen", "Sensor", null, [])]));
         var requests = new RecordingHelperRequests();
         var graphs = new HelperGraphs(
-            new FakeConfigView<HelperState>(HelperTestGraphs.StateOf((id, "derived", ["deviceRaw:kitchen"]))),
+            new FakeConfigView<HelperState>(HelperTestGraphs.StateOf((id, "derived", [$"deviceRaw:{deviceId:N}"]))),
             view, requests, NullLogger<HelperGraphs>.Instance);
         var clock = new TestClock(Now);
         var evaluator = new HelperEvaluator(
@@ -118,7 +118,7 @@ public sealed class HelperEvaluatorRowTests
         lagging.ValueJson.Should().Be("1");
         requests.Requested.Should().BeEmpty();
 
-        view.Publish(DeviceState.Load([new DeviceRow(deviceId, "pantry", "Sensor", null, [])]));
+        view.Publish(DeviceState.Load([]));
 
         requests.Requested.Should().Equal(id);
         (await evaluator.EvaluateAsync(helper, CancellationToken.None)).Status.Should().Be(HelperEvaluationStatus.UnresolvedReference);

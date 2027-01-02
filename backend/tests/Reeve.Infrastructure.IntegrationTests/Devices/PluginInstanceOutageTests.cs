@@ -430,7 +430,6 @@ public sealed class PluginInstanceOutageTests
         services.AddSingleton(availability ?? new NoOpDeviceRealtimeNotifier());
         services.AddSingleton(Options.Create(new AutomationFreshnessOptions()));
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton<IActiveSourceSwitches, RecordingSourceSwitches>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();

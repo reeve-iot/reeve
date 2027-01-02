@@ -89,7 +89,7 @@ public sealed class HelperResolverTests : IDisposable
         Helper(HelperType.Number, "recreated", "6");
         var resolver = Over(new FakeConfigView<HelperState>(HelperState.Load([new HelperRow(Guid.NewGuid(), "recreated", null)], [])));
         var stored = new HelperPath(["stored"]);
-        var armed = new HelperPath(["Porch", "armed"]);
+        var armed = new HelperPath([StoredId("armed").ToString("N")]);
         var recreated = new HelperPath(["recreated"]);
 
         var ids = await resolver.ResolveIdsAsync([stored, armed, recreated, new HelperPath(["nothing"])], CancellationToken.None);
@@ -274,8 +274,10 @@ public sealed class HelperResolverTests : IDisposable
         var lamp = Device("Lamp");
         Derived("score", "Int", "3", lamp);
 
-        Check(["Lamp", "score"]).Should().Be(new NamespacePathCheckAnswer(NamespacePathCheck.Yes, "Int"));
-        Resolve(["Lamp", "score"]).Should().Be((true, (object?)3L));
+        var score = StoredId("score").ToString("N");
+
+        Check([score]).Should().Be(new NamespacePathCheckAnswer(NamespacePathCheck.Yes, "Int"));
+        Resolve([score]).Should().Be((true, (object?)3L));
     }
 
     [Fact]
@@ -296,51 +298,14 @@ public sealed class HelperResolverTests : IDisposable
         Resolve(["on"]).Found.Should().BeFalse();
     }
 
-    [Fact]
-    public void Two_segments_name_the_helper_of_the_live_device_with_that_friendly_name()
-    {
-        var lamp = Device("Lamp");
-        Helper(HelperType.Counter, "presses", "3", lamp);
-
-        Check(["Lamp", "presses"]).Should().Be(new NamespacePathCheckAnswer(NamespacePathCheck.Yes, "Int"));
-        Resolve(["Lamp", "presses"]).Should().Be((true, (object?)3L));
-    }
-
-    [Fact]
-    public void A_retired_device_is_not_matched_so_its_replacement_answers()
-    {
-        Helper(HelperType.Counter, "presses", "1", Device("Lamp", retired: true));
-        Helper(HelperType.Counter, "presses", "2", Device("Lamp"));
-
-        Check(["Lamp", "presses"]).Should().Be(new NamespacePathCheckAnswer(NamespacePathCheck.Yes, "Int"));
-        Resolve(["Lamp", "presses"]).Should().Be((true, (object?)2L));
-    }
-
-    [Fact]
-    public void A_helper_of_a_retired_device_alone_is_not_found()
-    {
-        Helper(HelperType.Counter, "presses", "1", Device("Lamp", retired: true));
-
-        Check(["Lamp", "presses"]).Should().Be(NamespacePathCheckAnswer.No);
-        Resolve(["Lamp", "presses"]).Should().Be((false, (object?)null));
-    }
-
-    [Fact]
-    public void A_path_naming_a_helper_on_two_live_devices_of_one_name_is_not_found()
-    {
-        Helper(HelperType.Counter, "presses", "1", Device("Lamp"));
-        Helper(HelperType.Counter, "presses", "2", Device("Lamp"));
-
-        Check(["Lamp", "presses"]).Should().Be(NamespacePathCheckAnswer.No);
-        Resolve(["Lamp", "presses"]).Should().Be((false, (object?)null));
-    }
-
-    [Fact]
-    public void A_path_of_three_or_more_segments_names_nothing()
+    [Theory]
+    [InlineData("Lamp", "presses")]
+    [InlineData("Lamp", "x", "presses")]
+    public void A_path_of_more_than_one_segment_names_nothing(params string[] segments)
     {
         Helper(HelperType.Counter, "presses", "3", Device("Lamp"));
 
-        Check(["Lamp", "x", "presses"]).Should().Be(NamespacePathCheckAnswer.No);
-        Resolve(["Lamp", "x", "presses"]).Should().Be((false, (object?)null));
+        Check(segments).Should().Be(NamespacePathCheckAnswer.No);
+        Resolve(segments).Should().Be((false, (object?)null));
     }
 }

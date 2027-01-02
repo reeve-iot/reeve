@@ -4,29 +4,25 @@ namespace Reeve.Infrastructure.Helpers;
 
 internal abstract record HelperReference
 {
-    internal sealed record Device(string DeviceName) : HelperReference;
+    internal sealed record Device(Guid Id) : HelperReference;
 
-    internal sealed record Standalone(string Name) : HelperReference;
+    internal sealed record Helper(string Segment) : HelperReference;
 
-    internal sealed record Attached(string DeviceName, string Name) : HelperReference;
+    internal sealed record DeviceName(string Name, string? HelperName) : HelperReference;
 
-    internal static HelperReference? Of(HelperPath path) => path.Segments.Count switch
-    {
-        1 => new Standalone(path.Segments[0]),
-        2 => new Attached(path.Segments[0], path.Segments[1]),
-        _ => null,
-    };
+    internal static HelperReference? Of(HelperPath path) =>
+        path.Segments.Count == 1 ? new Helper(path.Segments[0]) : null;
 
     internal static HelperReference? Of(string key)
     {
-        if (HelperDependencyKeys.DeviceNameOf(key) is { Length: > 0 } deviceName)
-            return new Device(deviceName);
+        if (HelperDependencyKeys.DeviceSegmentOf(key) is { Length: > 0 } segment)
+            return HelperIdSegment.Of(segment) is { } id ? new Device(id) : new DeviceName(segment, null);
         if (!key.StartsWith(HelperDependencyKeys.HelperPrefix, StringComparison.Ordinal))
             return null;
         var rest = key[HelperDependencyKeys.HelperPrefix.Length..];
         return HelperDependencyKeys.HelperDeviceNameOf(key) is { } owner
-            ? new Attached(owner, rest[(owner.Length + 1)..])
-            : new Standalone(rest);
+            ? new DeviceName(owner, rest[(owner.Length + 1)..])
+            : new Helper(rest);
     }
 }
 
@@ -36,7 +32,7 @@ internal static class HelperDependencyKeys
     private const string Raw = "deviceRaw:";
     internal const string HelperPrefix = "helper:";
 
-    internal static string? DeviceNameOf(string key)
+    internal static string? DeviceSegmentOf(string key)
     {
         var start = key.StartsWith(Typed, StringComparison.Ordinal) ? Typed.Length
             : key.StartsWith(Raw, StringComparison.Ordinal) ? Raw.Length
@@ -56,28 +52,15 @@ internal static class HelperDependencyKeys
         return colon > HelperPrefix.Length ? key[HelperPrefix.Length..colon] : null;
     }
 
-    internal static HashSet<string> DeviceNames(IEnumerable<string> keys)
+    internal static HashSet<string> DeviceSegments(IEnumerable<string> keys)
     {
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var segments = new HashSet<string>(StringComparer.Ordinal);
         foreach (var key in keys)
         {
-            if (DeviceNameOf(key) is { Length: > 0 } name)
-                names.Add(name);
+            if (DeviceSegmentOf(key) is { Length: > 0 } segment)
+                segments.Add(segment);
         }
 
-        return names;
-    }
-
-    internal static bool Reads(string key, string deviceName) =>
-        Reads(key, Typed, deviceName) || Reads(key, Raw, deviceName);
-
-    private static bool Reads(string key, string prefix, string deviceName)
-    {
-        var span = key.AsSpan();
-        if (!span.StartsWith(prefix, StringComparison.Ordinal))
-            return false;
-        var rest = span[prefix.Length..];
-        return rest.StartsWith(deviceName, StringComparison.Ordinal)
-               && (rest.Length == deviceName.Length || rest[deviceName.Length] == ':');
+        return segments;
     }
 }

@@ -308,7 +308,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
                 .Where(d => d.HelperId == helperDto.Id)
                 .Select(d => d.DependencyKey)
                 .ToListAsync();
-            deps.Should().Contain("device:kitchen:sensor:temperature",
+            deps.Should().Contain($"device:{deviceId:N}:sensor:temperature",
                 "helper depending on kitchen.temperature should have that dep key registered");
         }
 
@@ -502,7 +502,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task DeviceNameResolution_helper_fires_when_device_changes_using_friendly_name()
+    public async Task A_helper_written_with_a_device_name_fires_when_that_device_changes()
     {
         const string friendlyName = "outdoor_sensor";
         var deviceId = await CreateSensorAsync(friendlyName, 10);
@@ -519,8 +519,8 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
                 .Where(d => d.HelperId == helperDto!.Id)
                 .Select(d => d.DependencyKey)
                 .ToListAsync();
-            deps.Should().Contain("device:outdoor_sensor:sensor:temperature",
-                "DeviceNameResolution: dependency key must use the device friendly name");
+            deps.Should().Contain($"device:{deviceId:N}:sensor:temperature",
+                "a name typed at save is stored as the id of the device");
         }
 
         await PublishDeviceSnapshotAsync(deviceId, "{\"temperature\": 10}");
@@ -534,7 +534,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
         var result = await WaitForHelperAsync(helperDto.Id, h => h.ValueJson == "true",
             timeout: TimeSpan.FromSeconds(10));
         result.Should().NotBeNull(
-            "DeviceNameResolution: helper must fire when device changes; the device state must translate GUID -> friendly name");
+            "the helper must fire when the device it was saved with changes");
         result!.ValueJson.Should().Be("true");
     }
 }

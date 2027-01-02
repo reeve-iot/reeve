@@ -69,7 +69,6 @@ public sealed class MaintenanceStepWorld : IAsyncLifetime
         services.AddSingleton<Reeve.Infrastructure.BackendCluster.IBackendReplicas>(sp => new Reeve.Tests.Shared.FakeBackendReplicas(
             sp.GetRequiredService<Reeve.Infrastructure.BackendCluster.BackendReplicas>().Self.ReplicaId));
         services.AddSingleton(Substitute.For<IClusterBus>());
-        services.AddSingleton(Substitute.For<IHelperDeviceRenameHandler>());
         services.AddClusterServices(configuration);
         services.AddSingleton(Substitute.For<IAuthorizationService>());
         services.AddSingleton(Substitute.For<ICurrentUserAccessor>());

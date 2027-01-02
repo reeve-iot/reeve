@@ -93,7 +93,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     {
         var sourceId = await SeedLampAsync("light.isOn", "light.brightness");
         var id = Guid.NewGuid();
-        var helper = Definition(id, "${device.Lamp.light.brightness}", "Number?");
+        var helper = Definition(id, $"${{device.{LampId:N}.light.brightness}}", "Number?");
         await EvaluateAsync(helper);
         var first = _cache.HeldFor(id);
         first.Should().NotBeNull();
@@ -111,6 +111,8 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
         evaluation.Status.Should().Be(HelperEvaluationStatus.UnresolvedReference);
     }
 
+    private static readonly Guid LampId = Guid.Parse("88888888-0000-0000-0000-000000000001");
+
     private static DeviceCurrentState LampState(Guid sourceId, params string[] declared) => new(
         sourceId,
         JsonDocument.Parse("{}"),
@@ -127,7 +129,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     {
         var source = new DeviceSource(Guid.NewGuid(), "ext-lamp", "Light", "1.0", Now);
         await using var db = Open();
-        db.LogicalDevices.Add(new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, source, Now));
+        db.LogicalDevices.Add(new LogicalDevice(LampId, "Light", "Lamp", null, source, Now));
         await db.SaveChangesAsync();
         db.DeviceCurrentStates.Add(LampState(source.Id, declared));
         await db.SaveChangesAsync();

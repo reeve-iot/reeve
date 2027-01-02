@@ -45,10 +45,11 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var lookup = new HelperNameLookup(
-            liveDevices.Select(d => (d.Id, d.FriendlyName)),
+            liveDevices.Select(d => d.Id),
             helpers.Select(h => (h.Id, h.Name, h.DeviceId)));
+        var bearers = liveDevices.ToLookup(d => d.FriendlyName, d => d.Id, StringComparer.Ordinal);
 
-        var devices = await ReadDevicesAsync(userId, lookup, cancellationToken);
+        var devices = await ReadDevicesAsync(userId, bearers, cancellationToken);
         return
         [
             new ExpressionContextSchemaNode("device", NamespaceNodeKind,
@@ -80,7 +81,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
 
     private async Task<IReadOnlyList<OfferedDevice>> ReadDevicesAsync(
         Guid userId,
-        HelperNameLookup lookup,
+        ILookup<string, Guid> bearers,
         CancellationToken cancellationToken)
     {
         var accessible = await authorizationService
@@ -103,7 +104,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         [
             .. devices
                 .Select(device => new OfferedDevice(
-                    device.Id, WrittenName(lookup, device), labels[device.Id], device.Room?.Name, HelperDeviceReading.Of(device)))
+                    device.Id, WrittenName(bearers, device), labels[device.Id], device.Room?.Name, HelperDeviceReading.Of(device)))
                 .OrderBy(device => device.Label, StringComparer.Ordinal)
                 .ThenBy(device => device.Id),
         ];
@@ -120,9 +121,9 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         return [.. devices.Where(d => allowed.Contains(d.Id))];
     }
 
-    private static string WrittenName(HelperNameLookup lookup, LogicalDevice device) =>
-        lookup.Find(new HelperReference.Device(device.FriendlyName)) is HelperTarget.Found found
-        && found.Id == device.Id
+    private static string WrittenName(ILookup<string, Guid> bearers, LogicalDevice device) =>
+        bearers[device.FriendlyName].Count() == 1
+        && HelperIdSegment.Of(device.FriendlyName) is null
         && HelperDeviceNamespaces.CanBeNamed(device.FriendlyName)
             ? device.FriendlyName
             : device.Id.ToString("N");
@@ -181,7 +182,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             var id = helper.Id.ToString("N");
             var (written, label, description) = helper.DeviceId switch
             {
-                null => lookup.Find(new HelperReference.Standalone(helper.Name)) is HelperTarget.Found found && found.Id == helper.Id
+                null => lookup.Find(new HelperReference.Helper(helper.Name)) is HelperTarget.Found found && found.Id == helper.Id
                     ? (helper.Name, null, helper.DisplayName)
                     : (id, helper.Name, helper.DisplayName),
                 { } ownerId when owners.TryGetValue(ownerId, out var owner) =>

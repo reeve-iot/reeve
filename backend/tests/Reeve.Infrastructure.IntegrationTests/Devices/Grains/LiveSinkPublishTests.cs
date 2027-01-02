@@ -467,7 +467,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         {
             var follower = new DeviceFollower();
             follower.graph.Name(device.DeviceId, device.Name);
-            follower.graph.SetDependencies(follower.HelperId, [$"device:{device.Name}:{Brightness}"]);
+            follower.graph.SetDependencies(follower.HelperId, [$"device:{device.DeviceId:N}:{Brightness}"]);
             var stateFeed = new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>());
             stateFeed.Subscribe(async (_, cancellationToken) =>
             {
@@ -650,7 +650,6 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             services.AddActiveSourceSwitches(typedFeed, graphs, helpers);
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-            services.AddSingleton(Substitute.For<IHelperDeviceRenameHandler>());
             services.AddSingleton<TelemetryLastValues>();
         });
 }

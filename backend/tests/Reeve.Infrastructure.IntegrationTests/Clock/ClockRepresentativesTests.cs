@@ -21,7 +21,7 @@ public sealed class ClockRepresentativesTests
 
         var context = await builder.BuildAsync(
             helperResolver: null,
-            referencedDeviceNames: new HashSet<string>(StringComparer.Ordinal),
+            referencedDevices: new HashSet<string>(StringComparer.Ordinal),
             expressionBody: "${now.epoch}",
             CancellationToken.None);
 

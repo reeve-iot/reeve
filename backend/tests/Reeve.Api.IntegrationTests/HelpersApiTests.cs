@@ -47,6 +47,12 @@ public sealed class HelpersApiTests : IDisposable
             "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${device.Hidden.light.isOn}"));
         preview.StatusCode.Should().Be(HttpStatusCode.BadRequest,
             "holding helpers.manage widens which helpers a user manages, not which devices they may read");
+        var absent = await _client.PostAsJsonAsync(
+            "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${device.Absent.light.isOn}"));
+        absent.StatusCode.Should().Be(preview.StatusCode);
+        (await absent.Content.ReadAsStringAsync()).Should().Be(
+            (await preview.Content.ReadAsStringAsync()).Replace("Hidden", "Absent", StringComparison.Ordinal),
+            "a hidden device must not be told apart from one that does not exist");
 
         var create = await _client.PostAsJsonAsync("api/helpers", new CreateHelperRequest(
             "ExpressionDerived", "peek", "Peek", "null", "{}", null,

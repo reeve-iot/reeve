@@ -49,12 +49,13 @@ public sealed class HelperGraphsTests
     public void A_changed_device_state_builds_a_new_graph()
     {
         var device = Guid.NewGuid();
+        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [$"device:{device:N}:light:isOn"])));
         var graphs = Graphs();
-        graphs.TryGet()!.DeviceNameOf(device).Should().BeNull();
+        graphs.TryGet()!.DependentsOfDevice(device).Should().BeEmpty();
 
         devices.Publish(DeviceState.Load([new DeviceRow(device, "kitchen", "Light", null, [])]));
 
-        graphs.TryGet()!.DeviceNameOf(device).Should().Be("kitchen");
+        graphs.TryGet()!.DependentsOfDevice(device).Should().Equal(first);
     }
 
     [Fact]
@@ -113,17 +114,14 @@ public sealed class HelperGraphsTests
         graph.IsCycleMember(second).Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData("helper:kitchen:second", "helper:kitchen:first")]
-    [InlineData("helper:{second}", "helper:{first}")]
-    [InlineData("helper:kitchen:second", "helper:{first}")]
-    public void A_cycle_through_attached_helpers_is_found(string firstReads, string secondReads)
+    [Fact]
+    public void A_cycle_through_helpers_of_a_device_is_found()
     {
         var device = Guid.NewGuid();
         devices.Publish(Devices(Device(device, "kitchen")));
         helpers.Publish(HelperState.Load(
             [new HelperRow(first, "first", device), new HelperRow(second, "second", device)],
-            [(first, WithIds(firstReads)), (second, WithIds(secondReads))]));
+            [(first, WithIds("helper:{second}")), (second, WithIds("helper:{first}"))]));
 
         var graph = Graphs().TryGet()!;
 
@@ -145,36 +143,23 @@ public sealed class HelperGraphsTests
         key.Replace("{first}", first.ToString("N")).Replace("{second}", second.ToString("N"));
 
     [Fact]
-    public void A_rename_away_from_a_referenced_name_requests_its_helpers_without_a_read()
+    public void A_renamed_device_requests_nobody()
     {
         var device = Guid.NewGuid();
-        Reading("kitchen");
+        Reading(device);
         devices.Publish(Devices(Device(device, "kitchen")));
         _ = Graphs();
 
         devices.Publish(Devices(Device(device, "scullery")));
 
-        requests.Requested.Should().Equal(first);
+        requests.Requested.Should().BeEmpty();
     }
 
     [Fact]
-    public void A_rename_to_a_referenced_name_requests_its_helpers()
+    public void A_retired_device_requests_the_helpers_that_read_it()
     {
         var device = Guid.NewGuid();
-        Reading("kitchen");
-        devices.Publish(Devices(Device(device, "pantry")));
-        _ = Graphs();
-
-        devices.Publish(Devices(Device(device, "kitchen")));
-
-        requests.Requested.Should().Equal(first);
-    }
-
-    [Fact]
-    public void A_retired_device_requests_the_helpers_that_name_it()
-    {
-        var device = Guid.NewGuid();
-        Reading("kitchen");
+        Reading(device);
         devices.Publish(Devices(Device(device, "kitchen")));
         _ = Graphs();
 
@@ -184,29 +169,28 @@ public sealed class HelperGraphsTests
     }
 
     [Fact]
-    public void A_second_live_device_taking_a_referenced_name_requests_its_helpers()
+    public void A_removed_device_requests_the_helpers_that_read_it()
     {
         var device = Guid.NewGuid();
-        var other = Guid.NewGuid();
-        Reading("kitchen");
-        devices.Publish(Devices(Device(device, "kitchen"), Device(other, "pantry")));
+        Reading(device);
+        devices.Publish(Devices(Device(device, "kitchen")));
         _ = Graphs();
 
-        devices.Publish(Devices(Device(device, "kitchen"), Device(other, "kitchen")));
+        devices.Publish(Devices());
 
         requests.Requested.Should().Equal(first);
     }
 
     [Fact]
-    public void A_change_to_a_device_no_helper_names_requests_nobody()
+    public void A_change_to_a_device_no_helper_reads_requests_nobody()
     {
         var device = Guid.NewGuid();
         var other = Guid.NewGuid();
-        Reading("kitchen");
+        Reading(device);
         devices.Publish(Devices(Device(device, "kitchen"), Device(other, "pantry")));
         _ = Graphs();
 
-        devices.Publish(Devices(Device(device, "kitchen"), Device(other, "cellar")));
+        devices.Publish(Devices(Device(device, "kitchen")));
 
         requests.Requested.Should().BeEmpty();
     }
@@ -214,17 +198,18 @@ public sealed class HelperGraphsTests
     [Fact]
     public void The_first_graph_requests_nobody()
     {
-        Reading("kitchen");
+        var device = Guid.NewGuid();
+        Reading(device);
         var loading = new FakeConfigView<DeviceState>();
         _ = new HelperGraphs(helpers, loading, requests, logger);
 
-        loading.Publish(Devices(Device(Guid.NewGuid(), "kitchen")));
+        loading.Publish(Devices(Device(device, "kitchen")));
 
         requests.Requested.Should().BeEmpty();
     }
 
-    private void Reading(string name) =>
-        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [$"deviceRaw:{name}"])));
+    private void Reading(Guid device) =>
+        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [$"deviceRaw:{device:N}"])));
 
     private static DeviceState Devices(params DeviceRow[] rows) => DeviceState.Load(rows);
 

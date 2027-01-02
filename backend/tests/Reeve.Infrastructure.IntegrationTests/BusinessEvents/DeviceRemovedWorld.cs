@@ -242,7 +242,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
         services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(removed.Writer);

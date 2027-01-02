@@ -112,7 +112,7 @@ public sealed class HelperCycleDetectionTests
         await db.SaveChangesAsync();
 
         var graph = await HelperDependencyGraph.ReadAsync(db, CancellationToken.None);
-        var act = () => graph.Check(b, new HashSet<string>(StringComparer.Ordinal) { "helper:a" }, "helper:b");
+        var act = () => graph.Check(b, new HashSet<string>(StringComparer.Ordinal) { "helper:a" }, ("b", null));
 
         act.Should().Throw<HelperCycleDetectedException>();
     }
@@ -204,92 +204,23 @@ public sealed class HelperCycleDetectionTests
     }
 
     [Fact]
-    public async Task Device_rename_cycle_check_uses_the_stored_edge_resolver()
+    public async Task A_cycle_through_a_helper_of_a_device_is_named_with_the_device_name()
     {
         await using var db = CreateDb();
         var plugin = new DeviceSource(Guid.NewGuid(), "sensor", "Sensor", null, Now);
         var deviceId = Guid.NewGuid();
-        var targetDeviceId = Guid.NewGuid();
-        db.LogicalDevices.AddRange(
-            new LogicalDevice(deviceId, "Sensor", "old", null, plugin, Now),
-            new LogicalDevice(targetDeviceId, "Sensor", "new", null, plugin, Now));
-        var a = Guid.NewGuid();
-        var b = Guid.NewGuid();
-        db.Helpers.AddRange(NewHelper(a, "a", deviceId), NewHelper(b, "b", targetDeviceId));
-        AddDependency(db, a, "helper:new:b");
-        AddDependency(db, b, "helper:new:a");
-        await db.SaveChangesAsync();
-
-        var graph = await HelperDependencyGraph.ReadAsync(db, CancellationToken.None);
-        var act = () => graph.CheckDeviceRename(deviceId, "new");
-
-        act.Should().Throw<HelperCycleDetectedException>();
-    }
-
-    [Fact]
-    public async Task Unrelated_stored_cycle_does_not_refuse_rename_without_attached_helpers()
-    {
-        await using var db = CreateDb();
-        var plugin = new DeviceSource(Guid.NewGuid(), "sensor", "Sensor", null, Now);
-        var deviceId = Guid.NewGuid();
-        db.LogicalDevices.Add(new LogicalDevice(deviceId, "Sensor", "lamp", null, plugin, Now));
-        var a = Guid.NewGuid();
-        var b = Guid.NewGuid();
-        db.Helpers.AddRange(NewHelper(a, "a"), NewHelper(b, "b"));
-        AddDependency(db, a, "helper:b");
-        AddDependency(db, b, "helper:a");
-        await db.SaveChangesAsync();
-
-        var graph = await HelperDependencyGraph.ReadAsync(db, CancellationToken.None);
-        var act = () => graph.CheckDeviceRename(deviceId, "desk lamp");
-
-        act.Should().NotThrow();
-    }
-
-    [Fact]
-    public async Task Unrelated_stored_cycle_does_not_refuse_rekey_of_attached_helper_nodes()
-    {
-        await using var db = CreateDb();
-        var plugin = new DeviceSource(Guid.NewGuid(), "sensor", "Sensor", null, Now);
-        var deviceId = Guid.NewGuid();
-        db.LogicalDevices.Add(new LogicalDevice(deviceId, "Sensor", "old", null, plugin, Now));
-        var a = Guid.NewGuid();
-        var b = Guid.NewGuid();
+        db.LogicalDevices.Add(new LogicalDevice(deviceId, "Sensor", "Porch", null, plugin, Now));
         var attached = Guid.NewGuid();
-        db.Helpers.AddRange(NewHelper(a, "a"), NewHelper(b, "b"), NewHelper(attached, "c", deviceId));
-        AddDependency(db, a, "helper:b");
-        AddDependency(db, b, "helper:a");
-        AddDependency(db, attached, "helper:leaf");
+        var standalone = Guid.NewGuid();
+        db.Helpers.AddRange(NewHelper(attached, "armed", deviceId), NewHelper(standalone, "mode"));
+        AddDependency(db, attached, "helper:mode");
         await db.SaveChangesAsync();
 
         var graph = await HelperDependencyGraph.ReadAsync(db, CancellationToken.None);
-        var act = () => graph.CheckDeviceRename(deviceId, "new");
-
-        act.Should().NotThrow("the renamed helper remains acyclic and separate from the stored A/B cycle");
-    }
-
-    [Fact]
-    public async Task Rename_is_refused_when_rekeyed_helper_joins_an_existing_cycle_component()
-    {
-        await using var db = CreateDb();
-        var plugin = new DeviceSource(Guid.NewGuid(), "sensor", "Sensor", null, Now);
-        var deviceId = Guid.NewGuid();
-        db.LogicalDevices.Add(new LogicalDevice(deviceId, "Sensor", "old", null, plugin, Now));
-        var a = Guid.NewGuid();
-        var b = Guid.NewGuid();
-        var attached = Guid.NewGuid();
-        db.Helpers.AddRange(NewHelper(a, "a"), NewHelper(b, "b"), NewHelper(attached, "c", deviceId));
-        AddDependency(db, a, "helper:b");
-        AddDependency(db, a, "helper:new:c");
-        AddDependency(db, b, "helper:a");
-        AddDependency(db, attached, "helper:a");
-        await db.SaveChangesAsync();
-
-        var graph = await HelperDependencyGraph.ReadAsync(db, CancellationToken.None);
-        var act = () => graph.CheckDeviceRename(deviceId, "new");
+        var act = () => graph.Check(standalone, new HashSet<string>(StringComparer.Ordinal) { $"helper:{attached:N}" });
 
         act.Should().Throw<HelperCycleDetectedException>()
-            .Where(exception => exception.CyclePath.Contains("helper:new:c", StringComparer.Ordinal));
+            .Which.CyclePath.Should().Equal("helper:mode", "helper:Porch:armed", "helper:mode");
     }
 
     [Fact]

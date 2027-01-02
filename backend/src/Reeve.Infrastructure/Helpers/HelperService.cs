@@ -79,7 +79,7 @@ public sealed partial class HelperService : IHelperService
             throw new HelperLimitReachedDomainException(
                 $"Helper limit reached ({options.Value.MaxHelpers}).");
 
-        var deviceFriendlyName = await ResolveAttachedDeviceFriendlyNameAsync(dbContext, input, cancellationToken).ConfigureAwait(false);
+        await EnsureAttachedDeviceExistsAsync(dbContext, input, cancellationToken).ConfigureAwait(false);
 
         var duplicate = await dbContext.Helpers.AnyAsync(
             h => h.Name == input.Name && h.AttachedToLogicalDeviceId == input.AttachedToLogicalDeviceId,
@@ -129,7 +129,7 @@ public sealed partial class HelperService : IHelperService
                 dbContext,
                 entity.Id,
                 deps,
-                HelperDependencyGraph.NodeKey(input.Name, deviceFriendlyName),
+                (input.Name, input.AttachedToLogicalDeviceId),
                 () =>
                 {
                     dbContext.Helpers.Add(entity);
@@ -150,23 +150,14 @@ public sealed partial class HelperService : IHelperService
         return ToDto(entity, deps.Count > 0 ? deps.ToList() : null);
     }
 
-    private static async Task<string?> ResolveAttachedDeviceFriendlyNameAsync(
+    private static async Task EnsureAttachedDeviceExistsAsync(
         ReeveDbContext dbContext, HelperCreateInput input, CancellationToken cancellationToken)
     {
-        string? deviceFriendlyName = null;
-        if (input.AttachedToLogicalDeviceId.HasValue)
-        {
-            var deviceId = input.AttachedToLogicalDeviceId.Value;
-            deviceFriendlyName = await dbContext.LogicalDevices
-                .Where(d => d.Id == deviceId)
-                .Select(d => d.FriendlyName)
-                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            if (deviceFriendlyName is null)
-                throw new HelperInvalidValueDomainException(
-                    $"Logical device '{deviceId}' not found for helper attachment.");
-        }
+        if (input.AttachedToLogicalDeviceId is not { } deviceId)
+            return;
 
-        return deviceFriendlyName;
+        if (!await dbContext.LogicalDevices.AnyAsync(d => d.Id == deviceId, cancellationToken).ConfigureAwait(false))
+            throw new HelperInvalidValueDomainException($"Logical device '{deviceId}' not found for helper attachment.");
     }
 
     private async Task PublishDependencyRegistrationAsync(
@@ -519,22 +510,8 @@ public sealed partial class HelperService : IHelperService
         }).ToArray();
     }
 
-    public async Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var devices = await dbContext.LogicalDevices.AsNoTracking()
-            .Where(device => device.RetiredAtUtc == null)
-            .Select(device => new { device.Id, device.FriendlyName })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var all = await ListAsync(null, cancellationToken).ConfigureAwait(false);
-        var lookup = new HelperNameLookup(
-            devices.Select(device => (device.Id, device.FriendlyName)),
-            all.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
-        return all.Where(helper => helper.Dependencies?.Any(key => HelperReference.Of(key) is { } reference
-                && lookup.Find(reference) is HelperTarget.Found { ById: false } found && found.DeviceId == logicalDeviceId) == true)
-            .ToArray();
-    }
+    public Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyCollection<HelperDto>>([]);
 
     public async Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken) =>
         ChangeOf(id, await _values.SetAsync(id, valueJson, cancellationToken).ConfigureAwait(false));
@@ -588,14 +565,14 @@ public sealed partial class HelperService : IHelperService
         ReeveDbContext dbContext,
         Guid helperId,
         IReadOnlySet<string> deps,
-        string? newNodeKey,
+        (string Name, Guid? AttachedDeviceId)? added,
         Func<Task> mutate,
         CancellationToken cancellationToken)
     {
         await using var tx = await BeginDependencyWriteTransactionAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
         var graph = await HelperDependencyGraph.LockAndReadAsync(dbContext, cancellationToken).ConfigureAwait(false);
-        graph.Check(helperId, deps, newNodeKey);
+        graph.Check(helperId, deps, added);
 
         await mutate().ConfigureAwait(false);
         if (tx != null)
@@ -647,6 +624,45 @@ public sealed partial class HelperService : IHelperService
                 + "nullable or not, or a Collection of one.");
     }
 
+    public async Task<HelperExpressionStorage> StoreExpressionAsync(
+        string expressionBody, HelperDeviceVisibility visible, CancellationToken cancellationToken)
+    {
+        var uses = expressionBody.Length > ExpressionLimits.MaxExpressionLength
+            ? []
+            : HelperExpressionIds.DeviceUses(expressionBody);
+        if (uses.Count == 0)
+            return new HelperExpressionStorage.Stored(expressionBody);
+
+        using var scope = scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var devices = await dbContext.LogicalDevices.AsNoTracking()
+            .Where(device => device.RetiredAtUtc == null)
+            .Select(device => new { device.Id, device.FriendlyName })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var segments = uses.Select(use => use.Device).ToHashSet(StringComparer.Ordinal);
+        var ids = segments.Select(HelperIdSegment.Of).OfType<Guid>().ToHashSet();
+        var candidates = devices
+            .Where(device => ids.Contains(device.Id) || segments.Contains(device.FriendlyName))
+            .Select(device => device.Id)
+            .ToList();
+        var shown = candidates.Count == 0
+            ? new HashSet<Guid>()
+            : await visible(candidates, cancellationToken).ConfigureAwait(false);
+        var attached = shown.Count == 0 || uses.All(use => use.Helper is null)
+            ? []
+            : await dbContext.Helpers.AsNoTracking()
+                .Where(helper => helper.AttachedToLogicalDeviceId != null && shown.Contains(helper.AttachedToLogicalDeviceId.Value))
+                .Select(helper => new { helper.Id, helper.Name, DeviceId = helper.AttachedToLogicalDeviceId!.Value })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return HelperExpressionIds.Store(expressionBody, uses, new HelperStorageDevices(
+            devices.Select(device => device.Id).ToHashSet(),
+            shown,
+            devices.Where(device => shown.Contains(device.Id))
+                .ToLookup(device => device.FriendlyName, device => device.Id, StringComparer.Ordinal),
+            attached.ToLookup(helper => (helper.DeviceId, helper.Name), helper => helper.Id)));
+    }
+
     public async Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken)
     {
         var references = ReferencesIn(expressionBody);
@@ -657,14 +673,13 @@ public sealed partial class HelperService : IHelperService
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var devices = await dbContext.LogicalDevices.AsNoTracking()
             .Where(device => device.RetiredAtUtc == null)
-            .Select(device => new { device.Id, device.FriendlyName })
+            .Select(device => device.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var helpers = await dbContext.Helpers.AsNoTracking()
             .Select(helper => new { helper.Id, helper.Name, helper.AttachedToLogicalDeviceId })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var lookup = new HelperNameLookup(
-            devices.Select(device => (device.Id, device.FriendlyName)),
-            helpers.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
+            devices, helpers.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
 
         var read = new HashSet<Guid>();
         foreach (var reference in references)
@@ -700,7 +715,7 @@ public sealed partial class HelperService : IHelperService
         CancellationToken cancellationToken)
     {
         var expressionScope = await _contextBuilder
-            .BuildAsync(scope.ServiceProvider.GetService<IHelperResolver>(), HelperDependencyKeys.DeviceNames(dependencies), expressionBody, cancellationToken)
+            .BuildAsync(scope.ServiceProvider.GetService<IHelperResolver>(), HelperDependencyKeys.DeviceSegments(dependencies), expressionBody, cancellationToken)
             .ConfigureAwait(false);
         var typed = ExpressionTyper.Type(expressionBody, expressionScope.Typing);
         if (typed.Tree is null)

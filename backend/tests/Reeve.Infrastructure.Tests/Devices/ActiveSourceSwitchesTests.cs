@@ -52,7 +52,7 @@ public sealed class ActiveSourceSwitchesTests
         var graph = new HelperGraphTestState();
         var helperId = Guid.NewGuid();
         graph.Name(deviceId, "Lamp");
-        graph.SetDependencies(helperId, ["deviceRaw:Lamp"]);
+        graph.SetDependencies(helperId, [$"deviceRaw:{deviceId:N}"]);
         var requests = new RecordingHelperRequests();
         var typedFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         var fed = new ConcurrentQueue<Guid>();

@@ -28,6 +28,12 @@ public sealed class HelpersControllerExpressionReadsTests
     private readonly IHelperService service = Substitute.For<IHelperService>();
     private readonly IHelperExpressionPreviewService preview = Substitute.For<IHelperExpressionPreviewService>();
 
+    public HelpersControllerExpressionReadsTests()
+    {
+        service.StoreExpressionAsync(Arg.Any<string>(), Arg.Any<HelperDeviceVisibility>(), Arg.Any<CancellationToken>())
+            .Returns(call => new HelperExpressionStorage.Stored(call.Arg<string>()));
+    }
+
     private HelpersController Controller()
     {
         var authorization = Substitute.For<IAuthorizationService>();
@@ -79,7 +85,7 @@ public sealed class HelpersControllerExpressionReadsTests
 
         answers[0].Should().BeOfType<HelperErrorResponse>().And.Be(answers[1]);
         service.ReceivedCalls().Select(call => call.GetMethodInfo().Name).Distinct().Should().BeSubsetOf(
-            [nameof(IHelperService.ReadsOfExpressionAsync), nameof(IHelperService.GetAsync)]);
+            [nameof(IHelperService.StoreExpressionAsync), nameof(IHelperService.ReadsOfExpressionAsync), nameof(IHelperService.GetAsync)]);
         preview.ReceivedCalls().Should().BeEmpty();
     }
 
@@ -132,5 +138,57 @@ public sealed class HelpersControllerExpressionReadsTests
 
         answer.Result.Should().BeOfType<BadRequestObjectResult>();
         await service.DidNotReceiveWithAnyArgs().UpdateAsync(default, default!, default);
+    }
+
+    private void Storing(string sent, HelperExpressionStorage storage) =>
+        service.StoreExpressionAsync(sent, Arg.Any<HelperDeviceVisibility>(), Arg.Any<CancellationToken>()).Returns(storage);
+
+    [Fact]
+    public async Task The_names_a_caller_may_use_are_those_of_the_devices_they_can_view()
+    {
+        var other = Guid.NewGuid();
+        IReadOnlySet<Guid>? shown = null;
+        service.StoreExpressionAsync(Body, Arg.Any<HelperDeviceVisibility>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                shown = await call.Arg<HelperDeviceVisibility>()([HiddenDeviceId, other], CancellationToken.None);
+                return (HelperExpressionStorage)new HelperExpressionStorage.Refused(
+                    new HelperNamedReference("abc", null), HelperNameFault.None);
+            });
+
+        var answer = await Controller().PreviewExpression(new PreviewHelperExpressionRequest(Body), CancellationToken.None);
+
+        shown.Should().BeEquivalentTo([other]);
+        Refusal(answer).Should().BeOfType<HelperErrorResponse>().Which.Message.Should().Be("No device is named 'abc'.");
+        preview.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_update_is_saved_and_checked_in_the_stored_form()
+    {
+        Stored("${device.abc.sensor.temperature}", deviceExists: true);
+        Storing(Body, new HelperExpressionStorage.Stored("${device.def.light.isOn}"));
+        service.ReadsOfExpressionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new HelperExpressionReads.Devices([]));
+
+        await Controller().Update(HelperId, new UpdateHelperRequest("A", "{}", Body), CancellationToken.None);
+
+        await service.Received(1).ReadsOfExpressionAsync("${device.def.light.isOn}", Arg.Any<CancellationToken>());
+        await service.Received(1).UpdateAsync(
+            HelperId,
+            Arg.Is<HelperUpdateInput>(input => input.ExpressionBody == "${device.def.light.isOn}"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_expression_whose_stored_form_is_the_stored_one_is_not_written()
+    {
+        Stored("${device.def.light.isOn}", deviceExists: false);
+        Storing(Body, new HelperExpressionStorage.Stored("${device.def.light.isOn}"));
+
+        await Controller().Update(HelperId, new UpdateHelperRequest("A", "{}", Body), CancellationToken.None);
+
+        await service.Received(1).UpdateAsync(
+            HelperId, Arg.Is<HelperUpdateInput>(input => input.ExpressionBody == null), Arg.Any<CancellationToken>());
     }
 }

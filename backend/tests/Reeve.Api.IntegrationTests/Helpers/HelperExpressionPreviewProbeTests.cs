@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -83,10 +84,11 @@ public sealed class HelperExpressionPreviewProbeTests : IAsyncLifetime
     [Fact]
     public async Task Helper_preview_refuses_a_reference_to_a_missing_device()
     {
-        var result = await HelperPreviewAsync("${device.nonexistent.sensor.temperature} > 22");
+        var response = await _client.PostAsJsonAsync(
+            "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${device.nonexistent.sensor.temperature} > 22"));
 
-        result.RootElement.GetProperty("ok").GetBoolean().Should().BeFalse();
-        result.RootElement.GetProperty("error").GetProperty("message").GetString().Should().NotBeNullOrWhiteSpace();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("No device is named 'nonexistent'.");
     }
 
     [Fact]

@@ -48,11 +48,11 @@ public sealed class HelperEvaluationContextBuilder(
 {
     public async Task<HelperExpressionScope> BuildAsync(
         IHelperResolver? helperResolver,
-        IReadOnlySet<string> referencedDeviceNames,
+        IReadOnlySet<string> referencedDevices,
         string expressionBody,
         CancellationToken cancellationToken)
     {
-        var (readings, freshDevices) = await ReadDevicesAsync(referencedDeviceNames, cancellationToken);
+        var (readings, freshDevices) = await ReadDevicesAsync(referencedDevices, cancellationToken);
         var utcNow = clock.UtcNow;
         var localNow = TimeZoneInfo.ConvertTime(utcNow, ResolveHomeTimeZone());
 
@@ -79,29 +79,24 @@ public sealed class HelperEvaluationContextBuilder(
     }
 
     private async Task<(IReadOnlyDictionary<string, HelperDeviceReading> Readings, IReadOnlySet<Guid> Fresh)> ReadDevicesAsync(
-        IReadOnlySet<string> names, CancellationToken cancellationToken)
+        IReadOnlySet<string> segments, CancellationToken cancellationToken)
     {
         var readings = new Dictionary<string, HelperDeviceReading>(StringComparer.Ordinal);
         var fresh = new HashSet<Guid>();
-        if (names.Count == 0)
+        if (segments.Count == 0)
         {
             return (readings, fresh);
         }
 
         var state = devices.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Devices));
-        var ids = names.Select(HelperIdSegment.Of).OfType<Guid>().ToHashSet();
-        var lookup = new HelperNameLookup(
-            state.Devices.Values
-                .Where(record => record.RetiredAtUtc is null && (names.Contains(record.FriendlyName) || ids.Contains(record.Id)))
-                .Select(record => (record.Id, record.FriendlyName)),
-            []);
         var named = new List<(string Name, DeviceIngestView View)>();
-        foreach (var name in names)
+        foreach (var segment in segments)
         {
-            if (lookup.Find(new HelperReference.Device(name)) is HelperTarget.Found found
-                && await ingestViews.GetAsync(found.Id, cancellationToken) is { } view)
+            if (HelperIdSegment.Of(segment) is { } id
+                && state.Devices.TryGetValue(id, out var record) && record.RetiredAtUtc is null
+                && await ingestViews.GetAsync(id, cancellationToken) is { } view)
             {
-                named.Add((name, view));
+                named.Add((segment, view));
             }
         }
 

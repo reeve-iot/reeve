@@ -26,9 +26,10 @@ config can change, and the type can change as described in [Type change](#type-c
 | Scope | Namespace | Expression form |
 |---|---|---|
 | Standalone | One global namespace | `${helper.<name>}` |
-| Attached | Unique per device, so the same name may recur on different devices | `${helper.<device>.<name>}` |
+| Attached | Unique per device, so the same name may recur on different devices | `${helper.<helper id>}` |
 
-A helper can also be read by its id, `${helper.<helper id>}`, see [Names and ids](#names-and-ids).
+A standalone helper can be read by its id too. In a helper expression, `${helper.<device>.<name>}` can be typed for a
+helper of a device and is stored as the id, see [Names and ids](#names-and-ids).
 
 Deleting a logical device deletes its attached helpers. Expressions that still reference a deleted helper resolve to
 null and log one warning. A helper that read one raises `helper.reference_unresolved`
@@ -59,7 +60,7 @@ is gated on `helpers.manage`.
 | Endpoint | Verb | Notes |
 |---|---|---|
 | `/api/helpers?deviceId=` | GET | Optionally filtered by attached device |
-| `/api/helpers/reading-device/{deviceId}` | GET | Helpers whose expression names the device by its current name; same read rules as the list |
+| `/api/helpers/reading-device/{deviceId}` | GET | Helpers that a rename of the device would stop updating. Stored expressions hold ids, so the list is empty |
 | `/api/helpers/{id}` | GET / PUT / DELETE | PUT updates the display name and config (and, for an expression helper, the expression and debounce). A different `type` (with `valueJson`) or `resultType` is a [type change](#type-change). |
 | `/api/helpers` | POST | Expression helpers supply `expressionBody` (at most 4096 characters), a required `resultType` and optionally `evaluationDebounceMs` |
 | `/api/helpers/{id}/value` | POST | Type-checked against the config |
@@ -159,54 +160,54 @@ rename do not evaluate it. Deleting such a helper does, and an expression that t
 An expression helper is event-driven and is never polled.
 
 1. On save, the expression is parsed and its dependencies are stored with the helper. References normalise to
-   colon-separated keys: `${device.kitchen.sensor.temperature}` becomes `device:kitchen:sensor:temperature`,
-   `${deviceRaw.lamp}` becomes `deviceRaw:lamp` and `${helper.vacation_mode}` becomes `helper:vacation_mode`. The
+   colon-separated keys: `${device.<device id>.sensor.temperature}` becomes
+   `device:<device id>:sensor:temperature`, `${deviceRaw.<device id>}` becomes `deviceRaw:<device id>` and
+   `${helper.vacation_mode}` becomes `helper:vacation_mode`. The
    expression is also typed against the helper scope. A result that is not the declared type (or, for a nullable
    declaration, its non-null form) is refused with `expression-result-type-mismatch`.
 2. When a device or helper it depends on changes, an evaluation of the dependent helper is requested.
 3. Evaluations are debounced per helper (trailing edge), and a value is written only when it actually changes.
 4. A change cascades. The new value is emitted as a synthetic event, so helpers that depend on this one are evaluated in
    turn. Expressions that read `now.*` are re-evaluated on a clock tick.
-5. A rename, a second device of the same name, a merge or a removal changes what a name leads to. Every helper that reads
-   such a name, through `device.`, `deviceRaw.` or `helper.`, is evaluated again, both when the name is lost
-   ([alert](#references-that-cannot-be-found)) and when it comes back. A save that resubmits the unchanged name, a failed
-   save and a rolled-back transaction wake nothing.
+5. A removed or retired device and a new or removed standalone helper change what a reference leads to. Every helper that
+   reads it is evaluated again ([alert](#references-that-cannot-be-found)). A rename of a device changes nothing for a
+   helper.
 
 ### Names and ids
 
-An expression addresses a device by its name or by its id, and a helper by its name or by its id. An id is written as 32
+You may write a device by its name or by its id, and a helper by its name or by its id. An id is written as 32
 hexadecimal digits without hyphens: `${device.<device id>.sensor.temperature}`, `${deviceRaw.<device id>}`,
-`${helper.<helper id>}`. The id of a helper also reaches a helper attached to a device. A device segment is looked up as
-an id first and then as a name. A one-segment helper path is looked up as a name first and then as an id.
+`${helper.<helper id>}`. A device segment is looked up as an id first and then as a name. A one-segment helper path is
+looked up as a name first and then as an id.
+
+Save and preview store an expression with ids: a device name becomes the id of the device, and
+`${helper.<device>.<name>}` becomes `${helper.<helper id>}`. The name of a standalone helper stays, because it cannot
+change. A name is looked up among the live devices you can view. A name that none of them has, or more than one has, is
+refused, and so is a device name that has no helper of the given name.
 
 A reference by id survives a rename and a second device of the same name, and it can name a device whose name cannot be
 written. When devices are merged, or a device is replaced by a new one because its type changed, Reeve writes the new
 device's id into the stored expressions. It does not do so after a [source collapse](devices.md#collapsing-sources),
 because the property keys change: the id still leads to the retired device, and the alert
 [names the helpers](#references-that-cannot-be-found) to edit. Nor does it do so for a device that you replace with
-another one of the same name yourself: point such a helper at the new device by hand. References by name are stored as
-you wrote them and are never rewritten.
+another one of the same name yourself: point such a helper at the new device by hand.
 
 A save is refused when the expression reads a device you cannot view, by name or by id, and in the same words when an id
-leads to nothing. An update that sends the stored expression unchanged, and no result type, is not checked.
+leads to nothing. A name of a device you cannot view is refused like a name that no device has. An update that sends the
+stored expression unchanged, and no result type, is not checked.
 
 ### References that cannot be found
 
-A name has to lead to exactly one device or helper, and an id to one that still exists. A name stops leading to one
-after a rename, by a person or by the source, when a second device of the same name appears, or after a merge, a
-collapse or a removal. An id stops only when its device or helper is removed, or when a collapse retires the device. A
-capability that the device no longer has raises no alert. The helper keeps its last value, and automations go on acting on it.
+A standalone helper name has to lead to a helper, and an id to a device or helper that still exists. An id stops leading
+to one when its device or helper is removed, or when a collapse retires the device. A device name that an expression
+stored before the upgrade, and that fitted no device or several devices then, leads nowhere. A capability that the device
+no longer has raises no alert. The helper keeps its last value, and automations go on acting on it.
 
-The alert `helper.reference_unresolved` names the helper and each reference that cannot be found, and says when more than
-one device or helper matches. For a reference by id it gives the last name of the device, if Reeve still knows it. It is
-raised for people with `helpers.manage`, whatever the helper's evaluation state: a device
-that exists but has reported nothing yet raises none. It clears when every reference leads to one device or helper again,
-when the expression is edited, or when the helper is deleted. Fix it by editing the expression or, for a name, by giving
-the device its name back.
-
-The dialog that renames a device lists the helpers that read it, or a helper attached to it, by its current name, as far
-as you may see them. A name that already leads nowhere or to more than one device is not listed, because the rename
-breaks nothing. A helper that reads by id is not listed. The dialog does not block the rename.
+The alert `helper.reference_unresolved` names the helper and each reference that cannot be found. For a device written by
+name it says that the expression names the device and has to be pointed at it again. For a reference by id it gives the
+last name of the device, if Reeve still knows it. It is raised for people with `helpers.manage`, whatever the helper's
+evaluation state: a device that exists but has reported nothing yet raises none. It clears when every reference leads to
+a device or helper again, when the expression is edited, or when the helper is deleted.
 
 A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression. Its id can be written,
 and the editor writes it.
@@ -224,8 +225,7 @@ or of a device's helper, and the name of a standalone helper, which cannot chang
 
 Under the field, each reference by id is shown with the current name, for example `Kitchen → sensor.temperature`. A
 device or helper that no longer exists and one that you cannot view read the same. The dialog also shows names in place
-of ids in the dependency list and in the evaluation warnings. An expression that names devices and helpers is saved as
-you wrote it.
+of ids in the dependency list and in the evaluation warnings.
 
 ### Result type
 
@@ -236,8 +236,8 @@ names a different one is a [type change](#type-change).
 
 The expression is typed on create, and on an update that changes it or declares the type. An expression that does not
 type is refused with the typer's rule id and message, and so is one whose result term is not the declared one. A stored
-expression is not typed again by an update that leaves it unchanged, so a helper whose device was since renamed or
-deleted can still be renamed. Each evaluation checks the same two things again. A failure records `UnresolvedReference`
+expression is not typed again by an update that leaves it unchanged, so a helper whose device was since deleted
+can still be renamed. Each evaluation checks the same two things again. A failure records `UnresolvedReference`
 or `EvaluationError` with the reason and keeps the stored value. The value stored is the result's JSON: `true` or
 `false`, a number, a quoted string, a collection's array, or `null` when a nullable expression computes null.
 
@@ -247,21 +247,20 @@ only under a nullable declaration.
 
 ### The device namespaces
 
-`${device.<name or id>.<type>.<member>}` (for example `${device.kitchen.sensor.temperature}`) answers each capability key of
+`${device.<id>.<type>.<member>}` (typed as `${device.kitchen.sensor.temperature}`, stored with the id) answers each capability key of
 two segments that the device declares, with the term of its kind. It refuses every other path, including the
 three-segment keys such as `outlet.power.power`, which are read through `deviceRaw`. The value is read from the
 device's canonical state. A declared key with no value reads as absent, and a value off its term fails the read. A
-device name that two live devices share is refused, and a retired device is not addressable.
+retired device is not addressable.
 
-`${deviceRaw.<name or id>}` answers the raw vendor payload as `Json?`. Read it through `jsonPath(x, "$.path", "Type")` or
+`${deviceRaw.<id>}` answers the raw vendor payload as `Json?`. Read it through `jsonPath(x, "$.path", "Type")` or
 `jsonPathText`. A device report re-evaluates every helper that reads either namespace. A path nothing answers, such as
 a device that does not exist or a key nothing declares, records `UnresolvedReference`.
 
 ### Cycles
 
 A helper save whose expressions would transitively depend on themselves is rejected before commit with
-`helper_cycle`, and the response returns the cycle path. A user rename of a device is rejected only when re-keying its
-attached helpers creates a cycle or merges separate cycles. A cycle that already exists does not block it. Members of
+`helper_cycle`, and the response returns the cycle path by helper names. Members of
 an existing cycle are skipped by the evaluator and keep their last stored value. Helpers that depend on them but are
 outside the cycle continue to evaluate with that value, or null if there never was one. Breaking the cycle through any
 member makes the members evaluate again.
@@ -307,8 +306,7 @@ with increment and decrement buttons.
 |---|---|
 | A helper is refused on save with `expression-result-type-mismatch` | The expression's result is not the declared result type. Declare the type it computes, or change the type through a [type change](#type-change). |
 | A helper expression is rejected on save with a cycle | It transitively depends on itself. The returned path names the loop. |
-| A `helper.reference_unresolved` alert | A name in the expression does not lead to exactly one device or helper. See [references that cannot be found](#references-that-cannot-be-found). |
-| A helper keeps following a device under its old name | The rename bypassed change tracking (bulk update or raw SQL), so no replica saw it. Route the write through the normal save path. |
+| A `helper.reference_unresolved` alert | A reference in the expression does not lead to a device or helper. See [references that cannot be found](#references-that-cannot-be-found). |
 | Helper creation fails at the limit | The per-installation cap (`Helpers:MaxHelpers`). Raise it or delete unused helpers. |
 | Helpers vanish when a device is removed | Attached helpers are deleted with their logical device. References then resolve to null with one log warning. |
 | A wrap-around counter drifts to a nonsense value | Only one bound was configured. Set both the minimum and the maximum. |

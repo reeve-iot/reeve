@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Helpers;
 using Xunit;
 
@@ -34,4 +35,65 @@ public sealed class HelperExpressionIdsTests
 
         Replaced(body).Should().Be(body);
     }
+
+    private static readonly Guid Kitchen = Guid.Parse("66666666-0000-0000-0000-00000000000c");
+    private static readonly Guid Twin = Guid.Parse("66666666-0000-0000-0000-00000000000d");
+    private static readonly Guid Hidden = Guid.Parse("66666666-0000-0000-0000-00000000000e");
+    private static readonly Guid Timer = Guid.Parse("66666666-0000-0000-0000-00000000000f");
+
+    private static HelperExpressionStorage Stored(string body, params (Guid Id, string Name)[] shown)
+    {
+        (Guid Id, string Name)[] visible = shown.Length == 0 ? [(Kitchen, "Kitchen")] : shown;
+        var ids = visible.Select(device => device.Id).ToHashSet();
+        return HelperExpressionIds.Store(body, HelperExpressionIds.DeviceUses(body), new HelperStorageDevices(
+            new HashSet<Guid>(ids) { Hidden },
+            ids,
+            visible.ToLookup(device => device.Id, device => device.Name).ToDictionary(group => group.Key, group => group.First())
+                .ToLookup(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal),
+            new[] { (Device: Kitchen, Name: "timer", Id: Timer) }.ToLookup(helper => (helper.Device, helper.Name), helper => helper.Id)));
+    }
+
+    [Fact]
+    public void Names_are_stored_as_ids_and_everything_else_stays_as_written()
+    {
+        var kitchen = Kitchen.ToString("N");
+
+        Stored("concat(\"${device.Kitchen.x}\", ${device.Kitchen.sensor.temperature}) + ${deviceRaw.Kitchen[0]} + ${helper.Kitchen.timer} + ${helper.vacation}")
+            .Should().Be(new HelperExpressionStorage.Stored(
+                $"concat(\"${{device.Kitchen.x}}\", ${{device.{kitchen}.sensor.temperature}}) + ${{deviceRaw.{kitchen}[0]}} + ${{helper.{Timer:N}}} + ${{helper.vacation}}"));
+    }
+
+    [Fact]
+    public void A_name_with_a_space_is_one_segment()
+    {
+        Stored("${deviceRaw.Big lamp}", (Kitchen, "Big lamp"))
+            .Should().Be(new HelperExpressionStorage.Stored($"${{deviceRaw.{Kitchen:N}}}"));
+    }
+
+    [Theory]
+    [InlineData("${device.Nowhere.light.isOn}", "Nowhere", null, HelperNameFault.None)]
+    [InlineData("${helper.Kitchen.missing}", "Kitchen", "missing", HelperNameFault.None)]
+    [InlineData("${helper.Nowhere.timer}", "Nowhere", "timer", HelperNameFault.None)]
+    public void A_name_that_leads_nowhere_is_refused(string body, string device, string? helper, HelperNameFault fault)
+    {
+        Stored(body).Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference(device, helper), fault));
+    }
+
+    [Fact]
+    public void A_name_two_devices_share_is_refused()
+    {
+        Stored("${deviceRaw.Lamp}", (Kitchen, "Lamp"), (Twin, "Lamp"))
+            .Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference("Lamp", null), HelperNameFault.Several));
+    }
+
+    [Fact]
+    public void A_helper_of_a_device_the_caller_cannot_see_is_refused_like_one_of_no_device()
+    {
+        var hidden = Hidden.ToString("N");
+
+        Stored($"${{helper.{hidden}.timer}}")
+            .Should().Be(new HelperExpressionStorage.Refused(new HelperNamedReference(hidden, "timer"), HelperNameFault.None));
+        Stored($"${{deviceRaw.{hidden}}}").Should().Be(new HelperExpressionStorage.Stored($"${{deviceRaw.{hidden}}}"));
+    }
 }
+

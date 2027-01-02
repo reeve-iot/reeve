@@ -126,7 +126,6 @@ public sealed class DeviceCollapseThroughSinkTests
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-        services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }

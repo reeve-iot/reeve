@@ -768,7 +768,7 @@ excludes `IsDatabaseFault`, so an outage does not read as a domain refusal.
 
 A logical device is renamed or deleted by loading it and calling `SaveChanges`. That rules out a bulk
 `ExecuteUpdate`/`ExecuteDelete` on the set and raw SQL that updates, deletes from or truncates `logical_devices`.
-A rename wakes the dependents that reference `${device.<oldName>.*}`. A logical device is hard-deleted only through
+The copies of the devices and the open screens learn of a rename from that save. A logical device is hard-deleted only through
 `LogicalDeviceRemoval`.
 
 ### Backup is the infrastructure's job

@@ -312,7 +312,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
     [InlineData("device")]
     [InlineData("deviceRaw")]
     [InlineData("helper")]
-    [InlineData("helperOfDevice")]
     public async Task ReadsOfExpression_names_the_device_behind_every_form_of_an_id(string form)
     {
         var device = StoredDevice("Safe");
@@ -322,7 +321,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
             "device" => $"${{device.{device.ToString("N").ToUpperInvariant()}.light.isOn}}",
             "deviceRaw" => $"jsonPath(${{deviceRaw.{device:N}}}, \"$.v\", \"Number\")",
             "helper" => $"${{helper.{helper:N}}}",
-            "helperOfDevice" => "${helper.Safe.armed}",
             _ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
         };
 

@@ -472,16 +472,16 @@ A workflow chain that triggers itself (A triggers B triggers A) is refused, and 
 
 ## Helpers
 
-### A helper is its own entity, addressed by name
+### A helper is its own entity
 
 A helper is named persistent state, standalone or attached to a logical device, never a device source. While Reeve
 runs, [its grain](cluster.md#the-helper-grain) holds its value and PostgreSQL gets it later. Its slug is
-immutable. `${helper.*}` resolves one segment as a standalone helper and two as a live device's helper. An expression
-can name a device only by a friendly name unique among live devices, so a device rename wakes every helper registered
-against the old name. Each replica also wakes, once its own configuration has reloaded, the helpers whose device name
-resolves differently, so an evaluation that ran before the reload is repeated. Attached helpers cascade away with their
-device. Helper writes ride the device event sink as synthetic events, which is how ordinary state-change triggers fire
-on them.
+immutable. `${helper.*}` resolves one segment: the name of a standalone helper, or the id of any helper. A stored
+expression holds device ids and helper ids, so a device rename changes nothing for it; the API turns typed names into ids
+before it parses, checks access and looks for cycles. Each replica wakes, once its own configuration has reloaded, the
+helpers whose references resolve differently, so an evaluation that ran before the reload is repeated. Attached helpers
+cascade away with their device. Helper writes ride the device event sink as synthetic events, which is how ordinary
+state-change triggers fire on them.
 
 A write that changes a helper's expression is checked for cycles under a transaction-scoped advisory lock that reads the
 whole graph, so a helper another replica committed meanwhile is visible. A cycle is refused with 422 naming the path.

@@ -521,7 +521,6 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
             services.AddScoped<IPluginDeviceRuntimeService>(sp =>
                 new CountingRuntime(ActivatorUtilities.CreateInstance<PluginDeviceRuntimeService>(sp), lookups, lookedUp, lookupArrived, () => Interlocked.Exchange(ref beforeHealthWrite, null)));
-            services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<ICameraMotionGate>(gate);
             services.AddSingleton<ICameraPtzQuietWindow>(window);
             services.AddSingleton<TelemetryLastValues>();

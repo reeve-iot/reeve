@@ -218,17 +218,17 @@ public sealed class HelperResolver : IHelperResolver, IHelperIds
     {
         var known = helpers.TryGet()?.Helpers.Values ?? [];
         var deviceState = devices.TryGet();
-        var owners = new List<(Guid Id, string Name)>();
+        var live = new List<Guid>();
         foreach (var record in known)
         {
             if (record.AttachedDeviceId is { } deviceId && deviceState is not null
                 && deviceState.TryGetRecord(deviceId, out var device) && device.RetiredAtUtc is null)
             {
-                owners.Add((deviceId, device.FriendlyName));
+                live.Add(deviceId);
             }
         }
 
-        return new HelperNameLookup(owners, known.Select(record => (record.Id, record.Name, record.AttachedDeviceId)));
+        return new HelperNameLookup(live, known.Select(record => (record.Id, record.Name, record.AttachedDeviceId)));
     }
 
     private static Dictionary<HelperPath, Guid> Resolve(IReadOnlyCollection<HelperPath> paths, HelperNameLookup lookup)
@@ -243,42 +243,14 @@ public sealed class HelperResolver : IHelperResolver, IHelperIds
         return found;
     }
 
-    private static void CollectNames(
-        IReadOnlyCollection<HelperPath> paths,
-        HashSet<string> standaloneNames,
-        HashSet<string> deviceNames,
-        HashSet<string> attachedNames)
-    {
-        foreach (var path in paths)
-        {
-            switch (path.Segments.Count)
-            {
-                case 1:
-                    standaloneNames.Add(path.Segments[0]);
-                    break;
-                case 2:
-                    deviceNames.Add(path.Segments[0]);
-                    attachedNames.Add(path.Segments[1]);
-                    break;
-            }
-        }
-    }
-
     private async Task<Dictionary<HelperPath, Helper>> FindAsync(
         IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken)
     {
-        var standaloneNames = new HashSet<string>(StringComparer.Ordinal);
-        var deviceNames = new HashSet<string>(StringComparer.Ordinal);
-        var attachedNames = new HashSet<string>(StringComparer.Ordinal);
-        CollectNames(paths, standaloneNames, deviceNames, attachedNames);
-
+        var standalone = paths.Where(path => path.Segments.Count == 1).Select(path => path.Segments[0]).Distinct().ToList();
         var found = new Dictionary<HelperPath, Helper>();
-        if (standaloneNames.Count == 0 && deviceNames.Count == 0)
+        if (standalone.Count == 0)
             return found;
 
-        var standalone = standaloneNames.ToList();
-        var ownerNames = deviceNames.ToList();
-        var attached = attachedNames.ToList();
         var ids = standalone.Select(HelperIdSegment.Of).OfType<Guid>().ToList();
         using var scope = scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -287,16 +259,11 @@ public sealed class HelperResolver : IHelperResolver, IHelperIds
                           from d in owners.DefaultIfEmpty()
                           where ids.Contains(h.Id)
                                 || (h.AttachedToLogicalDeviceId == null && standalone.Contains(h.Name))
-                                || (d != null && d.RetiredAtUtc == null && ownerNames.Contains(d.FriendlyName) && attached.Contains(h.Name))
-                          select new
-                          {
-                              Helper = h,
-                              DeviceName = d == null || d.RetiredAtUtc != null ? null : d.FriendlyName,
-                          })
+                          select new { Helper = h, OwnerIsLive = d != null && d.RetiredAtUtc == null })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var lookup = new HelperNameLookup(
-            rows.Where(row => row.DeviceName != null).Select(row => (row.Helper.AttachedToLogicalDeviceId!.Value, row.DeviceName!)),
+            rows.Where(row => row.OwnerIsLive).Select(row => row.Helper.AttachedToLogicalDeviceId!.Value),
             rows.Select(row => (row.Helper.Id, row.Helper.Name, row.Helper.AttachedToLogicalDeviceId)));
         var byId = rows.ToDictionary(row => row.Helper.Id, row => row.Helper);
         foreach (var (path, id) in Resolve(paths, lookup))
