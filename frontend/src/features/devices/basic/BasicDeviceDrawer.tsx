@@ -3,13 +3,13 @@ import { Box, Divider, Drawer, IconButton, Stack, Typography } from '@mui/materi
 import type { Theme } from '@mui/material/styles'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FavouriteStar } from '../../../components/FavouriteStar'
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { DrawerPresentationContext } from '../controls/drawerPresentation'
 import { useHistoryFollowsDeviceState } from '../useHistoryFollowsDeviceState'
 import { useBasicUnavailable } from './basicAvailability'
 import { BasicDeviceActivityCard } from './BasicDeviceActivityCard'
 import { BasicDeviceControlCard } from './BasicDeviceControlCard'
 import { BasicDeviceHistoryCard } from './BasicDeviceHistoryCard'
+import type { Device } from '../deviceStore'
 
 export interface BasicDrawerFocusReturn {
   twinSectionHeadingId: string | null
@@ -22,7 +22,7 @@ const NO_FOCUS_RETURN: BasicDrawerFocusReturn = {
 }
 
 export interface BasicDeviceDrawerProps {
-  device: TypedDeviceSummary | null
+  device: Device | null
   open?: boolean
   focusReturn?: BasicDrawerFocusReturn | null
   onClose: () => void
@@ -74,7 +74,7 @@ function focusStaticAnchor(target: HTMLElement) {
   target.focus()
 }
 
-function DrawerSettingsSlot({ device, onTarget }: { device: TypedDeviceSummary; onTarget: (element: HTMLElement | null) => void }) {
+function DrawerSettingsSlot({ device, onTarget }: { device: Device; onTarget: (element: HTMLElement | null) => void }) {
   const unavailable = useBasicUnavailable(device)
   return <Box ref={onTarget} data-testid="basic-drawer-settings-slot" sx={{ '&:empty': { display: 'none' }, opacity: unavailable ? 0.5 : 1 }} />
 }

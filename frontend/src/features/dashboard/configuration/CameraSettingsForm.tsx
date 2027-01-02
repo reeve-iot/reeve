@@ -13,13 +13,12 @@ import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/Delete'
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
-import { useQuery } from '@tanstack/react-query'
-import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
+import { useDevices } from '../../devices/deviceTable'
 import type { CameraEntry, CameraWidget } from '../types'
 import type { SettingsFormProps } from '../definitions/widgetDefinition'
 
 export function CameraSettingsForm({ draft: d, onChange }: SettingsFormProps<CameraWidget>) {
-  const { data: devices } = useQuery(typedDevicesQueryOptions)
+  const { data: devices } = useDevices()
   const update = (updates: Partial<CameraWidget>) => onChange({ ...d, ...updates })
   const cameras: CameraEntry[] = d.cameras ?? []
 

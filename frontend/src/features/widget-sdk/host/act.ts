@@ -12,8 +12,8 @@ import {
 } from '../../devices/critical/criticalCommand'
 import { CriticalCommandDeclinedError } from '../../devices/critical/criticalCommandDeclined'
 import { confirmCriticalCommand } from '../../devices/critical/criticalConfirmation'
-import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
-import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
+import type { Device } from '../../devices/deviceStore'
+import { deviceQueryOptions } from '../../devices/joinedDeviceRead'
 import type { Action, DeviceCommandBatchItem, ResultOf } from '../contract/actions'
 import type { WidgetHost } from '../contract/sdk'
 import { writeHelper } from './helperWrites'
@@ -21,13 +21,11 @@ import { writeHelper } from './helperWrites'
 type DeviceCommandAction = Extract<Action, { kind: 'deviceCommand' }>
 
 async function criticalScope(client: QueryClient, deviceId: string): Promise<CriticalScope> {
-  const detail = typedDeviceQueryOptions(deviceId)
+  const options = deviceQueryOptions(deviceId)
   try {
-    const cached = [
-      client.getQueryData(detail.queryKey),
-      client.getQueryData(typedDevicesQueryOptions.queryKey)?.find((listed) => listed.id === deviceId),
-    ]
-    const device = cached.find((known) => known?.availabilityDescriptor) ?? (await client.query(detail))
+    const held = client.getQueryState<Device>(options.queryKey)
+    const cached = held?.isInvalidated && held.fetchStatus === 'idle' ? undefined : held?.data
+    const device = cached?.availabilityDescriptor ? cached : await client.query(options)
     return { deviceName: device.friendlyName, capabilities: device.availabilityDescriptor?.capabilities ?? [] }
   } catch {
     return { deviceName: deviceId, capabilities: 'unknown' }

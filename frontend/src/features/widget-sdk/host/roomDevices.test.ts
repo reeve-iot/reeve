@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw'
+import { patchDevice } from '../../devices/deviceStore'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient, tearDownSessionState } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
@@ -78,21 +79,19 @@ const elsewhere = guid(4)
 
 const watchHall = () => watchRef({ kind: 'roomDevices', roomId: hall })
 
-type Listed = ReturnType<typeof listed>
-
-function pushList(change: (current: Listed[]) => Listed[]) {
-  queryClient.setQueryData(queryKeys.typedDevices, (current: Listed[]) => change(current))
+function switchOn(id: string) {
+  patchDevice(queryClient, id, (entry) => ({ ...entry, canonicalState: on }))
 }
 
-function switchedOn(id: string) {
-  return (current: Listed[]) => current.map((entry) => (entry.id === id ? { ...entry, canonicalState: on } : entry))
+function unlist(id: string) {
+  queryClient.setQueryData<string[]>(queryKeys.typedDevices, (current) => current?.filter((listedId) => listedId !== id))
 }
 
 function rereadList() {
   return queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true })
 }
 
-const on = { 'light.isOn': { kind: 'Toggle', toggle: true } }
+const on = { 'light.isOn': { kind: 'Toggle' as const, toggle: true } }
 
 describe('watching the devices of a room', () => {
   it('answers with the views of the devices of that room only', async () => {
@@ -168,7 +167,7 @@ describe('watching the devices of a room', () => {
     const heard = watched.seen.length
     const snapshot = watched.last()
 
-    pushList(switchedOn(elsewhere))
+    switchOn(elsewhere)
     await vi.waitFor(() => expect(valueOf(attics.last())[0].values['light.isOn']).toBe(true))
     await rereadList()
     await settleQueries(queryClient)
@@ -182,14 +181,14 @@ describe('watching the devices of a room', () => {
     const watched = watchHall()
     const before = await readyValue(watched)
 
-    pushList(switchedOn(second))
+    switchOn(second)
     await vi.waitFor(() => expect(valueOf(watched.last())[1].values['light.isOn']).toBe(true))
     const pushed = valueOf(watched.last())
     expect(pushed[0]).toBe(before[0])
     expect(pushed[2]).toBe(before[2])
     expect(pushed[1]).not.toBe(before[1])
 
-    pushList((current) => current.filter((entry) => entry.id !== second))
+    unlist(second)
     await vi.waitFor(() => expect(valueOf(watched.last())).toHaveLength(2))
     expect(valueOf(watched.last())[1]).toBe(before[2])
   })

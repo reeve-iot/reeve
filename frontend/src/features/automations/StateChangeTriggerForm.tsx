@@ -15,8 +15,7 @@ import {
   type CapabilityAvailability,
 } from '../../contracts/capabilityAvailability'
 import { expandChannelCapabilities, formatCanonicalToken } from '../devices/controls/capabilityRendering'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { useStableEmit } from './useStableEmit'
 import { DecimalField } from '../../components/DecimalField'
 import { canonicalDecimalText } from '../../lib/decimal'
@@ -34,6 +33,7 @@ import {
   type NumberHelperConfig,
 } from '../../contracts/helperContracts'
 import { helperQueryOptions } from '../helpers/helperRealtime'
+import type { Device } from '../devices/deviceStore'
 
 const CAMERA_MOTION_CAPABILITY_KEY = 'camera.motion'
 
@@ -136,7 +136,7 @@ const EMPTY_SUBJECT = {
 const WRITE_ONLY_CAPABILITY_KEYS: ReadonlySet<string> = new Set(['chime.command', 'appliance.command', 'airpurifier.command'])
 
 function canonicalComparableCapabilities(
-  device: TypedDeviceSummary | undefined,
+  device: Device | undefined,
 ): CapabilityAvailability[] | null {
   const descriptor = device?.availabilityDescriptor
   if (descriptor == null) return null
@@ -152,7 +152,7 @@ export function StateChangeTriggerForm({
   submitCount = 0,
 }: StateChangeTriggerFormProps) {
   const emit = useStableEmit(onChange)
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const [config, setConfig] = useState<StateChangeTriggerConfig>(() => {
     try {

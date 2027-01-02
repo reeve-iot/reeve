@@ -1,10 +1,9 @@
 import type { HubConnection } from '@microsoft/signalr'
-import type { Query, QueryKey } from '@tanstack/react-query'
+import type { QueryKey } from '@tanstack/react-query'
 import type {
   DeviceSourceStateChangedEvent,
   DeviceStateChangedEvent,
 } from '../../contracts/deviceContracts'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import type {
   DeviceAvailabilityChangedEvent,
   DeviceCommandLogResponse,
@@ -15,7 +14,8 @@ import type {
 import type { PhysicalDeviceDetailResponse, PhysicalDeviceSummaryResponse } from '../../contracts/physicalDevices'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
-import { noteDevicePush } from './devicePushEpoch'
+import { isDeviceEntry, patchDevice, replayAfterRead } from './deviceStore'
+import { recordPress } from './pressRecord'
 
 type TestSignalRWindow = Window & {
   __reeve_test_signalr_received__?: Record<string, number>
@@ -30,87 +30,16 @@ function recordTestSignalREvent(deviceId: string) {
   w.__reeve_test_signalr_received__ = counters
 }
 
-const reapplyQueues = new WeakMap<object, Array<() => void>>()
-const maxQueuedReplaysPerQuery = 256
-
 function patchCache<T>(queryKey: QueryKey, updater: (current: T | undefined) => T | undefined) {
-  queryClient.setQueryData<T>(queryKey, updater)
-  const query = queryClient.getQueryCache().find({ queryKey, exact: true })
-  if (query?.state.fetchStatus !== 'fetching') return
-
-  const reapply = () => {
+  const apply = () => {
     queryClient.setQueryData<T>(queryKey, updater)
   }
-  const queued = reapplyQueues.get(query)
-  if (queued) {
-    if (queued.length >= maxQueuedReplaysPerQuery) queued.shift()
-    queued.push(reapply)
-    return
-  }
-
-  const inFlight = query.promise
-  if (!inFlight) return
-  const queue = [reapply]
-  reapplyQueues.set(query, queue)
-  const settled = () => {
-    reapplyQueues.delete(query)
-    for (const apply of queue) apply()
-  }
-  void inFlight.then(settled, settled)
+  apply()
+  replayAfterRead(queryClient.getQueryCache().find({ queryKey, exact: true }), apply)
 }
 
-function noteAcceptedDevicePushForDetail(
-  deviceId: string,
-  eventTimestamp?: string | null,
-  acceptedByList = false,
-): void {
-  const key = queryKeys.typedDevice(deviceId)
-  const current = queryClient.getQueryData<TypedDeviceDetail>(key)
-  if (!current) {
-    if (acceptedByList && queryClient.getQueryState(key)?.fetchStatus === 'fetching') {
-      noteDevicePush(deviceId)
-    }
-    return
-  }
-
-  if (
-    acceptedByList &&
-    eventTimestamp &&
-    current.capturedAtUtc &&
-    new Date(eventTimestamp) < new Date(current.capturedAtUtc)
-  ) {
-    return
-  }
-
-  if (acceptedByList) noteDevicePush(deviceId)
-}
-
-function updateDeviceList(
-  deviceId: string,
-  update: (device: TypedDeviceSummary) => TypedDeviceSummary,
-  eventTimestamp?: string | null,
-): boolean {
-  let accepted = false
-  patchCache<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) => {
-    if (!current) return current
-    const index = current.findIndex((device) => device.id === deviceId)
-    if (index === -1) return current
-
-    const device = current[index]
-    if (
-      eventTimestamp &&
-      device.capturedAtUtc &&
-      new Date(eventTimestamp) < new Date(device.capturedAtUtc)
-    ) {
-      return current
-    }
-
-    accepted = true
-    const next = [...current]
-    next[index] = update(device)
-    return next
-  })
-  return accepted
+function isOlder(timestamp: string | null | undefined, than: string | null | undefined): boolean {
+  return Boolean(timestamp && than && new Date(timestamp) < new Date(than))
 }
 
 function updatePhysicalDeviceList(
@@ -244,11 +173,6 @@ function prependOrReplaceCommand(commands: DeviceCommandLogResponse[], event: De
   return [nextCommand, ...commands].slice(0, 8)
 }
 
-function isDeviceDetail(query: Query): boolean {
-  const [head, id] = query.queryKey
-  return query.queryKey.length === 2 && head === queryKeys.typedDevices[0] && id !== 'bulk'
-}
-
 export function attachDeviceValues(connection: HubConnection, updateDiagnostics: (patch: Record<string, unknown>) => void) {
   const availabilityAppliedAt = new Map<string, number>()
 
@@ -259,9 +183,11 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
       lastEventAtUtc: event.capturedAtUtc ?? new Date().toISOString(),
     })
     recordTestSignalREvent(event.deviceId)
-    const acceptedByList = updateDeviceList(
-      event.deviceId,
-      (device) => ({
+    patchDevice(queryClient, event.deviceId, (device) => {
+      if (isOlder(event.capturedAtUtc, device.capturedAtUtc)) {
+        return typeof event.silent === 'boolean' ? { ...device, silent: event.silent } : device
+      }
+      return {
         ...device,
         capturedAtUtc: event.capturedAtUtc,
         lastSeenAtUtc: event.lastSeenAtUtc,
@@ -269,38 +195,8 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
         silent: event.silent ?? device.silent,
         deviceType: event.deviceType ?? device.deviceType,
         canonicalState: event.canonicalState ?? device.canonicalState,
-      }),
-      event.capturedAtUtc,
-    )
-    noteAcceptedDevicePushForDetail(event.deviceId, event.capturedAtUtc, acceptedByList)
-    const silent = event.silent
-    if (!acceptedByList && typeof silent === 'boolean') {
-      updateDeviceList(event.deviceId, (device) => ({ ...device, silent }))
-    }
-
-    patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
-      if (!current) {
-        return current
+        ...(device.details && { details: { ...device.details, state: event.state } }),
       }
-
-      if (
-        event.capturedAtUtc &&
-        current.capturedAtUtc &&
-        new Date(event.capturedAtUtc) < new Date(current.capturedAtUtc)
-      ) {
-        return current
-      }
-
-      const next = {
-        ...current,
-        state: event.state,
-        capturedAtUtc: event.capturedAtUtc,
-        lastSeenAtUtc: event.lastSeenAtUtc,
-        freshness: event.freshness,
-        deviceType: event.deviceType ?? current.deviceType,
-        canonicalState: event.canonicalState ?? current.canonicalState,
-      }
-      return next
     })
 
     if (event.deviceSourceId) {
@@ -336,42 +232,22 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
       if (lastApplied !== undefined && pushedAt < lastApplied) return
       availabilityAppliedAt.set(event.deviceId, pushedAt)
     }
-    const acceptedByList = updateDeviceList(
-      event.deviceId,
-      (device) => ({
-        ...device,
-        availability: event.availability,
-      }),
-      event.updatedAtUtc,
+    patchDevice(queryClient, event.deviceId, (device) =>
+      isOlder(event.updatedAtUtc, device.capturedAtUtc) ? device : { ...device, availability: event.availability },
     )
-    noteAcceptedDevicePushForDetail(event.deviceId, event.updatedAtUtc, acceptedByList)
-
-    patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
-      if (!current) return current
-
-      if (
-        event.updatedAtUtc &&
-        current.capturedAtUtc &&
-        new Date(event.updatedAtUtc) < new Date(current.capturedAtUtc)
-      ) {
-        return current
-      }
-
-      return {
-        ...current,
-        availability: event.availability,
-      }
-    })
   })
 
   connection.on('deviceCommandStatusChanged', (event: DeviceCommandStatusChangedEvent) => {
-    patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) =>
-      current
+    patchDevice(queryClient, event.deviceId, (device) =>
+      device.details
         ? {
-            ...current,
-            recentCommands: prependOrReplaceCommand(current.recentCommands, event),
+            ...device,
+            details: {
+              ...device.details,
+              recentCommands: prependOrReplaceCommand(device.details.recentCommands, event),
+            },
           }
-        : current,
+        : device,
     )
 
     for (const entry of readCachedPhysicalDetails()) {
@@ -384,6 +260,7 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
   })
 
   connection.on('deviceEventOccurred', (event: DeviceEventOccurredEvent) => {
+    patchDevice(queryClient, event.deviceId, (device) => recordPress(device, event))
     const domEvent = new CustomEvent<DeviceEventOccurredEvent>(`reeve:deviceEvent:${event.deviceId}`, {
       detail: event,
     })
@@ -392,6 +269,6 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
 
   return {
     forgetAvailabilityStamps: () => availabilityAppliedAt.clear(),
-    readDeviceDetailsAgain: () => { void queryClient.invalidateQueries({ predicate: isDeviceDetail }) },
+    readDeviceDetailsAgain: () => { void queryClient.invalidateQueries({ predicate: isDeviceEntry }) },
   }
 }

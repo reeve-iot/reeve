@@ -1,10 +1,11 @@
 import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cachedDevice, seedDevices } from '../../../test/devices'
 import { setupUser } from '../../../test/userEvent'
 import { useQuery } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
+import type { TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
 import { CapabilityKind, type CapabilityAvailability } from '../../../contracts/capabilityAvailability'
 import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
@@ -62,9 +63,7 @@ describe('AverageTemperatureSection', () => {
   it('saves the exclusion and writes it into the typed list the averages read', async () => {
     const user = setupUser()
     const puts = recordPuts()
-    queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, [
-      { id: DEVICE_ID } as TypedDeviceSummary,
-    ])
+    seedDevices(queryClient, [waterHeater()])
     render(<Harness typed={waterHeater()} canManage />)
 
     const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL })
@@ -73,7 +72,7 @@ describe('AverageTemperatureSection', () => {
 
     await waitFor(() => expect(puts).toEqual([{ exclude: true }]))
     await waitFor(() => expect(screen.getByRole('switch', { name: SWITCH_LABEL })).toBeChecked())
-    expect(queryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)?.[0].excludeFromAverageTemperature).toBe(true)
+    expect(cachedDevice(queryClient, DEVICE_ID)?.excludeFromAverageTemperature).toBe(true)
   })
 
   it('puts an excluded device back into the average', async () => {

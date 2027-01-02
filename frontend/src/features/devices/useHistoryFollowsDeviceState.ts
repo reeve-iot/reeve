@@ -10,7 +10,7 @@ export function useHistoryFollowsDeviceState(
   canonicalState: Record<string, CanonicalCapabilityStateValue | null> | null | undefined,
 ) {
   const queryClient = useQueryClient()
-  const stamp = canonicalState ? JSON.stringify(canonicalState) : null
+  const stamp = canonicalState ? JSON.stringify(canonicalState, (_key, value: unknown) => value ?? undefined) : null
   const previous = useRef<{ deviceId: string | null | undefined; stamp: string | null } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 

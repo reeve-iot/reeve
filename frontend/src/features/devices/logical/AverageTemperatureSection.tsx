@@ -6,12 +6,11 @@ import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import { hasTemperatureReading } from '../averageTemperature'
+import { patchDevice, type Device } from '../deviceStore'
 
-export function AverageTemperatureSection({ typed, canManage }: { typed: TypedDeviceDetail; canManage: boolean }) {
+export function AverageTemperatureSection({ typed, canManage }: { typed: Device; canManage: boolean }) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const excluded = typed.excludeFromAverageTemperature === true
@@ -19,12 +18,7 @@ export function AverageTemperatureSection({ typed, canManage }: { typed: TypedDe
   const mutation = useMutation({
     mutationFn: (exclude: boolean) => apiClient.logicalDevices.setAverageTemperatureExclusion(typed.id, exclude),
     onSuccess: (_result, exclude) => {
-      queryClient.setQueryData<TypedDeviceDetail>(queryKeys.typedDevice(typed.id), (current) =>
-        current === undefined ? current : { ...current, excludeFromAverageTemperature: exclude },
-      )
-      queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-        current?.map((entry) => (entry.id === typed.id ? { ...entry, excludeFromAverageTemperature: exclude } : entry)),
-      )
+      patchDevice(queryClient, typed.id, (device) => ({ ...device, excludeFromAverageTemperature: exclude }))
       void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setError(null)
     },

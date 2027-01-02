@@ -39,6 +39,14 @@ describe('useHistoryFollowsDeviceState', () => {
     expect(invalidate).not.toHaveBeenCalled()
   })
 
+  it('reads nothing when the same state comes with its null members spelled out', () => {
+    const { invalidate, hook } = mount()
+    hook.rerender({ state: { 'light.isOn': { kind: CapabilityKind.Toggle, toggle: false, number: null, text: null } } })
+    vi.advanceTimersByTime(HISTORY_REFRESH_WINDOW_MS * 2)
+
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
   it('re-reads this device’s history once for a burst of state changes', () => {
     const { invalidate, hook } = mount()
     hook.rerender({ state: on(true) })

@@ -1,4 +1,3 @@
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { CapabilityKind } from '../../contracts/capabilityAvailability'
 import {
   canonicalCapabilityCatalog,
@@ -10,6 +9,7 @@ import type {
   StatisticsRowResult,
 } from '../../contracts/generated/dashboards'
 import { dayInZone, startOfDayInZone } from '../utility/householdDays'
+import type { Device } from '../devices/deviceStore'
 
 export type MainMeters = readonly MainMeterDevice[]
 
@@ -28,14 +28,14 @@ function catalogNumberKeysWithUnit(unit: string): readonly string[] {
 
 export const CURRENT_DRAW_CAPABILITY_KEYS = catalogNumberKeysWithUnit(WATT_UNIT)
 
-function drawKeys(device: TypedDeviceSummary, readKey: string | undefined): readonly string[] {
+function drawKeys(device: Device, readKey: string | undefined): readonly string[] {
   return readKey !== undefined && CURRENT_DRAW_CAPABILITY_KEYS.includes(readKey) && device.canonicalState?.[readKey] != null
     ? [readKey]
     : CURRENT_DRAW_CAPABILITY_KEYS
 }
 
 function givenDrawWatts(
-  device: TypedDeviceSummary,
+  device: Device,
   unavailableDeviceIds: ReadonlySet<string>,
   keys: readonly string[],
 ): number | null {
@@ -52,7 +52,7 @@ function givenDrawWatts(
 }
 
 export function namedDevicesGivingDraw(
-  devices: readonly TypedDeviceSummary[],
+  devices: readonly Device[],
   unavailableDeviceIds: ReadonlySet<string>,
   mains: MainMeters,
 ): ReadonlyMap<string, boolean> {
@@ -80,7 +80,7 @@ export interface CurrentDrawSummary {
 }
 
 function countedDrawWatts(
-  devices: readonly TypedDeviceSummary[],
+  devices: readonly Device[],
   unavailableDeviceIds: ReadonlySet<string>,
   draw: HomeElectricityCount,
 ): number | null {
@@ -95,7 +95,7 @@ function countedDrawWatts(
 }
 
 export function summariseCurrentDraw(
-  devices: readonly TypedDeviceSummary[],
+  devices: readonly Device[],
   unavailableDeviceIds: ReadonlySet<string>,
   draw: HomeElectricityCount | null,
   mains: MainMeters = [],

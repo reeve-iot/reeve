@@ -1,5 +1,4 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
 import {
   FormControl,
   InputLabel,
@@ -9,7 +8,7 @@ import {
   type SelectChangeEvent
 } from '@mui/material';
 import { filterDevicesByCapability } from './bindingCapabilityMatch';
-import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery';
+import { useDevices } from '../../devices/deviceTable';
 
 interface DevicePickerProps {
   value: string;
@@ -32,7 +31,7 @@ export const DevicePicker: React.FC<DevicePickerProps> = ({
   fullWidth = true,
   size = 'small'
 }) => {
-  const { data: devices, isLoading } = useQuery(typedDevicesQueryOptions);
+  const { data: devices, isLoading } = useDevices();
 
   const filteredDevices = React.useMemo(
     () => (devices ? filterDevicesByCapability(devices, capability) : []),

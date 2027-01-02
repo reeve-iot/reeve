@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
@@ -7,7 +6,7 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useEffect, useId, useMemo, useState } from 'react'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { CapabilityKind, type CapabilityAvailability } from '../../contracts/capabilityAvailability'
 import { getDeclaredCanonicalChannels } from '../devices/controls/capabilityRendering'
 import { useStableEmit } from './useStableEmit'
@@ -57,7 +56,7 @@ function parseConfig(configurationJson: string): DeviceEventTriggerConfig {
 
 export function DeviceEventTriggerForm({ configurationJson, onChange, disabled }: DeviceEventTriggerFormProps) {
   const emit = useStableEmit(onChange)
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const [config, setConfig] = useState<DeviceEventTriggerConfig>(() => parseConfig(configurationJson))
 

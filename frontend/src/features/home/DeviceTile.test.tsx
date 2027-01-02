@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { render } from '../../test/render'
 import { setupUser } from '../../test/userEvent'
@@ -19,6 +19,10 @@ import { ApiError } from '../../lib/http'
 import { createGlobalMutationCache, queryClient as appQueryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore } from '../auth/authStore'
+import { cachedDevice, listedDevices, listOptions, seedDevices } from '../../test/devices'
+import { patchDevice } from '../devices/deviceStore'
+import { signInWith } from '../../test/widgetWatch'
+import { useDevices } from '../devices/deviceTable'
 import { useDataHub, type AutomationNotification } from '../realtime/useDataHub'
 import { DeviceTile } from './DeviceTile'
 import {
@@ -208,7 +212,7 @@ function HouseholdTile({
   queryFn: () => Promise<TypedDeviceSummary[]>
   deviceId?: string
 }) {
-  const { data } = useQuery({ queryKey: queryKeys.typedDevices, queryFn })
+  const { data } = useDevices(listOptions(queryFn))
   const device = data?.find((entry) => entry.id === deviceId)
   return device === undefined ? null : <DeviceTile device={device} onOpen={noop} />
 }
@@ -225,7 +229,7 @@ function renderTile(device: TypedDeviceSummary, onOpen = vi.fn()) {
 }
 
 let sendCanonicalCommand: ReturnType<typeof vi.spyOn>
-let getTypedDevice: ReturnType<typeof vi.spyOn>
+let readDevices: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   vi.spyOn(apiClient.users, 'getMyPreferences').mockResolvedValue({
@@ -235,9 +239,9 @@ beforeEach(() => {
   sendCanonicalCommand = vi
     .spyOn(apiClient.devices, 'sendCanonicalCommand')
     .mockResolvedValue(undefined as never)
-  getTypedDevice = vi
-    .spyOn(apiClient.devices, 'getTypedDevice')
-    .mockRejectedValue(new Error('getTypedDevice is not stubbed in this test') as never)
+  readDevices = vi
+    .spyOn(apiClient.devices, 'getTypedDevicesBulk')
+    .mockRejectedValue(new Error('getTypedDevicesBulk is not stubbed in this test') as never)
 })
 
 afterEach(() => {
@@ -311,7 +315,7 @@ describe('switchable device', () => {
     })
 
     const confirmation = createDeferred<TypedDeviceSummary>()
-    getTypedDevice.mockReturnValue(confirmation.promise as never)
+    readDevices.mockReturnValue(confirmation.promise.then((answer) => [answer]) as never)
 
     const client = createClient()
     render(
@@ -329,9 +333,9 @@ describe('switchable device', () => {
       expect(sendCanonicalCommand).toHaveBeenCalledTimes(1)
     })
     await waitFor(() => {
-      expect(getTypedDevice).toHaveBeenCalledTimes(1)
+      expect(readDevices).toHaveBeenCalledTimes(1)
     })
-    expect(getTypedDevice.mock.calls[0]?.[0]).toBe(DEVICE_ID)
+    expect(readDevices.mock.calls[0]?.[0]).toEqual([DEVICE_ID])
 
     await Promise.resolve()
     expect(householdFetches).toBe(1)
@@ -354,12 +358,12 @@ describe('switchable device', () => {
     const other = buildDevice({ id: OTHER_DEVICE_ID, friendlyName: 'Lampa w kuchni' })
 
     const queryFn = vi.fn(() => Promise.resolve([device, other]))
-    getTypedDevice.mockResolvedValue({
+    readDevices.mockResolvedValue([{
       ...buildLight(true, 40),
       state: { raw: 'vendor' },
       capabilities: [],
       recentCommands: [],
-    } as never)
+    }] as never)
 
     const client = createClient()
     render(
@@ -368,22 +372,24 @@ describe('switchable device', () => {
       </QueryClientProvider>,
     )
 
-    await user.click(await screen.findByRole('switch'))
+    const quickAction = await screen.findByRole('switch')
+    const neighbour = cachedDevice(client, OTHER_DEVICE_ID)
+    await user.click(quickAction)
 
     await waitFor(() => {
-      const cached = client.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
+      const cached = listedDevices(client)
       expect(cached?.[0]?.canonicalState?.['light.isOn']).toEqual({
         kind: CapabilityKind.Toggle,
         toggle: true,
       })
     })
 
-    const cached = client.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
+    const cached = listedDevices(client)
     expect(cached?.[0]?.canonicalState?.['light.brightness']).toEqual({
       kind: CapabilityKind.Number,
       number: 40,
     })
-    expect(cached?.[1]).toBe(other)
+    expect(cached?.[1]).toBe(neighbour)
     expect(cached?.[0]).not.toHaveProperty('recentCommands')
     expect(cached?.[0]).not.toHaveProperty('capabilities')
     expect(cached?.[0]).not.toHaveProperty('state')
@@ -403,7 +409,7 @@ describe('switchable device', () => {
 
 describe('optimistic echo is SHARED, not per-tile', () => {
   function sharedToggle(client: QueryClient): boolean | null | undefined {
-    const cached = client.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)?.[0]
+    const cached = cachedDevice(client, DEVICE_ID)
     const value = cached?.canonicalState?.['light.isOn']
     return value?.kind === CapabilityKind.Toggle ? value.toggle : undefined
   }
@@ -412,7 +418,7 @@ describe('optimistic echo is SHARED, not per-tile', () => {
     const user = setupUser()
     const client = createClient()
     const device = buildLight(false, null)
-    client.setQueryData(queryKeys.typedDevices, [device])
+    seedDevices(client, [device])
 
     const command = createDeferred<void>()
     sendCanonicalCommand.mockReturnValue(command.promise as never)
@@ -428,7 +434,7 @@ describe('optimistic echo is SHARED, not per-tile', () => {
     await waitFor(() => {
       expect(sharedToggle(client)).toBe(true)
     })
-    expect(client.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)?.[0]).not.toBe(device)
+    expect(cachedDevice(client, DEVICE_ID)).not.toBe(device)
     expect(device.canonicalState?.['light.isOn']).toEqual({
       kind: CapabilityKind.Toggle,
       toggle: false,
@@ -441,7 +447,7 @@ describe('optimistic echo is SHARED, not per-tile', () => {
     const user = setupUser()
     const client = createClient()
     const device = buildLight(false, null)
-    client.setQueryData(queryKeys.typedDevices, [device])
+    seedDevices(client, [device])
     sendCanonicalCommand.mockRejectedValue(new Error('device refused the command') as never)
 
     render(
@@ -460,11 +466,57 @@ describe('optimistic echo is SHARED, not per-tile', () => {
     })
   })
 
+  async function tapDuringListRead(client: QueryClient) {
+    const user = setupUser()
+    const device = buildLight(false, null)
+    seedDevices(client, [device])
+    const command = createDeferred<void>()
+    sendCanonicalCommand.mockReturnValue(command.promise as never)
+    const list = createDeferred<TypedDeviceSummary[]>()
+    render(
+      <QueryClientProvider client={client}>
+        <HouseholdTile queryFn={() => Promise.resolve([device])} />
+      </QueryClientProvider>,
+    )
+    const quickAction = await screen.findByRole('switch')
+    const read = client.query({ ...listOptions(() => list.promise), staleTime: 0 })
+    await user.click(quickAction)
+    await waitFor(() => expect(sharedToggle(client)).toBe(true))
+    const answerList = async () => {
+      list.resolve([device])
+      await read
+    }
+    return { command, answerList }
+  }
+
+  it('keeps the commanded value over a list read that was under way', async () => {
+    const client = createClient()
+    const { command, answerList } = await tapDuringListRead(client)
+
+    await act(answerList)
+
+    expect(sharedToggle(client)).toBe(true)
+    expect(screen.getByRole('switch')).toBeChecked()
+    command.resolve()
+  })
+
+  it('returns the old value for a refused command, also after a list read that was under way', async () => {
+    const client = createClient()
+    const { command, answerList } = await tapDuringListRead(client)
+
+    command.reject(new Error('device refused the command'))
+    await waitFor(() => expect(sharedToggle(client)).toBe(false))
+    await act(answerList)
+
+    expect(sharedToggle(client)).toBe(false)
+    await waitFor(() => expect(screen.getByRole('switch')).not.toBeChecked())
+  })
+
   it('reports a failed command through the global notification channel', async () => {
     const user = setupUser()
     const client = createClient()
     const device = buildLight(false, null)
-    client.setQueryData(queryKeys.typedDevices, [device])
+    seedDevices(client, [device])
     sendCanonicalCommand.mockRejectedValue(new ApiError(ADAPTER_TIMEOUT_DETAIL, 504) as never)
 
     const notifications = captureNotifications()
@@ -508,7 +560,7 @@ describe('optimistic echo is SHARED, not per-tile', () => {
     const user = setupUser()
     const client = createClient()
     const device = buildLight(false, null)
-    client.setQueryData(queryKeys.typedDevices, [device])
+    seedDevices(client, [device])
     sendCanonicalCommand.mockRejectedValue(new ApiError('The command was not carried out: outcome=NoSession', 502, errorCode) as never)
 
     const notifications = captureNotifications()
@@ -539,7 +591,7 @@ describe('optimistic echo is SHARED, not per-tile', () => {
     const user = setupUser()
     const client = createClient()
     const device = buildLight(false, null)
-    client.setQueryData(queryKeys.typedDevices, [device])
+    seedDevices(client, [device])
     const zodIssueList = `Invalid input: expected string, received undefined at commandLogId for device ${DEVICE_ID}`
     sendCanonicalCommand.mockRejectedValue(new ApiError(zodIssueList) as never)
 
@@ -594,13 +646,10 @@ describe('optimistic echo is SHARED, not per-tile', () => {
       expect(sharedToggle(client)).toBe(true)
     })
 
-    client.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-      current?.map((entry) =>
-        entry.id === OTHER_DEVICE_ID
-          ? { ...entry, canonicalState: { 'sensor.motionDetected': toggleState(true) } }
-          : entry,
-      ),
-    )
+    patchDevice(client, OTHER_DEVICE_ID, (entry) => ({
+      ...entry,
+      canonicalState: { 'sensor.motionDetected': toggleState(true) },
+    }))
 
     command.reject(new Error('device refused the command'))
 
@@ -608,7 +657,7 @@ describe('optimistic echo is SHARED, not per-tile', () => {
       expect(sharedToggle(client)).toBe(false)
     })
 
-    const cached = client.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
+    const cached = listedDevices(client)
     const neighbour = cached?.find((entry) => entry.id === OTHER_DEVICE_ID)
     expect(neighbour?.canonicalState?.['sensor.motionDetected']).toEqual({
       kind: CapabilityKind.Toggle,
@@ -629,7 +678,7 @@ describe('overlapping commands', () => {
   }
 
   function sharedToggle(client: QueryClient): boolean | null | undefined {
-    const cached = client.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)?.[0]
+    const cached = cachedDevice(client, DEVICE_ID)
     const value = cached?.canonicalState?.['light.isOn']
     return value?.kind === CapabilityKind.Toggle ? value.toggle : undefined
   }
@@ -646,7 +695,7 @@ describe('overlapping commands', () => {
     sendCanonicalCommand
       .mockReturnValueOnce(first.promise as never)
       .mockReturnValueOnce(second.promise as never)
-    getTypedDevice.mockResolvedValue(confirmationOf(true) as never)
+    readDevices.mockResolvedValue([confirmationOf(true)] as never)
 
     const client = createClient()
     render(
@@ -672,22 +721,22 @@ describe('overlapping commands', () => {
       expect(client.getQueryState(queryKeys.typedDevices)?.isInvalidated).toBe(true)
     })
 
-    expect(getTypedDevice).not.toHaveBeenCalled()
+    expect(readDevices).not.toHaveBeenCalled()
     expect(sharedToggle(client)).toBe(false)
     expect(screen.getByRole('switch')).not.toBeChecked()
 
     second.resolve()
     await waitFor(() => {
-      expect(getTypedDevice).toHaveBeenCalledTimes(1)
+      expect(readDevices).toHaveBeenCalledTimes(1)
     })
-    expect(getTypedDevice.mock.calls[0]?.[0]).toBe(DEVICE_ID)
+    expect(readDevices.mock.calls[0]?.[0]).toEqual([DEVICE_ID])
   })
 
   it('does not let a superseded command retire the local echo of a newer one', async () => {
     const user = setupUser()
     const client = createClient()
     const device = buildLight(false, null)
-    client.setQueryData(queryKeys.typedDevices, [device])
+    seedDevices(client, [device])
 
     const commands = [createSettleableCommand(), createSettleableCommand(), createSettleableCommand()]
     sendCanonicalCommand
@@ -2868,20 +2917,17 @@ describe('a device-state push that lands while the post-command read is in fligh
     appQueryClient.clear()
   })
 
-  async function tapWithReadHeld(device: TypedDeviceSummary, cachedDetail?: TypedDeviceSummary) {
+  async function tapWithReadHeld(device: TypedDeviceSummary) {
     const user = setupUser()
     const read = createDeferred<TypedDeviceSummary>()
-    getTypedDevice.mockReturnValue(read.promise as never)
-    if (cachedDetail) {
-      appQueryClient.setQueryData(queryKeys.typedDevice(DEVICE_ID), cachedDetail as never, { updatedAt: 0 })
-    }
+    readDevices.mockReturnValue(read.promise.then((answer) => [answer]) as never)
     render(
       <QueryClientProvider client={appQueryClient}>
         <RealtimeHousehold queryFn={() => Promise.resolve([device])} />
       </QueryClientProvider>,
     )
     await user.click(await screen.findByRole('switch'))
-    await waitFor(() => expect(getTypedDevice).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(readDevices).toHaveBeenCalledTimes(1))
     const conn = (globalThis as Record<string, unknown>).__lastSignalRConn as {
       on: ReturnType<typeof vi.fn>
     }
@@ -2904,22 +2950,22 @@ describe('a device-state push that lands while the post-command read is in fligh
     const { read, push } = await tapWithReadHeld(device)
 
     act(() => push(pushOn(device.capturedAtUtc as string)))
-    const pushed = appQueryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)?.[0]
+    const pushed = cachedDevice(appQueryClient, DEVICE_ID)
     expect(pushed?.canonicalState?.['light.brightness']).toEqual(numberState(40))
     expect(screen.getByRole('switch')).toBeChecked()
     expect(appQueryClient.getQueryState(queryKeys.typedDevice(DEVICE_ID))?.fetchStatus).toBe('fetching')
 
-    await act(async () => read.resolve(buildLight(false, null)))
+    await act(async () => read.resolve({ ...buildLight(false, null), capturedAtUtc: hoursAgo(1) }))
     await waitFor(() =>
       expect(appQueryClient.getQueryState(queryKeys.typedDevice(DEVICE_ID))?.fetchStatus).toBe('idle'),
     )
 
-    const cached = appQueryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
+    const cached = listedDevices(appQueryClient)
     expect(cached?.[0]?.canonicalState?.['light.isOn']).toEqual({ kind: CapabilityKind.Toggle, toggle: true })
     expect(screen.getByRole('switch')).toBeChecked()
   })
 
-  it('folds the read when an older push lands during a fetch with no cached detail', async () => {
+  it('folds the read when an older push lands during it', async () => {
     const device = buildLight(false, null)
     const { read, push } = await tapWithReadHeld(device)
 
@@ -2933,19 +2979,17 @@ describe('a device-state push that lands while the post-command read is in fligh
       expect(appQueryClient.getQueryState(queryKeys.typedDevice(DEVICE_ID))?.fetchStatus).toBe('idle'),
     )
 
-    const cached = appQueryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
+    const cached = listedDevices(appQueryClient)
     expect(cached?.[0]?.canonicalState?.['light.brightness']).toEqual(numberState(40))
     expect(cached?.[0]?.canonicalState?.['light.isOn']).toEqual(toggleState(true))
     expect(screen.getByRole('switch')).toBeChecked()
   })
 
-  it('keeps an equal-time push when detail is cached during the read', async () => {
-    const pushedAt = hoursAgo(0.01)
+  it('takes a read that is newer than the push received during it', async () => {
     const device = buildLight(false, null)
-    const cachedDetail = { ...buildLight(false, null), capturedAtUtc: pushedAt }
-    const { read, push } = await tapWithReadHeld(device, cachedDetail)
+    const { read, push } = await tapWithReadHeld(device)
 
-    act(() => push(pushOn(pushedAt)))
+    act(() => push(pushOn(hoursAgo(0.01))))
     await act(async () =>
       read.resolve({ ...buildLight(false, null), capturedAtUtc: hoursAgo(0.005) }),
     )
@@ -2953,68 +2997,8 @@ describe('a device-state push that lands while the post-command read is in fligh
       expect(appQueryClient.getQueryState(queryKeys.typedDevice(DEVICE_ID))?.fetchStatus).toBe('idle'),
     )
 
-    const cached = appQueryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
-    expect(cached?.[0]?.canonicalState?.['light.brightness']).toEqual(numberState(40))
-  })
-
-  it('folds a newer read when a strictly older push arrives against cached detail', async () => {
-    const device = buildLight(false, null)
-    const cachedDetail = { ...buildLight(false, null), capturedAtUtc: hoursAgo(0.01) }
-    const { read, push } = await tapWithReadHeld(device, cachedDetail)
-
-    act(() =>
-      push({
-        ...pushOn(hoursAgo(0.03)),
-        canonicalState: { 'light.isOn': toggleState(true), 'light.brightness': numberState(15) },
-      }),
-    )
-    await act(async () =>
-      read.resolve({ ...buildLight(true, 40), capturedAtUtc: hoursAgo(0.005) }),
-    )
-    await waitFor(() =>
-      expect(appQueryClient.getQueryState(queryKeys.typedDevice(DEVICE_ID))?.fetchStatus).toBe('idle'),
-    )
-
-    const cached = appQueryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
-    expect(cached?.[0]?.canonicalState?.['light.brightness']).toEqual(numberState(40))
-  })
-
-  it('folds the read when the list rejects a push newer than cached detail', async () => {
-    const device = { ...buildLight(false, null), capturedAtUtc: hoursAgo(0.05) }
-    const cachedDetail = { ...buildLight(false, null), capturedAtUtc: hoursAgo(0.1) }
-    const { read, push } = await tapWithReadHeld(device, cachedDetail)
-
-    act(() => push(pushOn(hoursAgo(0.07))))
-    await act(async () =>
-      read.resolve({ ...buildLight(true, 40), capturedAtUtc: hoursAgo(0.01) }),
-    )
-    await waitFor(() =>
-      expect(appQueryClient.getQueryState(queryKeys.typedDevice(DEVICE_ID))?.fetchStatus).toBe('idle'),
-    )
-
-    const cached = appQueryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
-    expect(cached?.[0]?.canonicalState?.['light.brightness']).toEqual(numberState(40))
-  })
-
-  it('never moves the reading backwards in time, even with no push seen', async () => {
-    const user = setupUser()
-    const device = buildLight(false, null)
-    const older = { ...buildLight(false, null), capturedAtUtc: hoursAgo(3) }
-    getTypedDevice.mockResolvedValue(older as never)
-    render(
-      <QueryClientProvider client={appQueryClient}>
-        <HouseholdTile queryFn={() => Promise.resolve([device])} />
-      </QueryClientProvider>,
-    )
-
-    await user.click(await screen.findByRole('switch'))
-    await waitFor(() => expect(getTypedDevice).toHaveBeenCalledTimes(1))
-    await act(async () => {
-      await Promise.resolve()
-    })
-
-    const cached = appQueryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
-    expect(cached?.[0]?.capturedAtUtc).toBe(device.capturedAtUtc)
+    expect(cachedDevice(appQueryClient, DEVICE_ID)?.canonicalState?.['light.isOn']).toEqual(toggleState(false))
+    expect(screen.getByRole('switch')).not.toBeChecked()
   })
 })
 
@@ -3769,6 +3753,11 @@ describe('a button or scene tile says its last press', () => {
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
   const line = () => screen.getByTestId('basic-device-state').textContent
 
+  afterEach(() => {
+    useAuthStore.setState({ status: 'unknown', user: null })
+    appQueryClient.clear()
+  })
+
   it('says No recent presses for a device with no stored press', () => {
     renderTile(remote())
     expect(line()).toBe('No recent presses')
@@ -3797,15 +3786,27 @@ describe('a button or scene tile says its last press', () => {
     expect(line()).toBe('Button 4 pressed · 5 min ago')
   })
 
+  async function renderLive(device: TypedDeviceSummary) {
+    signInWith()
+    function LiveTile() {
+      useDataHub()
+      return <HouseholdTile queryFn={() => Promise.resolve([device])} />
+    }
+    render(
+      <QueryClientProvider client={appQueryClient}>
+        <LiveTile />
+      </QueryClientProvider>,
+    )
+    await screen.findByTestId('basic-device-state')
+    const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: ReturnType<typeof vi.fn> }
+    const handler = connection.on.mock.calls.find((call) => call[0] === 'deviceEventOccurred')![1] as (event: unknown) => void
+    return (eventType: string, payload: object) =>
+      act(() => handler({ deviceId: DEVICE_ID, eventType, payload, occurredAtUtc: new Date().toISOString() }))
+  }
+
   it('picks up a press that arrives while the tile is on screen', async () => {
-    renderTile(remote())
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
-          detail: { deviceId: DEVICE_ID, eventType: 'button', payload: { buttonIndex: 0 }, occurredAtUtc: new Date().toISOString() },
-        }),
-      )
-    })
+    const occur = await renderLive(remote())
+    occur('button', { buttonIndex: 0 })
     await waitFor(() => expect(line()).toBe('Movie pressed · just now'))
   })
 
@@ -3826,27 +3827,15 @@ describe('a button or scene tile says its last press', () => {
   })
 
   it('takes the type and steps of a rotation that arrives while the tile is on screen', async () => {
-    renderTile(remote())
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
-          detail: { deviceId: DEVICE_ID, eventType: 'dial.rotated', payload: { buttonIndex: 3, steps: 3 }, occurredAtUtc: new Date().toISOString() },
-        }),
-      )
-    })
+    const occur = await renderLive(remote())
+    occur('dial.rotated', { buttonIndex: 3, steps: 3 })
     await waitFor(() => expect(line()).toBe('Dial 4 rotated +3 · just now'))
   })
 
-  it('does not take a dial rotation for a press', () => {
-    renderTile(remote({ occurredAtUtc: minutesAgo(5), buttonIndex: 0 }))
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
-          detail: { deviceId: DEVICE_ID, eventType: 'dial.rotated', payload: { buttonIndex: 0, steps: 1 }, occurredAtUtc: new Date().toISOString() },
-        }),
-      )
-    })
-    expect(line()).toBe('Movie rotated +1 · just now')
+  it('does not take a dial rotation for a press', async () => {
+    const occur = await renderLive(remote({ occurredAtUtc: minutesAgo(5), buttonIndex: 0 }))
+    occur('dial.rotated', { buttonIndex: 0, steps: 1 })
+    await waitFor(() => expect(line()).toBe('Movie rotated +1 · just now'))
   })
 })
 

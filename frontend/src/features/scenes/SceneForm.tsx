@@ -11,7 +11,8 @@ import {
   Switch,
   Alert,
 } from '@mui/material'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries } from '@tanstack/react-query'
+import { devicesById } from './devicesById'
 import CloseIcon from '@mui/icons-material/Close'
 import AddIcon from '@mui/icons-material/Add'
 import CameraAltIcon from '@mui/icons-material/CameraAlt'
@@ -21,14 +22,13 @@ import type {
   UpdateSceneRequest,
   SceneResponse,
 } from '../../contracts/generated/automations'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
-import { apiClient } from '../../lib/api'
-import { queryKeys } from '../../lib/queryKeys'
+import { deviceQueryOptions } from '../devices/joinedDeviceRead'
 import { FindingList } from '../alerts/FindingList'
 import { SceneDeviceActionEditor } from './SceneDeviceActionEditor'
 import { CaptureCurrentStateDialog } from './CaptureCurrentStateDialog'
 import * as MuiIcons from '@mui/icons-material'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
+import type { Device } from '../devices/deviceStore'
 
 interface SceneFormProps {
   open: boolean
@@ -37,7 +37,7 @@ interface SceneFormProps {
   scene?: SceneResponse
   editing?: boolean
   loadFailed?: boolean
-  devices: TypedDeviceSummary[]
+  devices: Device[]
   isSaving: boolean
   saveError?: Error | null
 }
@@ -110,16 +110,10 @@ export function SceneForm({ open, onClose, onSave, scene, editing = scene !== un
     [formData.actions, removedDeviceIds],
   )
 
-  const deviceDetailsQuery = useQuery({
-    queryKey: queryKeys.typedDevicesBulk(selectedDeviceIds),
-    queryFn: () => apiClient.devices.getTypedDevicesBulk(selectedDeviceIds),
-    enabled: open && selectedDeviceIds.length > 0,
+  const deviceDetailsById = useQueries({
+    queries: selectedDeviceIds.map((id) => ({ ...deviceQueryOptions(id), enabled: open })),
+    combine: devicesById,
   })
-
-  const deviceDetailsById = useMemo<Record<string, TypedDeviceDetail>>(
-    () => Object.fromEntries((deviceDetailsQuery.data ?? []).map((device) => [device.id, device])),
-    [deviceDetailsQuery.data],
-  )
 
   const handleAddAction = () => {
     setFormData(prev => ({

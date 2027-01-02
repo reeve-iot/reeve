@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Stepper from '@mui/material/Stepper'
@@ -49,7 +49,7 @@ import {
   formatCanonicalToken,
   formatCanonicalUnit,
 } from '../devices/controls/capabilityRendering'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { parseTokenSetValue } from '../devices/controls/tokenSetPolicy'
 import {
   SET_PROPERTY_BLOCK_ID,
@@ -86,7 +86,7 @@ interface ActionConfig {
 }
 
 function ActionConfigForm({ config, onChange, disabled }: { config: ActionConfig; onChange: (c: ActionConfig) => void; disabled?: boolean }) {
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const devices = devicesQuery.data ?? []
   const selectedDevice = devices.find((d) => d.id === config.deviceId)

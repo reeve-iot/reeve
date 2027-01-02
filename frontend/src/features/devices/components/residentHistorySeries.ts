@@ -1,10 +1,10 @@
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import type { CapabilityRole } from '../../../contracts/generated/canonicalDevices'
 import type { NumericDevicePropertyResponse } from '../../../contracts/generated/dashboards'
 import { capabilityRole, isCatalogueCapability } from '../capabilityRole'
 import { DeviceCategory, normalizeDeviceCategory, type DeviceCategoryKey } from '../deviceCategory'
 import { formatCanonicalUnit, isMappedCanonicalUnit } from '../controls/capabilityRendering'
 import { metricLabel } from '../controls/sensorCapabilityTreatments'
+import type { Device } from '../deviceStore'
 
 export type HistoryChartSurface = 'operator' | 'resident'
 
@@ -36,7 +36,7 @@ export function isTechnicalSeries(property: NumericDevicePropertyResponse): bool
 
 const PERIPHERAL_CONTROL_CATEGORIES: ReadonlySet<DeviceCategoryKey> = new Set([DeviceCategory.Camera, DeviceCategory.MediaPlayer])
 
-export function chartsControls(device: Pick<TypedDeviceSummary, 'deviceType'> | null | undefined): boolean {
+export function chartsControls(device: Pick<Device, 'deviceType'> | null | undefined): boolean {
   const category = normalizeDeviceCategory(device?.deviceType)
   return category !== null && !PERIPHERAL_CONTROL_CATEGORIES.has(category)
 }
