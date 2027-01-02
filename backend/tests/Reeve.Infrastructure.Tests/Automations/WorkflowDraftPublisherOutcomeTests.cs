@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Contracts;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Compilation;
@@ -19,17 +18,11 @@ public sealed class WorkflowDraftPublisherOutcomeTests : IDisposable
 {
     private static readonly Guid UserId = Guid.NewGuid();
     private readonly ReeveDbContext db;
-    private readonly ReeveDbContext coreDb;
     private readonly IWorkflowEditor editor = Substitute.For<IWorkflowEditor>();
-    private readonly IDeviceModelRevalidator modelRevalidator = Substitute.For<IDeviceModelRevalidator>();
 
     public WorkflowDraftPublisherOutcomeTests()
     {
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options);
-        coreDb = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
@@ -38,7 +31,6 @@ public sealed class WorkflowDraftPublisherOutcomeTests : IDisposable
     public void Dispose()
     {
         db.Dispose();
-        coreDb.Dispose();
     }
 
     [Fact]
@@ -79,35 +71,6 @@ public sealed class WorkflowDraftPublisherOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_published_import_revalidates_the_workflow_and_its_dependents()
-    {
-        var workflowId = await DraftAsync();
-        editor.PublishAsync(UserId, workflowId, Arg.Any<CancellationToken>())
-            .Returns(new WorkflowEditResult(Shown(workflowId), Guid.NewGuid(), 1, VersionPublished: true));
-
-        await Publisher().PublishAsync(UserId, [workflowId]);
-
-        await modelRevalidator.Received(1).RevalidateObjectAsync(
-            "workflow", workflowId, Arg.Any<CancellationToken>());
-        await modelRevalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflowId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_unpublished_import_does_not_revalidate_device_references()
-    {
-        var workflowId = await DraftAsync();
-        editor.PublishAsync(UserId, workflowId, Arg.Any<CancellationToken>())
-            .ThrowsAsync(new WorkflowDoesNotCompileException(
-                [new CompilationDiagnostic("block-type-unknown", "No block is registered.")], workflowId, Guid.NewGuid()));
-
-        await Publisher().PublishAsync(UserId, [workflowId]);
-
-        await modelRevalidator.DidNotReceive().RevalidateObjectAsync(
-            "workflow", Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-        await modelRevalidator.DidNotReceive().RevalidateCallersOfWorkflowAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task A_publish_inside_the_host_transaction_is_thrown_to_the_caller()
     {
         var workflowId = await DraftAsync();
@@ -141,23 +104,8 @@ public sealed class WorkflowDraftPublisherOutcomeTests : IDisposable
         workflowId, "Draft", null, null, "{}", null, null, false, null, null, null, UserId, DateTimeOffset.UnixEpoch,
         DateTimeOffset.UnixEpoch, null, null);
 
-    [Fact]
-    public async Task A_rescan_fault_does_not_report_as_publish_deferred()
-    {
-        var workflowId = await DraftAsync();
-        editor.PublishAsync(UserId, workflowId, Arg.Any<CancellationToken>())
-            .Returns(new WorkflowEditResult(Shown(workflowId), Guid.NewGuid(), 1, VersionPublished: true));
-        modelRevalidator.RevalidateObjectAsync(
-            "workflow", Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("Scan failed"));
-
-        var outcomes = await Publisher().PublishAsync(UserId, [workflowId]);
-
-        outcomes[0].Outcome.Should().Be(WorkflowSaveOutcome.Published);
-    }
-
     private WorkflowDraftPublisher Publisher() =>
-        new(db.WorkflowStore(), coreDb, editor, modelRevalidator, NullLogger<WorkflowDraftPublisher>.Instance);
+        new(db.WorkflowStore(), editor, WorkflowContextForTests.SettlementsFor(db), NullLogger<WorkflowDraftPublisher>.Instance);
 
     private async Task<Guid> DraftAsync()
     {

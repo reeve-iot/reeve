@@ -118,11 +118,6 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, IBusinessEvents
         return changes;
     }
 
-    public async Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await AutomationHoldSettlement.SettleLockedAsync(db, events,
-            await AutomationModelBlock.AutomationIdsOfWorkflowsAsync(db, [workflowId], null, cancellationToken),
-            HoldSettling.PlaceAndLift, now, cancellationToken);
-
     private async Task<List<Guid>> AutomationIdsOfAsync(IReadOnlyCollection<(string ObjectType, Guid ObjectId)> affected,
         WorkflowClosureLookup closures, CancellationToken cancellationToken)
     {

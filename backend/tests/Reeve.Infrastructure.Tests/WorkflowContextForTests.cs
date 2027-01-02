@@ -75,6 +75,11 @@ internal static class WorkflowContextForTests
     internal static WorkflowWriteCompanionSlot CompanionsFor(ReeveDbContext host) =>
         CompanionSlots.GetValue(host, _ => new WorkflowWriteCompanionSlot());
 
+    internal static Reeve.Infrastructure.Automations.WorkflowSettlements SettlementsFor(ReeveDbContext host) =>
+        new(host, host.WorkflowStore(), [], Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
+            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), CompanionsFor(host));
+
     internal static ReeveWorkflow.Editor.IWorkflowEditor EditorFor(
         ReeveDbContext host,
         Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks,
@@ -121,8 +126,7 @@ internal static class WorkflowContextForTests
     internal static Reeve.Infrastructure.Automations.WorkflowDraftPublisher DraftPublisherFor(
         ReeveDbContext host,
         Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks) =>
-        new(host.WorkflowStore(), host, EditorFor(host, blocks),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+        new(host.WorkflowStore(), EditorFor(host, blocks), SettlementsFor(host),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Automations.WorkflowDraftPublisher>.Instance);
 
     private sealed class HostClock(Reeve.Application.Abstractions.ISystemClock clock) : TimeProvider

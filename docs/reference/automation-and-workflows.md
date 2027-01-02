@@ -113,7 +113,7 @@ executions or versions an unfinished run is pinned to, called workflows included
 **A publish holds only the automations it breaks.** Save, Publish of a draft and Rollback compare the input
 parameters the new version declares with those of the version it replaces. Editing inside the graph (configuration,
 expressions, nodes, edges) leaves the declared inputs alone, so it places no inputs hold. A blueprint update,
-repair or rollback publishes a re-rendered version without this check and places none either.
+repair or rollback publishes a re-rendered version and applies the same rule.
 
 When the declarations did change, a bound automation gets the [hold](#switch-and-holds) `workflow inputs changed` only
 if its stored inputs no longer fit a parameter this publish changed. Its switch is not touched:
@@ -131,7 +131,8 @@ A draft save publishes nothing and holds nothing.
 
 The holds are stored in the transaction that makes the version current. When they cannot be stored, nothing is published:
 Save keeps the draft and answers as any publish still owed does, Publish and Rollback fail, and the version that ran
-before keeps running. Create and import store the workflow and its switch together, so neither exists without the other.
+before keeps running. The same transaction stores the device findings of the workflow, of the workflows that call it
+and of their automations, and their holds. Deleting a workflow clears its findings. Create and import store the workflow and its switch together, so neither exists without the other.
 
 Access to another user's workflow (versions, diffs, executions, publish, rollback) returns **not found**, never
 forbidden, so existence is not leaked. The cross-user execution history is gated on audit viewing.

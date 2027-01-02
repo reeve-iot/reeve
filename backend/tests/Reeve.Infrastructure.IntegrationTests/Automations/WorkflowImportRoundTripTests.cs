@@ -29,7 +29,7 @@ public sealed class WorkflowImportRoundTripTests
         clock.UtcNow.Returns(Now);
 
         var blocks = new WorkflowBlockRegistry([], [], true);
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private static WorkflowExportDto Export(

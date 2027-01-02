@@ -74,23 +74,9 @@ public static class AutomationHoldSettlement
         .Changes;
 
     internal static Task<Settlement> SettleDetailedAsync(ReeveDbContext db, IBusinessEvents events,
-        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken) =>
-        SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, null, null, null);
-
-    internal static async Task<IReadOnlyList<DisabledAutomationInfo>> PlaceWorkflowInputsAsync(ReeveDbContext db, IBusinessEvents events,
-        Guid workflowId, string? previousInputs, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var automationIds = await db.Automations.AsNoTracking().Where(automation => automation.WorkflowId == workflowId)
-            .Select(automation => automation.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var settlement = await SettleRowsAsync(db, events, automationIds, HoldSettling.PlaceOnly, now, cancellationToken, null, null,
-            new InputsPublish(workflowId, previousInputs)).ConfigureAwait(false);
-        return settlement.Plans
-            .Where(plan => plan.Automation.IsEnabled)
-            .Select(plan => plan.NewHoldOf(AutomationDisabledReasons.WorkflowInputsChanged) is { } hold
-                ? new DisabledAutomationInfo(plan.Automation.Id, plan.Automation.Name, hold.Detail!)
-                : null)
-            .OfType<DisabledAutomationInfo>().ToArray();
-    }
+        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
+        InputsPublish? publish = null) =>
+        SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, null, null, publish);
 
     private static async Task<Settlement> SettleRowsAsync(ReeveDbContext db, IBusinessEvents events,
         IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,

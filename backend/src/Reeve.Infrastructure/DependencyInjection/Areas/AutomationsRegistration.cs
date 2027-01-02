@@ -39,6 +39,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.PluginAbstractions.Automations.IWorkflowService>(sp => sp.GetRequiredService<WorkflowService>());
         services.AddScoped<IWorkflowBundleService, WorkflowBundleService>();
         services.AddScoped<WorkflowDraftPublisher>();
+        services.AddScoped<Automations.WorkflowSettlements>();
         services.AddScoped<IAutomationFolderService, AutomationFolderService>();
         services.AddScoped<Reeve.Application.Scenes.ISceneService, SceneService>();
         services.AddScoped<Reeve.PluginAbstractions.Automations.ISceneService>(sp => sp.GetRequiredService<Reeve.Application.Scenes.ISceneService>() as SceneService ?? throw new InvalidOperationException("SceneService not registered."));

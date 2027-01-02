@@ -56,7 +56,7 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
     }
 
     private BlueprintRepositoryService Service() => new(
-        db: db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db: db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
         clock: Substitute.For<ISystemClock>(), httpClientFactory: null!,
         bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
@@ -72,12 +72,11 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
         var workflows = new WorkflowService(
             db, db.WorkflowStore(), WorkflowContextForTests.EditorInHostTransactionFor(db, blocks, clock),
             WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
-            Substitute.For<IAuditWriter>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
-            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
             DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         return new(
-            db: db, workflowDb: db.WorkflowStore(), modelRevalidator: null!, workflowTransaction: null!, workflowService: workflows,
+            db: db, workflowDb: db.WorkflowStore(), settlements: null!, workflowTransaction: null!, workflowService: workflows,
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
             clock: clock, httpClientFactory: null!,
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,

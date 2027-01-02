@@ -46,9 +46,6 @@ public abstract class RevalidatorScenario
             return [];
         }
 
-        public Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<HoldChange>>([]);
-
         public Task<DeviceModelReconcileResult> ReconcileDeviceAsync(Guid deviceId,
             Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
             Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken)
@@ -91,10 +88,7 @@ public abstract class RevalidatorScenario
         public Task<IReadOnlyList<DeviceReference>> ReadForDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<DeviceReference>>(references.Where(reference => reference.DeviceId == deviceId).ToArray());
         public Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<DeviceReference>>(references.Where(reference => objectIds.Contains(reference.ObjectId)).ToArray());
-        public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Guid>>([]);
-    }
+            Task.FromResult<IReadOnlyList<DeviceReference>>(references.Where(reference => objectIds.Contains(reference.ObjectId)).ToArray());    }
 }
 
 public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario

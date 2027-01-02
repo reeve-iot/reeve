@@ -47,7 +47,7 @@ public sealed class BlueprintRepositoryServiceCustomRepositoriesTests : IDisposa
             actorId, DateTimeOffset.UnixEpoch, ownerIndexId: ownerIndexId);
 
     private BlueprintRepositoryService CreateService(IDeploymentCapabilities capabilities) => new(
-        db: db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db: db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: audit,
         clock: Substitute.For<ISystemClock>(), httpClientFactory: httpClientFactory,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,

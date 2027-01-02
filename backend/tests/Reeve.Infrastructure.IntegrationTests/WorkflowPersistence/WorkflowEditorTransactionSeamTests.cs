@@ -228,7 +228,7 @@ public sealed class WorkflowEditorTransactionSeamTests
             await write.Should().ThrowAsync<InvalidOperationException>();
         }
 
-        slot.Current.Should().BeNull();
+        slot.For(null).Should().BeNull();
         host.Database.CurrentTransaction.Should().BeNull();
         workflow.Database.CurrentTransaction.Should().BeNull();
         workflow.Database.GetDbConnection().Should().NotBeSameAs(host.Database.GetDbConnection());

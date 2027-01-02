@@ -49,7 +49,7 @@ public sealed class BlueprintRepositoryServiceAuditTests : IDisposable
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
         return new(
-            db: db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+            db: db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: audit,
             clock: clock, httpClientFactory: null!,
             bindingValidator: null!, options: null!, objectStorageProvider: storage, authorizationService: null!,

@@ -34,7 +34,7 @@ public sealed class ManagedIndexRepositoryRefusalTests : IDisposable
         capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private BlueprintRepositoryService Blueprints(IFeatureConfig<IndexesConfig> indexes) => new(
-        db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, audit, clock: null!, httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
         hostPolicy: null!, credentialStore: null!, ssrfGuard: null!, blockedEgressRecorder: null!,

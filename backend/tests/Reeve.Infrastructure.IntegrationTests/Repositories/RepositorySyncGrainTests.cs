@@ -183,7 +183,7 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
     }
 
     private BlueprintRepositoryService BlueprintService(ReeveDbContext context, IServiceProvider services) => new(
-        db: context, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db: context, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
         clock: new TestClock(Now), httpClientFactory: Http(), bindingValidator: null!, options: Options.Create(new BlueprintsOptions()),
         objectStorageProvider: Storage(context), authorizationService: null!, hostPolicy: HostPolicy(),

@@ -58,7 +58,7 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
         return new(
-            db: context, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+            db: context, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: audit,
             clock: clock, httpClientFactory: factory,
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,

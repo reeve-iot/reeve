@@ -261,7 +261,7 @@ public sealed class BlueprintValidationScanOrderingTests
         var blockRegistry = new WorkflowBlockRegistry([new MathBlockFactory()], [], true);
 
         return new BlueprintRepositoryService(
-            db, db.WorkflowStore(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            db, db.WorkflowStore(), WorkflowContextForTests.SettlementsFor(db),
             WorkflowContextForTests.TransactionFor(db),
             BuildWorkflowService(db, clock, blockRegistry), WorkflowContextForTests.DraftPublisherFor(db, blockRegistry),
             Reeve.Tests.Shared.TestWorkflowCompiler.CompilerOver(db.WorkflowStore(), blockRegistry),
@@ -277,7 +277,7 @@ public sealed class BlueprintValidationScanOrderingTests
     private static WorkflowService BuildWorkflowService(
         ReeveDbContext db, ISystemClock clock, WorkflowBlockRegistry blockRegistry)
     {
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry), WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry), WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private static IObjectStorageProvider BuildProvider(ReeveDbContext storageDb)

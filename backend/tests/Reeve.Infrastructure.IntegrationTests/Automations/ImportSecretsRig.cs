@@ -39,7 +39,7 @@ internal sealed class ImportSecretsRig : IDisposable
             [new SsrfGuardedHttpRequestBlockFactory(), new AuthorizingSubWorkflowBlockFactory()], [], true);
         var codec = Codec = new TestCodec(policy);
         var secrets = new WorkflowDefinitionSecrets(blocks, codec);
-        Workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock, codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, Audit, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), secrets, DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        Workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock, codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, Audit, WorkflowContextForTests.SettlementsFor(db), secrets, DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         Bundles = new WorkflowBundleService(db, db.WorkflowStore(), clock, Workflows,
             WorkflowContextForTests.DraftPublisherFor(db, blocks, codec),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), secrets, DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>());

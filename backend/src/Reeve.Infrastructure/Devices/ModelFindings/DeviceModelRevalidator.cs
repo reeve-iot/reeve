@@ -94,16 +94,6 @@ public sealed class DeviceModelRevalidator(
         await store.SettleObjectsAsync([new FindingObject(objectType, objectId)],
             token => ReadReferencesAsync(objectType, objectId, token), clock.UtcNow, cancellationToken);
 
-    public async Task RevalidateCallersOfWorkflowAsync(Guid workflowId, CancellationToken cancellationToken)
-    {
-        foreach (var source in sources)
-            foreach (var objectId in await source.ReadCallersOfWorkflowAsync(workflowId, cancellationToken))
-                await RevalidateObjectAsync(source.ObjectType, objectId, cancellationToken);
-    }
-
-    public async Task ReapplyBlockingAsync(Guid workflowId, CancellationToken cancellationToken) =>
-        await store.ReapplyBlockingAsync(workflowId, clock.UtcNow, cancellationToken);
-
     private async Task<IReadOnlyList<DeviceReference>> ReadReferencesAsync(string objectType, Guid objectId,
         CancellationToken cancellationToken)
     {

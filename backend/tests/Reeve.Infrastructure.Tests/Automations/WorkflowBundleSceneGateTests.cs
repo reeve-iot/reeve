@@ -31,7 +31,7 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        sut = new WorkflowBundleService(db, db.WorkflowStore(), clock, Substitute.For<IWorkflowService>(), draftPublisher: new WorkflowDraftPublisher(null!, null!, null!, null!, null!),
+        sut = new WorkflowBundleService(db, db.WorkflowStore(), clock, Substitute.For<IWorkflowService>(), draftPublisher: new WorkflowDraftPublisher(null!, null!, null!, null!),
             modelRevalidator: revalidator,
             secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), DeploymentCapabilities.All, scenes);
     }

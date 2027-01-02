@@ -8,6 +8,8 @@ namespace Reeve.Infrastructure.Automations;
 
 internal sealed class SwitchRowOfNewWorkflow(ReeveDbContext db, WorkflowDbContext workflowDb, bool enabled) : IWorkflowWriteCompanion
 {
+    public Guid WorkflowId { get; private set; }
+
     public bool TakesPartIn(WorkflowWriteIntent? intent) => intent is { WorkflowId: null };
 
     public Task<Func<CancellationToken, Task>> JoinAsync(CancellationToken cancellationToken)
@@ -15,7 +17,8 @@ internal sealed class SwitchRowOfNewWorkflow(ReeveDbContext db, WorkflowDbContex
         var known = TrackedWorkflows();
         return Task.FromResult<Func<CancellationToken, Task>>(async token =>
         {
-            db.WorkflowEnabledStates.Add(new WorkflowEnabledState(TrackedWorkflows().Except(known).Single(), enabled));
+            WorkflowId = TrackedWorkflows().Except(known).Single();
+            db.WorkflowEnabledStates.Add(new WorkflowEnabledState(WorkflowId, enabled));
             await db.SaveChangesAsync(token).ConfigureAwait(false);
         });
     }

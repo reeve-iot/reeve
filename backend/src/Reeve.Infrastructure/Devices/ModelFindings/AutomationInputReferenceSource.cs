@@ -33,13 +33,6 @@ public sealed class AutomationInputReferenceSource(ReeveDbContext db, WorkflowDb
     internal Task<IReadOnlyList<DeviceReference>> ReadForAsync(Automation automation, CancellationToken cancellationToken) =>
         ReadAsync([new BoundAutomation(automation.Id, automation.WorkflowId, automation.InputParametersJson)], cancellationToken);
 
-    public async Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken)
-    {
-        var callers = await CurrentWorkflowVersions.CallersOfAsync(workflowDb, calleeWorkflowId, cancellationToken);
-        if (callers.Count == 0) return [];
-        return await db.Automations.AsNoTracking().Where(automation => callers.Contains(automation.WorkflowId)).Select(automation => automation.Id).ToListAsync(cancellationToken);
-    }
-
     private async Task<IReadOnlyList<DeviceReference>> ReadAsync(IReadOnlyList<BoundAutomation> automations, CancellationToken cancellationToken)
     {
         if (automations.Count == 0) return [];

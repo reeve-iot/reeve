@@ -586,7 +586,7 @@ public sealed class BlueprintScheduledSyncTests
         var ssrfGuard = new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
 
         return new BlueprintRepositoryService(
-            db, db.WorkflowStore(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            db, db.WorkflowStore(), WorkflowContextForTests.SettlementsFor(db),
             WorkflowContextForTests.TransactionFor(db),
             workflowService: null!, draftPublisher: null!, compiler: null!, workflowSecrets: null!, audit, clock, httpClientFactory, bindingValidator,
             options, provider, authorizationService, hostPolicy, credentialStore, ssrfGuard,

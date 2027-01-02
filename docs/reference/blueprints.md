@@ -4,11 +4,12 @@ A blueprint is a ready-made workflow that you install by filling in a short form
 long. It is published in a remote repository, verified by checksum and installed against typed inputs that are bound at
 install time. Administrators decide which repositories are trusted, and installing is a household-member action.
 
-After a blueprint install, rollback, update or repair commits, and after a workflow bundle import publishes a
-workflow, Reeve scans the published workflow for device references, along with the automations bound to it and the
-workflows that call it, so problems appear as they do after an editor publish. A rollback, update or repair whose rendered
-definition and input/output parameter documents are structurally unchanged writes no new workflow version and skips
-the scan.
+A blueprint install, rollback, update or repair, and a workflow bundle import, scan the published workflow for device
+references, along with the automations bound to it and the workflows that call it, in the transaction that makes the
+version current, so problems appear as they do after an editor publish, and automations get the same
+[holds](automation-and-workflows.md#switch-and-holds). A rollback, update or repair whose rendered definition and
+input/output parameter documents are structurally unchanged writes no new workflow version and skips the scan. One whose
+rendered workflow does not compile changes nothing.
 
 The official blueprints are in [reeve-iot/reeve-blueprints](https://github.com/reeve-iot/reeve-blueprints).
 

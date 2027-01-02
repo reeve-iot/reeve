@@ -33,7 +33,7 @@ public sealed class BlueprintRepositoryServiceInstallationScopeTests : IDisposab
     public void Dispose() => db.Dispose();
 
     private BlueprintRepositoryService CreateService() => new(
-        db: db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db: db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
         clock: Substitute.For<ISystemClock>(), httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,

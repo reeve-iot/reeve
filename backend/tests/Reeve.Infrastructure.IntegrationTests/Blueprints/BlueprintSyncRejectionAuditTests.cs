@@ -210,7 +210,7 @@ public sealed class BlueprintSyncRejectionAuditTests
 
         BlueprintRepositoryService service = null!;
         service = new BlueprintRepositoryService(
-            db, db.WorkflowStore(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            db, db.WorkflowStore(), WorkflowContextForTests.SettlementsFor(db),
             WorkflowContextForTests.TransactionFor(db),
             workflowService: null!, draftPublisher: null!, compiler: null!, workflowSecrets: null!, sharedWriter, clock,
             httpClientFactory, new BlueprintBindingValidator(Substitute.For<IBlueprintEntityResolver>()),

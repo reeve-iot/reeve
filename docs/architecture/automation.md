@@ -112,13 +112,22 @@ literal id in node configuration: a wire or an expression is refused at save, im
 
 ### A publish holds only the automations whose inputs it breaks
 
-A publish from the editor compares the input parameters of the new version with the ones it replaces, and puts the hold
-`workflow inputs changed` on an automation, switched on or off, only when its stored inputs do not fit a parameter this
-publish changed (see [switch and holds](../reference/automation-and-workflows.md#switch-and-holds)). A typeless
-parameter is refused. Blueprint update, repair and rollback publish a re-rendered version without this check.
+A publish from the editor, and a blueprint update, repair or rollback, compare the input parameters of the new version
+with the ones it replaces, and put the hold `workflow inputs changed` on an automation, switched on or off, only when its
+stored inputs do not fit a parameter this publish changed (see
+[switch and holds](../reference/automation-and-workflows.md#switch-and-holds)). A typeless parameter is refused.
+
+### A new current version is settled in its transaction
+
+The transaction that makes a version current, or deletes a workflow, takes [the model lock](device-model.md#rewrite-rules-for-contributors)
+and works out, once, the findings of the workflow, of the workflows that call it and of the automations bound to any of
+them, and then the holds of these automations. The lock is taken after the compilation, which runs before that
+transaction. A version with the same definition, inputs and outputs as the current one, and a save that changes only the
+name, the description or the folder, check nothing. When the findings or holds cannot be stored, the write does not
+happen.
 
 The editor compiles outside a transaction and opens its own for each write, so the rows Reeve has to store with a
-write join it through the editor's transaction: the holds of a publish, and the switch row of a new workflow.
+write join it through the editor's transaction: these findings and holds, and the switch row of a new workflow.
 
 ### Every import door validates the same way
 

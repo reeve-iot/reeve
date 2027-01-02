@@ -31,7 +31,7 @@ public sealed class EgressBoundaryAttributionServiceTests
         var recorder = new FakeRecorder();
         var actor = Guid.NewGuid();
         var service = new BlueprintRepositoryService(
-            db: null!, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+            db: null!, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: null!,
             clock: null!, httpClientFactory: null!,
             bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
@@ -58,7 +58,7 @@ public sealed class EgressBoundaryAttributionServiceTests
         var recorder = new FakeRecorder();
         var actor = Guid.NewGuid();
         var service = new BlueprintRepositoryService(
-            db: null!, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+            db: null!, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: null!,
             clock: null!, httpClientFactory: null!,
             bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,

@@ -63,7 +63,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
     }
 
     private static BlueprintRepositoryService Blueprints(HttpMessageHandler? http = null, ReeveDbContext? db = null) => new(
-        db: db!, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db: db!, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: null!,
         clock: null!, httpClientFactory: http is null ? null! : new SingleClientFactory(http),
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,

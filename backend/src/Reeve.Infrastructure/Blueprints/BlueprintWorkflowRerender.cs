@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Reeve.Application;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Blueprints;
@@ -11,6 +12,8 @@ using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Blueprints;
+
+internal sealed record BlueprintRerenderCandidate(Guid VersionId, string? PreviousInputs);
 
 internal sealed class BlueprintWorkflowRerender(
     WorkflowDbContext workflowDb,
@@ -39,6 +42,32 @@ internal sealed class BlueprintWorkflowRerender(
         };
     }
 
+    public async Task<BlueprintRerenderCandidate?> CompileChangeAsync(BlueprintRerender rerender, CancellationToken cancellationToken)
+    {
+        var workflowId = rerender.Installation.WorkflowId;
+        var workflow = await workflowDb.Workflows.AsNoTracking()
+            .Include(w => w.CurrentVersion)
+            .FirstOrDefaultAsync(w => w.Id == workflowId, cancellationToken);
+        var export = rerender.ResolvedExport;
+        if (workflow is null || IsUnchanged(workflow, export) || (workflow.DraftVersionId is not null && !rerender.DiscardDraft))
+            return null;
+
+        var definitionJson = DefinitionOf(export);
+        ReeveWorkflow.Editor.WorkflowDefinitionAdmission.EnsureReadable(
+            definitionJson, export.InputParametersJson, export.OutputParametersJson);
+        var candidate = new WorkflowVersion(
+            Guid.NewGuid(), workflowId, 0, definitionJson, export.InputParametersJson, export.OutputParametersJson,
+            rerender.UserId, clock.UtcNow);
+        var verdict = await compiler.EnsureAsync(candidate, null, cancellationToken);
+        return verdict.IsValid
+            ? new BlueprintRerenderCandidate(candidate.Id, workflow.CurrentVersion?.InputParametersJson)
+            : throw new WorkflowDoesNotCompileException(verdict.Diagnostics);
+    }
+
+    private static string DefinitionOf(WorkflowExportDto export) =>
+        export.DefinitionJson
+            ?? throw new InvalidOperationException("A re-rendered blueprint export always carries the definition it rendered.");
+
     public async Task<Workflow?> BumpAndLoadAsync(Guid workflowId, CancellationToken cancellationToken)
     {
         var bumped = await workflowDb.Workflows
@@ -60,11 +89,13 @@ internal sealed class BlueprintWorkflowRerender(
 
     public async Task<WorkflowSecretAdmission> PersistAsync(
         Guid userId, Workflow workflow, WorkflowExportDto resolvedExport, bool discardDraft,
-        CancellationToken cancellationToken)
+        BlueprintRerenderCandidate? candidate, CancellationToken cancellationToken)
     {
         if (workflow.DraftVersionId is not null && !discardDraft)
             throw new BlueprintWorkflowDraftWouldBeDiscardedException(workflow.Id);
 
+        var versionId = candidate?.VersionId
+            ?? throw new DuplicateResourceException("The workflow changed while its blueprint was being applied. Try again.");
         var now = clock.UtcNow;
 
         var nextVersionNumber = await workflowDb.WorkflowVersions
@@ -72,17 +103,11 @@ internal sealed class BlueprintWorkflowRerender(
             .MaxAsync(v => (int?)v.VersionNumber, cancellationToken) ?? 0;
         nextVersionNumber++;
 
-        var definitionJson = resolvedExport.DefinitionJson
-            ?? throw new InvalidOperationException("A re-rendered blueprint export always carries the definition it rendered.");
-        var admission = await AdmitAsync(userId, workflow, resolvedExport, definitionJson, cancellationToken);
+        var admission = await AdmitAsync(userId, workflow, resolvedExport, DefinitionOf(resolvedExport), cancellationToken);
         var newVersion = new WorkflowVersion(
-            Guid.NewGuid(), workflow.Id, nextVersionNumber, admission.Definition,
+            versionId, workflow.Id, nextVersionNumber, admission.Definition,
             resolvedExport.InputParametersJson, resolvedExport.OutputParametersJson,
             userId, now, isPublished: true, publishedAtUtc: now);
-
-        var verdict = await compiler.EnsureAsync(newVersion, null, cancellationToken);
-        if (!verdict.IsValid)
-            throw new WorkflowDoesNotCompileException(verdict.Diagnostics);
 
         workflowDb.WorkflowVersions.Add(newVersion);
         workflow.SetCurrentVersion(newVersion, now);

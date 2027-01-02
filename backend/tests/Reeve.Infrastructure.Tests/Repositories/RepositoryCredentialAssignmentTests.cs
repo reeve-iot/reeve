@@ -53,7 +53,7 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
         Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private BlueprintRepositoryService Blueprints() => new(
-        db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, Substitute.For<IAuditWriter>(), new FixedClock(), httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
         HostPolicy(), credentialStore: null!, Guard(), new NullRecorder(),

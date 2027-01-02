@@ -7,7 +7,6 @@ using Reeve.Application;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Automations;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -34,8 +33,6 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
     private readonly ReeveDbContext db;
     private readonly Editor.IWorkflowEditor editor = Substitute.For<Editor.IWorkflowEditor>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
-    private readonly Reeve.Infrastructure.BusinessEvents.IBusinessEvents events = Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>();
-    private readonly IDeviceModelRevalidator modelRevalidator = Substitute.For<IDeviceModelRevalidator>();
     private readonly WorkflowService sut;
 
     public WorkflowServiceSaveOutcomeTests()
@@ -50,22 +47,10 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(now);
         var blocks = new WorkflowBlockRegistry([], [], true);
-        sut = new WorkflowService(db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, audit, modelRevalidator, events, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        sut = new WorkflowService(db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, audit, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     public void Dispose() => db.Dispose();
-
-    [Fact]
-    public async Task Creating_a_workflow_revalidates_its_device_model_references()
-    {
-        var workflowId = Guid.NewGuid();
-        editor.CreateAsync(userId, Arg.Any<Editor.CreateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflowId, RoomInput), Guid.NewGuid(), 1, VersionPublished: true));
-
-        await sut.CreateWorkflowAsync(userId, CreateRequest());
-
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflowId, Arg.Any<CancellationToken>());
-    }
 
     [Fact]
     public async Task A_create_that_does_not_compile_answers_the_draft_and_its_diagnostics_and_audits_no_version()
@@ -273,60 +258,6 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
         await sut.PublishWorkflowAsync(userId, workflow.Id);
 
         (await EnabledAsync(automation.Id)).Should().BeTrue("the draft declared Room as String, as the published version does");
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Deleting_a_workflow_clears_its_model_findings()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        editor.DeleteAsync(userId, workflow.Id, Arg.Any<CancellationToken>())
-            .Returns(Unpublished(Response(workflow.Id, RoomInput)));
-
-        await sut.DeleteWorkflowAsync(userId, workflow.Id);
-
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Deleting_a_called_workflow_scans_its_callers_after_the_delete_has_committed()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        editor.DeleteAsync(userId, workflow.Id, Arg.Any<CancellationToken>())
-            .Returns(Unpublished(Response(workflow.Id, RoomInput)));
-
-        await sut.DeleteWorkflowAsync(userId, workflow.Id);
-
-        Received.InOrder(() =>
-        {
-            editor.DeleteAsync(userId, workflow.Id, Arg.Any<CancellationToken>());
-            modelRevalidator.RevalidateCallersOfWorkflowAsync(workflow.Id, Arg.Any<CancellationToken>());
-        });
-    }
-
-    [Fact]
-    public async Task A_delete_the_library_refuses_scans_no_callers()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        editor.DeleteAsync(userId, workflow.Id, Arg.Any<CancellationToken>())
-            .Returns<Task<Editor.WorkflowEditResult>>(_ => throw new InvalidOperationException("a run is still live"));
-
-        var act = () => sut.DeleteWorkflowAsync(userId, workflow.Id);
-
-        await act.Should().ThrowAsync<Exception>();
-        await modelRevalidator.DidNotReceive().RevalidateCallersOfWorkflowAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Updating_a_workflow_scans_it()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        editor.UpdateAsync(userId, workflow.Id, Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 2, VersionPublished: true));
-
-        await sut.UpdateWorkflowAsync(userId, workflow.Id, UpdateRequest(autoPublish: true));
-
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -358,90 +289,6 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
 
         updated.Cascade.Should().BeNull();
         (await EnabledAsync(automation.Id)).Should().BeTrue();
-    }
-
-    private async Task<(Automation Bound, Automation Other)> SeedBoundAndUnboundAutomationsAsync(Guid workflowId)
-    {
-        var bound = await SeedAutomationAsync(workflowId, "{\"Room\":\"porch\"}");
-        var other = await SeedAutomationAsync((await SeedOtherWorkflowAsync()).Id, "{\"Room\":\"hall\"}");
-        return (bound, other);
-    }
-
-    private async Task<Workflow> SeedOtherWorkflowAsync()
-    {
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Other", null, "{}", RoomInput, null, true, userId, now);
-        db.WorkflowStore().Workflows.Add(workflow);
-        await db.SaveBothAsync();
-        return workflow;
-    }
-
-    private async Task AssertOnlyBoundRescannedAsync((Automation Bound, Automation Other) automations)
-    {
-        await modelRevalidator.Received(1).RevalidateObjectAsync("automation", automations.Bound.Id,  Arg.Any<CancellationToken>());
-        await modelRevalidator.DidNotReceive().RevalidateObjectAsync(Arg.Any<string>(), automations.Other.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Publishing_scans_the_automations_bound_to_the_workflow_and_no_others()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        var automations = await SeedBoundAndUnboundAutomationsAsync(workflow.Id);
-        editor.PublishAsync(userId, workflow.Id, Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 2, VersionPublished: true));
-
-        await sut.PublishWorkflowAsync(userId, workflow.Id);
-
-        await AssertOnlyBoundRescannedAsync(automations);
-    }
-
-    [Fact]
-    public async Task An_update_that_publishes_scans_the_bound_automations_and_a_draft_save_does_not()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        var automations = await SeedBoundAndUnboundAutomationsAsync(workflow.Id);
-        editor.UpdateAsync(userId, workflow.Id, Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 2, VersionPublished: false));
-
-        await sut.UpdateWorkflowAsync(userId, workflow.Id, UpdateRequest(autoPublish: false));
-        await modelRevalidator.DidNotReceive().RevalidateObjectAsync("automation", Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-
-        editor.UpdateAsync(userId, workflow.Id, Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 3, VersionPublished: true));
-        await sut.UpdateWorkflowAsync(userId, workflow.Id, UpdateRequest(autoPublish: true));
-
-        await AssertOnlyBoundRescannedAsync(automations);
-        await modelRevalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflow.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Rolling_back_scans_the_workflow_and_then_its_bound_automations()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        var automations = await SeedBoundAndUnboundAutomationsAsync(workflow.Id);
-        editor.RollbackAsync(userId, workflow.Id, 1, Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 3, VersionPublished: true));
-
-        await sut.RollbackWorkflowAsync(userId, workflow.Id, 1);
-
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
-        await AssertOnlyBoundRescannedAsync(automations);
-        await modelRevalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflow.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Publishing_scans_the_callers_of_the_workflow_and_a_draft_save_does_not()
-    {
-        var workflow = await SeedPublishedAsync(RoomInput);
-        editor.UpdateAsync(userId, workflow.Id, Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 2, VersionPublished: false));
-        await sut.UpdateWorkflowAsync(userId, workflow.Id, UpdateRequest(autoPublish: false));
-        await modelRevalidator.DidNotReceive().RevalidateCallersOfWorkflowAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-
-        editor.PublishAsync(userId, workflow.Id, Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 3, VersionPublished: true));
-        await sut.PublishWorkflowAsync(userId, workflow.Id);
-
-        await modelRevalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflow.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]

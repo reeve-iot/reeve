@@ -1,21 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Automations;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.EntityFrameworkCore;
-using Reeve.Infrastructure.Persistence;
 using Editor = ReeveWorkflow.Editor;
 
 namespace Reeve.Infrastructure.Automations;
 
 public sealed class WorkflowDraftPublisher(
     WorkflowDbContext workflowDb,
-    ReeveDbContext db,
     Editor.IWorkflowEditor editor,
-    IDeviceModelRevalidator modelRevalidator,
+    WorkflowSettlements settlements,
     ILogger<WorkflowDraftPublisher> logger)
 {
     public async Task<IReadOnlyList<ImportedWorkflowPublication>> PublishAsync(Guid userId, IReadOnlyList<Guid> workflowIds)
@@ -27,7 +24,8 @@ public sealed class WorkflowDraftPublisher(
             .AsNoTracking()
             .Where(w => workflowIds.Contains(w.Id))
             .Where(w => w.DraftVersion != null)
-            .Select(w => new Draft(w.Id, w.DraftVersion!.Id, w.DraftVersion.VersionNumber, w.DraftVersion.DefinitionJson))
+            .Select(w => new Draft(w.Id, w.DraftVersion!.Id, w.DraftVersion.VersionNumber, w.DraftVersion.DefinitionJson,
+                w.CurrentVersion != null ? w.CurrentVersion.InputParametersJson : w.DraftVersion.InputParametersJson))
             .ToDictionaryAsync(w => w.WorkflowId, CancellationToken.None)
             .ConfigureAwait(false);
 
@@ -63,7 +61,7 @@ public sealed class WorkflowDraftPublisher(
         return order;
     }
 
-    private sealed record Draft(Guid WorkflowId, Guid VersionId, int VersionNumber, string DefinitionJson);
+    private sealed record Draft(Guid WorkflowId, Guid VersionId, int VersionNumber, string DefinitionJson, string? ShownInputs);
 
     private async Task<ImportedWorkflowPublication> PublishOneAsync(Guid userId, Draft draft)
     {
@@ -72,18 +70,8 @@ public sealed class WorkflowDraftPublisher(
 
         try
         {
+            using var accompanied = settlements.Accompany(settlements.Promotion(() => draft.WorkflowId, draft.ShownInputs));
             var published = await editor.PublishAsync(userId, draft.WorkflowId, CancellationToken.None).ConfigureAwait(false);
-            try
-            {
-                await WorkflowPublishModelRescanner.RescanAsync(
-                    db, modelRevalidator, draft.WorkflowId, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception scanFault)
-            {
-                logger.LogWarning(scanFault,
-                    "Workflow {WorkflowId} published, but device-reference scan failed and should be retried.",
-                    draft.WorkflowId);
-            }
             return new ImportedWorkflowPublication(
                 draft.WorkflowId, WorkflowSaveOutcome.Published, published.VersionId, published.VersionNumber, []);
         }

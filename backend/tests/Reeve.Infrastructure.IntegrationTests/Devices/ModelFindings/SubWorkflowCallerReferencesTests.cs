@@ -148,23 +148,6 @@ public sealed class SubWorkflowCallerReferencesTests
     }
 
     [Fact]
-    public async Task The_automation_source_lists_the_automations_bound_to_the_callers_and_not_those_bound_to_the_callee()
-    {
-        var seed = await SeedAsync(nameof(The_automation_source_lists_the_automations_bound_to_the_callers_and_not_those_bound_to_the_callee));
-        await using var db = seed.Db;
-        var leaf = await WorkflowAsync(seed, "Leaf", Sets(Channel3));
-        var caller = await WorkflowAsync(seed, "Caller", HandsOn(leaf));
-        var viaCaller = new Automation(Guid.NewGuid(), "Via caller", null, caller, JsonSerializer.Serialize(new { Lamp = seed.Lamp.Id }), true, false, seed.UserId, Now);
-        var viaLeaf = new Automation(Guid.NewGuid(), "Via leaf", null, leaf, JsonSerializer.Serialize(new { Lamp = seed.Lamp.Id }), true, false, seed.UserId, Now);
-        db.Automations.AddRange(viaCaller, viaLeaf);
-        await db.SaveChangesAsync();
-
-        var ids = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadCallersOfWorkflowAsync(leaf, CancellationToken.None);
-
-        ids.Should().Equal(viaCaller.Id);
-    }
-
-    [Fact]
     public async Task An_automation_binding_passed_through_its_workflow_to_a_child_resolves_the_childs_key()
     {
         var seed = await SeedAsync(nameof(An_automation_binding_passed_through_its_workflow_to_a_child_resolves_the_childs_key));

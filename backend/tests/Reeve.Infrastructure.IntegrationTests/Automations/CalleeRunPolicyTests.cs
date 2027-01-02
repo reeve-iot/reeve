@@ -74,7 +74,7 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
             TestWorkflowCompiler.CompilerOver(db.WorkflowStore(), blocks), secrets, blocks: blocks, nodeValidator: validator);
         service = new WorkflowService(
             db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
-            audit, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            audit, WorkflowContextForTests.SettlementsFor(db),
             secrets, DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 

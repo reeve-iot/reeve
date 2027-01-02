@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Auditing;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -28,7 +27,7 @@ internal sealed record BlueprintRerendered(BlueprintInstall? HistoryRow, Bluepri
 internal sealed class BlueprintInstallationRerender(
     ReeveDbContext db,
     IWorkflowEditorTransaction workflowTransaction,
-    IDeviceModelRevalidator modelRevalidator,
+    WorkflowSettlements settlements,
     BlueprintWorkflowRerender workflowRerender,
     BlueprintInstallHistoryWriter history,
     IAuditWriter auditWriter)
@@ -38,10 +37,14 @@ internal sealed class BlueprintInstallationRerender(
         var installation = rerender.Installation;
         WorkflowRerenderOutcome outcome;
         BlueprintInstall? historyRow;
+        var candidate = await workflowRerender.CompileChangeAsync(rerender, cancellationToken);
+        using var accompanied = candidate is null
+            ? null
+            : settlements.Accompany(settlements.Rewrite(installation.WorkflowId, candidate.PreviousInputs));
         using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            outcome = await RerenderWorkflowAsync(rerender, cancellationToken);
+            outcome = await RerenderWorkflowAsync(rerender, candidate, cancellationToken);
 
             var bindingsJson = JsonSerializer.Serialize(rerender.Bindings);
             historyRow = history.StageVersionMove(installation, installation.InstalledVersion, rerender.Version);
@@ -58,7 +61,6 @@ internal sealed class BlueprintInstallationRerender(
 
         if (outcome.Rerendered is { } rerendered)
         {
-            await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, installation.WorkflowId, CancellationToken.None);
             await WorkflowSecretBindingAudit.WriteAsync(
                 auditWriter, rerender.UserId, installation.WorkflowId, rerendered.BoundReferences, rerendered.DroppedReferences, CancellationToken.None);
         }
@@ -68,7 +70,8 @@ internal sealed class BlueprintInstallationRerender(
 
     private sealed record WorkflowRerenderOutcome(WorkflowSecretAdmission? Rerendered, BlueprintPublishedVersion? Published);
 
-    private async Task<WorkflowRerenderOutcome> RerenderWorkflowAsync(BlueprintRerender rerender, CancellationToken cancellationToken)
+    private async Task<WorkflowRerenderOutcome> RerenderWorkflowAsync(
+        BlueprintRerender rerender, BlueprintRerenderCandidate? candidate, CancellationToken cancellationToken)
     {
         var installation = rerender.Installation;
         WorkflowSecretAdmission? rerendered = null;
@@ -84,7 +87,7 @@ internal sealed class BlueprintInstallationRerender(
             if (!BlueprintWorkflowRerender.IsUnchanged(workflow, rerender.ResolvedExport))
             {
                 rerendered = await workflowRerender.PersistAsync(
-                    rerender.UserId, workflow, rerender.ResolvedExport, rerender.DiscardDraft, cancellationToken);
+                    rerender.UserId, workflow, rerender.ResolvedExport, rerender.DiscardDraft, candidate, cancellationToken);
                 published = new BlueprintPublishedVersion(workflow.CurrentVersion!.Id, workflow.CurrentVersion.VersionNumber);
             }
             await workflowRerender.SaveChangesAsync(cancellationToken);

@@ -32,9 +32,6 @@ public sealed class WorkflowReferenceSource(ReeveDbContext db, WorkflowDbContext
         return references.DistinctBy(Identity).ToArray();
     }
 
-    public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
-        CurrentWorkflowVersions.CallersOfAsync(workflowDb, calleeWorkflowId, cancellationToken);
-
     private static (Guid ObjectId, string Reference, Guid DeviceId) Identity(DeviceReference reference) =>
         (reference.ObjectId, reference.Reference, reference.DeviceId);
 

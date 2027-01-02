@@ -6,7 +6,6 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Configuration;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
@@ -39,7 +38,7 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
     public BlueprintRepositoryService(
         ReeveDbContext db,
         WorkflowDbContext workflowDb,
-        IDeviceModelRevalidator modelRevalidator,
+        WorkflowSettlements settlements,
         IWorkflowEditorTransaction workflowTransaction,
         WorkflowService workflowService,
         WorkflowDraftPublisher draftPublisher,
@@ -86,7 +85,7 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
             entryGate, bindingCheck, new BlueprintInstallationImport(db, workflowService, clock), draftPublisher, auditWriter);
         updater = new BlueprintInstallationUpdater(
             db, entryGate, bindingCheck, workflowRerender,
-            new BlueprintInstallationRerender(db, workflowTransaction, modelRevalidator, workflowRerender, history, auditWriter),
+            new BlueprintInstallationRerender(db, workflowTransaction, settlements, workflowRerender, history, auditWriter),
             history, auditWriter);
         installations = new BlueprintInstallationRecords(db, workflowDb, auditWriter);
         validation = new BlueprintInstallationValidation(db, blobs, bindingCheck, auditWriter, logger);

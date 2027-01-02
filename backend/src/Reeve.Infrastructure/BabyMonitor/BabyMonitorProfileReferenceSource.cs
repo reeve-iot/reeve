@@ -18,9 +18,6 @@ public sealed class BabyMonitorProfileReferenceSource(ReeveDbContext db) : IDevi
         return profileIds.Select(profileId => Camera(profileId, deviceId)).ToArray();
     }
 
-    public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<Guid>>([]);
-
     public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
         var cameras = await db.BabyMonitorProfiles.AsNoTracking().Where(profile => objectIds.Contains(profile.Id))

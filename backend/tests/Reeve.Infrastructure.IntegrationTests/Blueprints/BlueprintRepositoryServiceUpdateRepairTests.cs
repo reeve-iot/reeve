@@ -784,38 +784,38 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
     }
 
     [Fact]
-    public async Task Update_rescans_device_references_after_the_new_version_is_committed()
+    public async Task Update_scans_the_new_version_in_its_transaction()
     {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(Update_rescans_device_references_after_the_new_version_is_committed));
+        using var db = await TestDbContextFactory.CreateAsync(nameof(Update_scans_the_new_version_in_its_transaction));
         using var storageDb = OpenSecondContext(db);
         var provider = BuildProvider(storageDb);
         var probe = new ScanProbe(db);
-        var (service, entry, workflowId, installationId) = await InstallAsync(db, provider, "update-scan-bp", probe.Revalidator);
+        var (service, entry, workflowId, installationId) = await InstallAsync(db, provider, "update-scan-bp", probe);
         probe.Reset(workflowId);
         await UpdateCacheEntryAsync(db, provider, entry, "2.0.0", BlueprintContentWithThreshold("v2-node", "2.0.0"));
 
         await service.UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
 
-        probe.DefinitionWhenScanned.Should().Contain("v2-node", "the scan runs on what the update committed");
-        await probe.Revalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflowId, Arg.Any<CancellationToken>());
+        probe.DefinitionWhenScanned.Should().Contain("v2-node", "the scan runs on what the update writes");
+        probe.Scanned.Should().Equal(workflowId);
     }
 
     [Fact]
-    public async Task Repair_rescans_device_references_after_the_new_version_is_committed()
+    public async Task Repair_scans_the_new_version_in_its_transaction()
     {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(Repair_rescans_device_references_after_the_new_version_is_committed));
+        using var db = await TestDbContextFactory.CreateAsync(nameof(Repair_scans_the_new_version_in_its_transaction));
         using var storageDb = OpenSecondContext(db);
         var provider = BuildProvider(storageDb);
         var probe = new ScanProbe(db);
-        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "repair-scan-bp", probe.Revalidator);
+        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "repair-scan-bp", probe);
         probe.Reset(workflowId);
 
         await service.RepairInstallationAsync(
             OwnerUserId, Guid.Empty, installationId,
             new RepairInstallationRequest(new Dictionary<string, object?> { ["threshold"] = 99L }));
 
-        ThresholdOf(probe.DefinitionWhenScanned!).Should().Be(99, "the scan runs on what the repair committed");
-        await probe.Revalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflowId, Arg.Any<CancellationToken>());
+        ThresholdOf(probe.DefinitionWhenScanned!).Should().Be(99, "the scan runs on what the repair writes");
+        probe.Scanned.Should().Equal(workflowId);
     }
 
     [Fact]
@@ -826,7 +826,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         using var storageDb = OpenSecondContext(db);
         var provider = BuildProvider(storageDb);
         var probe = new ScanProbe(db);
-        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "repair-noop-bp", probe.Revalidator);
+        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "repair-noop-bp", probe);
         var versionCountBefore = await db.WorkflowStore().WorkflowVersions.AsNoTracking()
             .CountAsync(v => v.WorkflowId == workflowId);
         probe.Reset(workflowId);
@@ -838,10 +838,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         var versionCountAfter = await db.WorkflowStore().WorkflowVersions.AsNoTracking()
             .CountAsync(v => v.WorkflowId == workflowId);
         versionCountAfter.Should().Be(versionCountBefore, "an identical repair must not create a workflow version");
-        await probe.Revalidator.DidNotReceiveWithAnyArgs()
-            .RevalidateObjectAsync(default!, default, default);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs()
-            .RevalidateCallersOfWorkflowAsync(default, default);
+        probe.Scanned.Should().BeEmpty();
     }
 
     [Fact]
@@ -851,7 +848,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         using var storageDb = OpenSecondContext(db);
         var provider = BuildProvider(storageDb);
         var probe = new ScanProbe(db);
-        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "update-noop-bp", probe.Revalidator);
+        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "update-noop-bp", probe);
         var versionCountBefore = await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId);
         probe.Reset(workflowId);
 
@@ -859,8 +856,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
         (await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId))
             .Should().Be(versionCountBefore);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateCallersOfWorkflowAsync(default, default);
+        probe.Scanned.Should().BeEmpty();
     }
 
     [Fact]
@@ -870,7 +866,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         using var storageDb = OpenSecondContext(db);
         var provider = BuildProvider(storageDb);
         var probe = new ScanProbe(db);
-        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "repair-params-bp", probe.Revalidator,
+        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "repair-params-bp", probe,
             inputParametersJson: "[{\"name\":\"n\",\"type\":\"Int\"}]",
             outputParametersJson: "[{\"name\":\"result\",\"type\":\"Int\"}]");
         var versionCountBefore = await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId);
@@ -881,7 +877,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
         (await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId))
             .Should().Be(versionCountBefore);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
+        probe.Scanned.Should().BeEmpty();
     }
 
     [Fact]
@@ -891,7 +887,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         using var storageDb = OpenSecondContext(db);
         var provider = BuildProvider(storageDb);
         var probe = new ScanProbe(db);
-        var (service, entry, workflowId, _) = await InstallAsync(db, provider, "update-params-bp", probe.Revalidator,
+        var (service, entry, workflowId, _) = await InstallAsync(db, provider, "update-params-bp", probe,
             inputParametersJson: "[{\"name\":\"n\",\"type\":\"Int\"}]");
         probe.Reset(workflowId);
         await UpdateCacheEntryAsync(db, provider, entry, "2.0.0",
@@ -901,7 +897,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
             await db.BlueprintInstallations.AsNoTracking().Where(i => i.WorkflowId == workflowId).Select(i => i.Id).SingleAsync());
 
         (await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId)).Should().Be(2);
-        await probe.Revalidator.Received(1).RevalidateObjectAsync("workflow", workflowId, Arg.Any<CancellationToken>());
+        probe.Scanned.Should().Equal(workflowId);
     }
 
     [Fact]
@@ -911,7 +907,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         using var storageDb = OpenSecondContext(db);
         var provider = BuildProvider(storageDb);
         var probe = new ScanProbe(db);
-        var (service, entry, workflowId, installationId) = await InstallAsync(db, provider, "refused-scan-bp", probe.Revalidator);
+        var (service, entry, workflowId, installationId) = await InstallAsync(db, provider, "refused-scan-bp", probe);
         probe.Reset(workflowId);
         await UpdateCacheEntryAsync(db, provider, entry, "2.0.0",
             BlueprintContentWithThreshold("v2-node", "2.0.0", compiles: false));
@@ -919,51 +915,38 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         var act = async () => await service.UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
 
         await act.Should().ThrowAsync<WorkflowDoesNotCompileException>();
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateCallersOfWorkflowAsync(default, default);
+        probe.Scanned.Should().BeEmpty();
     }
 
-    private sealed class ScanProbe(ReeveDbContext db)
+    private sealed class ScanProbe(ReeveDbContext db) : IDeviceReferenceSource
     {
         private Guid _workflowId;
 
-        public IDeviceModelRevalidator Revalidator { get; } = Substitute.For<IDeviceModelRevalidator>();
+        public string ObjectType => "workflow";
+
+        public List<Guid> Scanned { get; } = [];
 
         public string? DefinitionWhenScanned { get; private set; }
 
         public void Reset(Guid workflowId)
         {
             _workflowId = workflowId;
-            Revalidator.ClearReceivedCalls();
-            Revalidator.RevalidateObjectAsync("workflow", workflowId, Arg.Any<CancellationToken>())
-                .Returns(async _ => DefinitionWhenScanned = await CommittedDefinitionAsync());
+            Scanned.Clear();
         }
 
-        private async Task<string> CommittedDefinitionAsync()
+        public Task<IReadOnlyList<DeviceReference>> ReadForDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DeviceReference>>([]);
+
+        public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(
+            IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
         {
-            using var other = OpenSecondContext(db);
-            return await other.WorkflowStore().Workflows.AsNoTracking()
+            Scanned.AddRange(objectIds);
+            DefinitionWhenScanned = await db.WorkflowStore().Workflows.AsNoTracking()
                 .Where(w => w.Id == _workflowId)
                 .Select(w => w.CurrentVersion!.DefinitionJson)
-                .SingleAsync();
+                .SingleOrDefaultAsync(cancellationToken);
+            return [];
         }
-    }
-
-    [Fact]
-    public async Task Repair_re_enables_the_workflow_a_binding_error_disabled()
-    {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(Repair_re_enables_the_workflow_a_binding_error_disabled));
-        using var storageDb = OpenSecondContext(db);
-        var provider = BuildProvider(storageDb);
-        var (service, _, workflowId, installationId) = await InstallAsync(db, provider, "repair-on-bp");
-        await SetWorkflowEnabledAsync(db, workflowId, false);
-        await MarkBindingErrorAsync(db, installationId);
-
-        await service.RepairInstallationAsync(
-            OwnerUserId, Guid.Empty, installationId,
-            new RepairInstallationRequest(new Dictionary<string, object?> { ["threshold"] = 99L }));
-
-        (await WorkflowEnabledAsync(db, workflowId)).Should().BeTrue();
     }
 
     [Fact]
@@ -1070,13 +1053,13 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
     private static async Task<(BlueprintRepositoryService Service, BlueprintCacheEntry Entry, Guid WorkflowId, Guid InstallationId)>
         InstallAsync(ReeveDbContext db, IObjectStorageProvider provider, string blueprintId,
-            IDeviceModelRevalidator? revalidator = null, string? inputParametersJson = null, string? outputParametersJson = null)
+            IDeviceReferenceSource? probe = null, string? inputParametersJson = null, string? outputParametersJson = null)
     {
         var repo = await SeedRepositoryAsync(db);
         var entry = await SeedCacheEntryAsync(db, provider, repo.Id, blueprintId, "1.0.0",
             BlueprintContentWithThreshold("v1-node", "1.0.0", inputParametersJson: inputParametersJson,
                 outputParametersJson: outputParametersJson));
-        var service = BuildService(db, provider, revalidator: revalidator);
+        var service = BuildService(db, provider, probe: probe);
 
         var installed = await service.InstallBlueprintAsync(
             OwnerUserId, Guid.Empty, repo.Id, blueprintId,
@@ -1310,7 +1293,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
     internal static BlueprintRepositoryService BuildService(
         ReeveDbContext db, IObjectStorageProvider provider, IAuditWriter? audit = null,
-        IDeviceModelRevalidator? revalidator = null,
+        IDeviceReferenceSource? probe = null,
         Reeve.Application.Authorization.IAuthorizationService? authorization = null,
         WorkflowBlockRegistry? blocks = null, ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null,
         WorkflowBlockRegistry? compilerBlocks = null)
@@ -1339,7 +1322,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         var workflowService = BuildWorkflowService(db, clock, blockRegistry, codec);
 
         return new BlueprintRepositoryService(
-            db, db.WorkflowStore(), revalidator ?? Substitute.For<IDeviceModelRevalidator>(), WorkflowContextForTests.TransactionFor(db),
+            db, db.WorkflowStore(), WorkflowContextForTests.SettlementsFor(db, sources: probe is null ? [] : [probe]), WorkflowContextForTests.TransactionFor(db),
             workflowService, WorkflowContextForTests.DraftPublisherFor(db, blockRegistry),
             Reeve.Tests.Shared.TestWorkflowCompiler.CompilerOver(db.WorkflowStore(), compilerBlocks ?? blockRegistry),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), audit, clock, httpClientFactory, bindingValidator,
@@ -1352,6 +1335,6 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, codec: codec), WorkflowContextForTests.CatalogOver(db, blockRegistry, codec), clock, blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, codec: codec), WorkflowContextForTests.CatalogOver(db, blockRegistry, codec), clock, blockRegistry, auditWriter, WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 }

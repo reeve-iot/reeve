@@ -11,9 +11,6 @@ public sealed class ChannelLabelReferenceSource(ReeveDbContext db) : IDeviceRefe
     public Task<IReadOnlyList<DeviceReference>> ReadForDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
         ReadForObjectsAsync([deviceId], cancellationToken);
 
-    public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<Guid>>([]);
-
     public async Task<IReadOnlyList<DeviceReference>> ReadForObjectsAsync(IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
         var labels = await db.DeviceChannelLabels.AsNoTracking().Where(label => objectIds.Contains(label.LogicalDeviceId))

@@ -11,16 +11,19 @@ public interface IWorkflowWriteCompanion
 
 public sealed class WorkflowWriteCompanionSlot
 {
-    public IWorkflowWriteCompanion? Current { get; private set; }
+    private IReadOnlyList<IWorkflowWriteCompanion> current = [];
 
-    public IDisposable Accompany(IWorkflowWriteCompanion companion)
+    public IWorkflowWriteCompanion? For(WorkflowWriteIntent? intent) =>
+        current.FirstOrDefault(companion => companion.TakesPartIn(intent));
+
+    public IDisposable Accompany(params IWorkflowWriteCompanion[] companions)
     {
-        Current = companion;
+        current = companions;
         return new Departure(this);
     }
 
     private sealed class Departure(WorkflowWriteCompanionSlot slot) : IDisposable
     {
-        public void Dispose() => slot.Current = null;
+        public void Dispose() => slot.current = [];
     }
 }

@@ -57,7 +57,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
         "https://blueprints.example.com/raw/{branch}/{path}", enabled, trust, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
     private BlueprintRepositoryService CreateService() => new(
-        db: db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db: db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: audit,
         clock: Substitute.For<ISystemClock>(), httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: storage, authorizationService: null!,

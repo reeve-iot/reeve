@@ -41,7 +41,7 @@ public sealed class ReeveWorkflowEditorTransaction(
     private async Task<IWorkflowEditorTransactionScope> BeginAccompaniedAsync(
         WorkflowWriteIntent? intent, CancellationToken cancellationToken)
     {
-        if (companions.Current is not { } companion || !companion.TakesPartIn(intent))
+        if (companions.For(intent) is not { } companion)
             return await JoinOrOwnAsync(cancellationToken).ConfigureAwait(false);
 
         var own = JoinsAnotherTransaction

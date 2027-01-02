@@ -67,6 +67,25 @@ internal static class WorkflowContextForTests
     internal static WorkflowWriteCompanionSlot CompanionsFor(ReeveDbContext host) =>
         CompanionSlots.GetValue(host, _ => new WorkflowWriteCompanionSlot());
 
+    internal static Reeve.Infrastructure.Automations.WorkflowSettlements SettlementsFor(
+        ReeveDbContext host,
+        Reeve.Infrastructure.BusinessEvents.IBusinessEvents? events = null,
+        Reeve.Application.Abstractions.ISystemClock? clock = null,
+        params Reeve.Application.Devices.ModelFindings.IDeviceReferenceSource[] sources)
+    {
+        var raised = events ?? Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>();
+        var workflows = host.WorkflowStore();
+        return new(host, workflows,
+            sources.Length > 0 ? sources :
+            [
+                new Reeve.Infrastructure.Devices.ModelFindings.WorkflowReferenceSource(host, workflows),
+                new Reeve.Infrastructure.Devices.ModelFindings.AutomationTriggerReferenceSource(host),
+                new Reeve.Infrastructure.Devices.ModelFindings.AutomationInputReferenceSource(host, workflows),
+            ],
+            new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(host, raised), raised,
+            clock ?? new TestClock(DateTimeOffset.UtcNow), CompanionsFor(host));
+    }
+
     internal static ReeveWorkflow.Editor.IWorkflowEditor EditorFor(
         ReeveDbContext host,
         Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks,
@@ -86,8 +105,7 @@ internal static class WorkflowContextForTests
         ReeveDbContext host,
         Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks,
         ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null) =>
-        new(host.WorkflowStore(), host, EditorFor(host, blocks, codec: codec),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+        new(host.WorkflowStore(), EditorFor(host, blocks, codec: codec), SettlementsFor(host),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Automations.WorkflowDraftPublisher>.Instance);
 
     private sealed class HostClock(Reeve.Application.Abstractions.ISystemClock clock) : TimeProvider

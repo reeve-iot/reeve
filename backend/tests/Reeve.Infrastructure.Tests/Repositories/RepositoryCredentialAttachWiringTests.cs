@@ -77,7 +77,7 @@ public sealed class RepositoryCredentialAttachWiringTests
     }
 
     internal static BlueprintRepositoryService Blueprints(ReeveDbContext db, IRepositorySyncs? syncs = null) => new(
-        db: db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+        db: db, workflowDb: null!, settlements: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
         clock: new FixedClock(), httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
