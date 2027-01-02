@@ -26,8 +26,12 @@ public sealed class MissingReferenceAlerts(
     Task IFollow<ObjectRemoved>.HandleAsync(ObjectRemoved happened, IEventContext context, CancellationToken ct) =>
         SettleRemovedAsync(happened.Kind, happened.Ids, ct);
 
-    Task IFollow<DeviceRemoved>.HandleAsync(DeviceRemoved happened, IEventContext context, CancellationToken ct) =>
-        SettleRemovedAsync(HomeObjectKind.Device, happened.DeviceIds, ct);
+    async Task IFollow<DeviceRemoved>.HandleAsync(DeviceRemoved happened, IEventContext context, CancellationToken ct)
+    {
+        var mentions = await ObjectMentions.BesideAutomationsAsync(db, HomeObjectKind.Device, happened.Ids(), ct).ConfigureAwait(false);
+        foreach (var (mentioning, objects) in mentions)
+            await SettleAsync(mentioning, objects, ct).ConfigureAwait(false);
+    }
 
     Task IFollow<AutomationHoldsChanged>.HandleAsync(AutomationHoldsChanged happened, IEventContext context, CancellationToken ct) =>
         SettleAsync(HomeObjectKind.Automation, happened.AutomationIds, ct);

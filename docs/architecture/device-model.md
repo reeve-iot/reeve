@@ -665,13 +665,18 @@ stores `automations.holds-changed`. The alerts domain then reads the present sta
 automations and raises or clears their alerts ([business events](cluster.md#business-events)). An alert whose severity,
 message and detail are unchanged is not written.
 
+The automations domain follows `devices.removed` too. It carries the id and name of each removed device, and the domain
+places the `device removed` [hold](../reference/automation-and-workflows.md#removed-device-hold) on the automations that
+name one of them. Their alerts then follow from `automations.holds-changed` and `references.missing-changed`, so an
+automation the removal stops raises no missing-reference alert.
+
 The other alerts about objects of the home follow events of the same kind:
 
 | Event | Stored by | Alerts settled |
 |---|---|---|
-| `references.missing-changed` | a save or publish whose missing references differ from the open alert; a device retired or brought back that helpers read | missing references, unresolved helper references |
+| `references.missing-changed` | a save or publish whose missing references differ from the open alert; the removal of a device an automation names; a device retired or brought back that helpers read | missing references, unresolved helper references |
 | `objects.removed` | removing a scene, helper, geofence, workflow, automation or shared dashboard | those of the objects that mention the removed one, and its own |
-| `devices.removed` | removing a device | the same, for devices, and `device.dependencies_broken` of the removed device and of those it replaced |
+| `devices.removed` | removing a device | those of the scenes, dashboards and helpers that mention it, and `device.dependencies_broken` of the removed device and of those it replaced |
 | `home.location-changed` | the home getting or losing its location; each start | `home.location_missing` |
 | `automations.sun-triggers-changed` | saving, switching or deleting an automation with a sun trigger while the home has no location | `home.location_missing` |
 | `plugins.type-changed` | installing or removing a plugin; each start | `workflow.script_plugin_missing` |

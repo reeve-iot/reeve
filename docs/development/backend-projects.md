@@ -115,12 +115,12 @@ An event is a record registered under a name; a domain follows it with a handler
 ([the rules](../architecture/constraints.md#what-follows-in-another-domain-is-a-business-event)).
 
 ```csharp
-internal sealed record DeviceRemoved(IReadOnlyList<Guid> DeviceIds);
+internal sealed record DeviceRemoved(IReadOnlyList<RemovedDevice> Devices);
 
 services.AddBusinessEvent<DeviceRemoved>("devices.removed");
 services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
 
-events.Raise(db, new DeviceRemoved(ids));
+events.Raise(db, new DeviceRemoved(removed));
 await db.SaveChangesAsync(cancellationToken);
 
 [GrainType("alerts")]

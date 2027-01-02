@@ -1071,14 +1071,6 @@ public sealed partial class PluginManagementService(
 
         if (logicalDevice.Sources.Count == sourcesToRemove.Count)
         {
-            var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
-            dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(afterTeardown));
-            dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-            await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(afterTeardown);
-            dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-            dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-            dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-
             progress.EmptiedDevices.Add(logicalDevice);
         }
         else

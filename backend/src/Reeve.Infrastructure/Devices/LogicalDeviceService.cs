@@ -305,7 +305,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         }
 
         var sourceLabels = sourceAggregate.ChannelLabels.ToList();
-        dbContext.DeviceChannelLabels.RemoveRange(sourceLabels);
         foreach (var row in sourceLabels)
         {
             var targetAlreadyCarries = target.ChannelLabels.Any(t =>

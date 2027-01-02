@@ -109,6 +109,7 @@ public static partial class ServiceCollectionExtensions
         services.AddFollower<AlertsDomainGrain, AutomationHoldsChanged, DisabledAutomationAlerts>();
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
+        Reeve.Infrastructure.Automations.AutomationFollowerRegistration.AddAutomationFollowers(services);
         Reeve.Infrastructure.Alerts.Following.HomeAlertRegistration.AddHomeAlertFollowers(services);
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptionsValidator>();
         services.AddOptions<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelOptions>()

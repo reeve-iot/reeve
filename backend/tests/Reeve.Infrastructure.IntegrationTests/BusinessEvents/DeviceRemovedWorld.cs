@@ -19,6 +19,7 @@ using Reeve.Application.Plugins;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
@@ -261,6 +262,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton<Reeve.Application.Configuration.IDeploymentCapabilities>(Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
         services.AddScoped(provider => WorkflowContextForTests.SharingStoreWith(provider.GetRequiredService<ReeveDbContext>()));
         services.AddHomeAlertFollowers();
+        services.AddAutomationFollowers();
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();
         services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");
@@ -285,7 +287,7 @@ internal sealed class HearsRemovals(ChannelWriter<IReadOnlyList<Guid>> heard) : 
     {
         context.AfterCommit(_ =>
         {
-            heard.TryWrite(happened.DeviceIds);
+            heard.TryWrite(happened.Ids());
             return Task.CompletedTask;
         });
         return Task.CompletedTask;
@@ -298,15 +300,31 @@ internal sealed class AlertChanges : IClientChangeListener
 
     private readonly Channel<Change> alerts = Channel.CreateUnbounded<Change>();
 
+    private readonly Channel<Guid> removedDevices = Channel.CreateUnbounded<Guid>();
+
     public void Changed(IReadOnlyCollection<Change> changes)
     {
         foreach (var change in changes.Where(change => change.Kind == ChangeKind.Alert))
         {
             alerts.Writer.TryWrite(change);
         }
+
+        foreach (var change in changes)
+        {
+            if (change is { Kind: ChangeKind.Device, Removed: true, Id: { } id })
+            {
+                removedDevices.Writer.TryWrite(id);
+            }
+        }
     }
 
     public Task MissedAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public async Task<Guid> NextRemovedDeviceAsync()
+    {
+        using var hang = new CancellationTokenSource(HangBound);
+        return await removedDevices.Reader.ReadAsync(hang.Token);
+    }
 
     public async Task<Change> NextAsync()
     {

@@ -58,7 +58,7 @@ internal static class LogicalDeviceRemoval
             .Where(helper => helper.AttachedToLogicalDeviceId != null && ids.Contains(helper.AttachedToLogicalDeviceId.Value))
             .ToListAsync(cancellationToken);
         dbContext.LogicalDevices.RemoveRange(devices);
-        events.Raise(dbContext, new DeviceRemoved(ids));
+        events.Raise(dbContext, new DeviceRemoved([.. devices.Select(device => new RemovedDevice(device.Id, device.FriendlyName))]));
         if (attached.Count > 0)
             events.Raise(dbContext, new ObjectRemoved(HomeObjectKind.Helper, [.. attached.Select(helper => helper.Id)]));
     }

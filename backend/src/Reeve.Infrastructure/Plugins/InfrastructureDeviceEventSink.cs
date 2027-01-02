@@ -855,7 +855,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             removal.KeptForMeters = await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext,
                 dbContext.LogicalDevices.Where(item => item.Id == ownerId).Select(item => item.Id), cancellationToken);
             if (removal.KeptForMeters.Count > 0) return;
-            await DeleteLastSourceDeviceAsync(
+            await LogicalDeviceRemoval.RemoveAsync(
                 dbContext, services.GetRequiredService<IBusinessEvents>(), logicalDevice, cancellationToken);
         }
         else
@@ -868,19 +868,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    private static async Task DeleteLastSourceDeviceAsync(
-        ReeveDbContext dbContext, IBusinessEvents events, LogicalDevice logicalDevice, CancellationToken cancellationToken)
-    {
-        var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
-        dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(cancellationToken));
-        dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-        await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(cancellationToken);
-        dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-        dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, events, logicalDevice, cancellationToken);
     }
 
     private async Task FinishSourceRemovalAsync(IServiceProvider services, ReeveDbContext dbContext, string deviceSourceId,

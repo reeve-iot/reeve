@@ -1187,7 +1187,7 @@ Holds are placed and lifted whether the switch is on or off. Switching on or off
 automation switched on during a hold starts when the last hold is lifted.
 
 A hold is placed at once. It is lifted at the end of the operation that removes the cause: a save of the automation or
-a trigger, a publish, rollback or deletion of a workflow, a scan after a device change, or the
+a trigger, a publish, rollback or deletion of a workflow, a scan after a device change, the removal of a device, or the
 [device follow-ups](#device-follow-ups). The operation itself lifts only at its end, after it has judged the whole
 change. The follow-ups run on their own, so when a save or publish swaps one fault for another they may lift the old
 hold just before the new fault is found: the automation then runs for that moment and is held again.
@@ -1245,10 +1245,16 @@ mode any such trigger counts. In `Any` mode every enabled trigger must be affect
 one of several triggers keeps running on the others. The detail names the device ("Device 'Oven plug' was removed.",
 or "Device '{name}' and {n} more were removed."; a device whose name is no longer known is given by its id).
 
-The `device-follow-ups` [maintenance step](#device-follow-ups) places the hold after a device was deleted (device
-removal, plugin uninstall, instance removal, a plugin reporting a device gone, a merge or the retired-device purge),
-and after an automation was published, imported or saved with a reference that was already missing. The name of a
-deleted device is known to a replica that was running when it was deleted.
+A deleted device (device removal, plugin uninstall, instance removal, a plugin reporting a device gone, a merge, the
+deletion of its owner or the retired-device purge) places the hold through a
+[business event](../architecture/cluster.md#business-events) stored with the deletion, so a failed delivery is repeated.
+All devices deleted together are judged at once. The same removal lifts a `device model` hold whose only cause was the
+deleted device. An automation the removal stops gets the `automation.disabled` [alert](alerts.md#automationdisabled) and
+no `automation.references_missing`.
+
+The `device-follow-ups` [maintenance step](#device-follow-ups) places the hold after an automation was published,
+imported or saved with a reference that was already missing. It knows the name of a deleted device only on a replica
+that was running when the device was deleted.
 
 A fire does not check for removed devices. The hold is normally placed within seconds of the removal, and a
 replica refuses fires once it has loaded it

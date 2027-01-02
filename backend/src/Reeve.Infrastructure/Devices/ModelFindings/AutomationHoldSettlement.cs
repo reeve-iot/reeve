@@ -150,7 +150,7 @@ public static class AutomationHoldSettlement
         var blocking = RemovedDeviceStopPlan.Blocking(automation, misses);
         if (blocking.Count == 0) return new HoldVerdict.Free();
         var devices = blocking.Select(miss => miss.TargetId).ToArray();
-        if (nameOf is not null && devices.All(device => nameOf(device) is not null))
+        if (nameOf is not null && devices.Any(device => nameOf(device) is not null))
             return new HoldVerdict.Held(RemovedDeviceStopPlan.Detail(devices, nameOf));
         if (Stored(automation, AutomationDisabledReasons.DeviceRemoved)?.Detail is { } kept) return new HoldVerdict.Held(kept);
         return new HoldVerdict.Held(nameOf is null ? null : RemovedDeviceStopPlan.Detail(devices, nameOf));
