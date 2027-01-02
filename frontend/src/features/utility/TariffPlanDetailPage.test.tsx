@@ -15,6 +15,7 @@ import type {
   UpsertScheduledCoefficientRuleRequest,
   UpsertTariffComponentRequest,
 } from '../../contracts/generated/dashboards'
+import { changesFrom } from '../../test/changes'
 
 const PLAN_ID = '6f1c2b8e-3a4d-4c5e-8f60-718293a4b5c6'
 
@@ -187,6 +188,7 @@ describe('Tariff plan settings', () => {
     expect(startDay).toHaveValue(15)
     await user.clear(startDay)
     await user.type(startDay, '20')
+    await changesFrom()('Tariff')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(screen.getByTestId('tariff-plan-settings')).toHaveTextContent('day 20 of the month'))
@@ -235,6 +237,7 @@ describe('Tariff plan in simple-components mode', () => {
     await choose(user, 'Rate variable', 'energy_rate')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
+    await changesFrom()('Tariff')
     expect(await screen.findByText('usage_kwh * energy_rate')).toBeInTheDocument()
     expect(plan.components).toHaveLength(1)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -245,6 +248,7 @@ describe('Tariff plan in simple-components mode', () => {
     await user.type(name, 'Active energy')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
+    await changesFrom()('Tariff')
     expect(await screen.findByRole('button', { name: 'Edit component Active energy' })).toBeInTheDocument()
     expect(plan.components.map((c) => c.name)).toEqual(['Active energy'])
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -252,6 +256,7 @@ describe('Tariff plan in simple-components mode', () => {
     await user.click(screen.getByRole('button', { name: 'Delete component Active energy' }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
 
+    await changesFrom()('Tariff')
     expect(await screen.findByText('No cost components defined.')).toBeInTheDocument()
     expect(plan.components).toEqual([])
   })

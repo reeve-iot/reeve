@@ -497,7 +497,7 @@ export function StoragePage() {
     queryKey: queryKeys.storage.migration,
     queryFn: ({ signal }) => apiClient.storage.getMigration(signal),
     enabled: canManage,
-    refetchInterval: (query) => (isActiveMigrationStatus(query.state.data?.status) ? 1500 : 10_000),
+    refetchInterval: (query) => (isActiveMigrationStatus(query.state.data?.status) ? 1500 : false),
   })
 
   const [dialog, setDialog] = useState<ProviderDialog | null>(null)
@@ -508,11 +508,6 @@ export function StoragePage() {
   const [pageError, setPageError] = useState<string | null>(null)
   const [confirmAbort, setConfirmAbort] = useState(false)
 
-  const refreshStorage = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.storage.migration })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.storage.backend })
-  }
-
   const saveMutation = useMutation({
     mutationFn: (current: ProviderDialog) =>
       current.mode === 'add'
@@ -521,7 +516,6 @@ export function StoragePage() {
     onSuccess: () => {
       setDialog(null)
       setDialogError(null)
-      refreshStorage()
     },
     onError: (err: unknown) => setDialogError(errorText(err)),
   })
@@ -530,7 +524,6 @@ export function StoragePage() {
     mutationFn: (name: string) => apiClient.storage.removeProvider(name),
     onSuccess: () => {
       setPageError(null)
-      refreshStorage()
     },
     onError: (err: unknown) =>
       setPageError(isFeatureManagedCode((err as { errorCode?: string }).errorCode) ? null : errorText(err)),
@@ -542,7 +535,6 @@ export function StoragePage() {
     onSuccess: () => {
       setSwitchTarget(null)
       setPageError(null)
-      refreshStorage()
     },
     onError: (err: unknown) => {
       setSwitchTarget(null)
@@ -555,20 +547,15 @@ export function StoragePage() {
     onSuccess: () => {
       setConfirmAbort(false)
       setPageError(null)
-      refreshStorage()
     },
     onError: (err: unknown) => {
       setConfirmAbort(false)
       setPageError(errorText(err))
-      refreshStorage()
     },
   })
 
   const purgeMutation = useMutation({
     mutationFn: () => apiClient.storage.purgeOldBackend(),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.storage.backend })
-    },
   })
 
   const wasManaged = useRef(managed)

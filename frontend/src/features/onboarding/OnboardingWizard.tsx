@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -168,7 +168,6 @@ function DemoPreflightNotices({
 
 export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoStarted }: OnboardingWizardProps) {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
 
   const browserLocale = getBrowserLocale()
 
@@ -191,7 +190,6 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
   const firstStep = homeManaged ? 1 : 0
   const activeStep = Math.max(requestedStep, firstStep)
   const activeStepIndex = activeStep - firstStep
-  const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [geoError, setGeoError] = useState<string | null>(null)
 
@@ -226,56 +224,44 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
     )
   }
 
-  async function handleSkip() {
-    setSubmitting(true)
-    setErrorMessage(null)
-    try {
-      await apiClient.users.skipOnboarding()
-      await queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.status })
-      onClose()
-    } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Could not skip setup. Please try again.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
+  const skipMutation = useMutation({
+    mutationFn: () => apiClient.users.skipOnboarding(),
+    onMutate: () => setErrorMessage(null),
+    onSuccess: () => onClose(),
+    onError: (err) => setErrorMessage(err instanceof ApiError ? err.message : 'Could not skip setup. Please try again.'),
+  })
 
-  async function handleComplete(choseDemo: boolean, navigateTo?: string) {
-    setSubmitting(true)
-    setErrorMessage(null)
-    try {
-      let demoSeed: DemoContentSeedStatusResponse | null = null
-      try {
-        const result = await apiClient.users.completeOnboarding(
-          buildCompletionRequest(
-            { homeManaged, homeName, timezone, locale, currency, canAddRoom, firstRoomName },
-            serverSuggestions,
-            choseDemo,
-          ),
-        )
-        demoSeed = result.demoSeed ?? null
-      } catch (err) {
-        setErrorMessage(
-          err instanceof ApiError ? err.message : 'Could not complete setup. Please check your details and try again.',
-        )
-        return
-      }
-
+  const completeMutation = useMutation({
+    mutationFn: async ({ choseDemo }: { choseDemo: boolean; navigateTo?: string }) => {
+      const result = await apiClient.users.completeOnboarding(
+        buildCompletionRequest(
+          { homeManaged, homeName, timezone, locale, currency, canAddRoom, firstRoomName },
+          serverSuggestions,
+          choseDemo,
+        ),
+      )
       await saveHomeLocation(latitude, longitude, onToast)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.status })
-
+      return result.demoSeed ?? null
+    },
+    onMutate: () => setErrorMessage(null),
+    onSuccess: (demoSeed, { choseDemo, navigateTo }) => {
       if (choseDemo) {
         onDemoStarted?.(demoSeed)
       }
-
       onClose()
-
       if (navigateTo) {
         void navigate(navigateTo)
       }
-    } finally {
-      setSubmitting(false)
-    }
+    },
+    onError: (err) => setErrorMessage(
+      err instanceof ApiError ? err.message : 'Could not complete setup. Please check your details and try again.',
+    ),
+  })
+
+  const submitting = skipMutation.isPending || completeMutation.isPending
+
+  function handleComplete(choseDemo: boolean, navigateTo?: string) {
+    completeMutation.mutate({ choseDemo, navigateTo })
   }
 
   function handleNext() {
@@ -494,7 +480,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                   <MuiLink
                     component="button"
                     variant="body2"
-                    onClick={handleSkip}
+                    onClick={() => skipMutation.mutate()}
                     disabled={submitting}
                     sx={{ cursor: 'pointer', verticalAlign: 'middle' }}
                   >
@@ -587,7 +573,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                   <MuiLink
                     component="button"
                     variant="body2"
-                    onClick={handleSkip}
+                    onClick={() => skipMutation.mutate()}
                     disabled={submitting}
                     sx={{ cursor: 'pointer', verticalAlign: 'middle' }}
                   >

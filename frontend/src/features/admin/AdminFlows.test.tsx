@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { buildUser, testIds } from '../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
+import { changesFrom } from '../../test/changes'
 
 describe('admin flows', () => {
   beforeAll(async () => {
@@ -132,7 +133,7 @@ describe('admin flows', () => {
     const rowNames = () =>
       screen.getAllByRole('listitem').map((item) => item.querySelector('p')?.textContent ?? '')
 
-    it('keeps the arrows disabled until the refetch lands, so two quick moves never write from stale data', async () => {
+    it('shows the moved rooms from the answers of the server, without waiting for another read', async () => {
       const rooms = serveRooms([
         [roomIds.alpha, 'Alpha', 10],
         [roomIds.bravo, 'Bravo', 20],
@@ -141,19 +142,10 @@ describe('admin flows', () => {
       const user = setupUser()
       await renderApp({ path: '/app/admin/household' })
       await screen.findByText('Alpha')
+      rooms.control.holdReads = new Promise<void>(() => {})
 
-      let releaseReads = () => {}
-      rooms.control.holdReads = new Promise<void>((resolve) => {
-        releaseReads = resolve
-      })
       await user.click(screen.getByRole('button', { name: 'Move Alpha down' }))
-      await waitFor(() => expect(rooms.control.writes).toBe(2))
-      expect(screen.getByRole('button', { name: 'Move Bravo down' })).toBeDisabled()
-      fireEvent.click(screen.getByRole('button', { name: 'Move Bravo down' }))
-      expect(rooms.control.writes).toBe(2)
-      expect(rowNames()).toEqual(['Alpha', 'Bravo', 'Charlie'])
 
-      releaseReads()
       await waitFor(() => expect(rowNames()).toEqual(['Bravo', 'Alpha', 'Charlie']))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Move Alpha down' })).toBeEnabled())
       expect(rooms.control.writes).toBe(2)
@@ -256,6 +248,7 @@ describe('admin flows', () => {
 
     await user.selectOptions(select, 'Hidden')
 
+    await changesFrom()('Access', [testIds.alexUser])
     await waitFor(() => {
       expect(select).toHaveValue('Hidden')
     })

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Link as RouterLink } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import AlertTitle from '@mui/material/AlertTitle'
@@ -16,7 +16,6 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { queryKeys } from '../../lib/queryKeys'
 import type { PluginUninstallResponse } from '../../contracts/generated/plugins'
 import { executionPath, pluginRunsPath } from './workflows/executions/pluginRuns'
 
@@ -37,17 +36,11 @@ function blockingInstances(error: unknown): string[] | null {
 }
 
 export function PluginUninstallDialog({ open, pluginTypeId, displayName, canViewRuns, onClose }: PluginUninstallDialogProps) {
-  const queryClient = useQueryClient()
 
   const uninstallMutation = useMutation({
     mutationFn: () => apiClient.plugins.uninstallType(pluginTypeId),
     onSuccess: (answer) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
       if (answer === undefined) onClose()
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
     },
   })
 

@@ -10,7 +10,8 @@ import type { DemoContentSeedStatusResponse } from '../../contracts/generated/op
 import { DemoContentRunStatus } from './DemoContentRunStatus'
 import { isDemoRunDismissed, rememberDemoRunDismissed } from './demoRunMemory'
 import { useLatestDemoRun } from './useLatestDemoRun'
-import { useOnboardingStatus, useInvalidateOnboardingStatus } from './useOnboardingStatus'
+import { useOnboardingStatus } from './useOnboardingStatus'
+import type { OnboardingStatusResponse } from '../../contracts/generated/ops'
 
 const DEMO_SUCCESS_HIDE_MS = 6000
 
@@ -20,7 +21,6 @@ const OnboardingWizard = lazy(() =>
 
 export function OnboardingMount() {
   const { data, isSuccess } = useOnboardingStatus()
-  const invalidate = useInvalidateOnboardingStatus()
   const queryClient = useQueryClient()
   const [toast, setToast] = useState<{ open: boolean; message: string }>({ open: false, message: '' })
   const [, rerender] = useReducer((count: number) => count + 1, 0)
@@ -58,7 +58,7 @@ export function OnboardingMount() {
         <Suspense fallback={null}>
           <OnboardingWizard
             serverSuggestions={data}
-            onClose={invalidate}
+            onClose={() => queryClient.setQueryData<OnboardingStatusResponse>(queryKeys.onboarding.status, (held) => held && { ...held, shouldShow: false })}
             onToast={(message) => setToast({ open: true, message })}
             onDemoStarted={handleDemoStarted}
           />

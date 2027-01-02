@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -19,7 +19,6 @@ import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { queryKeys } from '../../lib/queryKeys'
 import {
   type CreatePluginInstanceRequest,
   type InstallPluginFromRepositoryRequest,
@@ -392,7 +391,6 @@ export function WorkloadInstallWizard({
   sourceSwitchFrom = null,
 }: PluginInstallDialogProps & { manifest: PluginManifest | null }) {
   const userPermissions = useAuthStore((s) => s.user)?.permissions ?? []
-  const wizardQueryClient = useQueryClient()
 
   const requested = useMemo(() => manifestRequestedPermissions(manifest), [manifest])
   const requestedTypes = useMemo(() => manifestRequestedDeviceTypes(manifest), [manifest])
@@ -609,8 +607,6 @@ export function WorkloadInstallWizard({
       apiClient.plugins.createInstance(run.payload),
     onSuccess: (instance, run) => {
       if (!isCurrentRun(run.seedKey)) return
-      void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
       setInstalledInstanceId(instance.id)
     },
     onError: (error: unknown) => {
@@ -623,8 +619,6 @@ export function WorkloadInstallWizard({
       apiClient.pluginRepositories.install(repositoryId, run.request),
     onSuccess: (data, run) => {
       if (!isCurrentRun(run.seedKey)) return
-      void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       onInstalled?.(data)
       setInstallCommitted(true)
       reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason })
@@ -657,9 +651,6 @@ export function WorkloadInstallWizard({
         if (parametersIndex >= 0) setActiveIndex(parametersIndex)
         else setShowUpdateParameters(true)
       }
-    },
-    onSettled: () => {
-      void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
     },
   })
 

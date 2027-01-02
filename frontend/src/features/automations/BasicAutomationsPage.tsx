@@ -17,8 +17,8 @@ import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { StatusPill } from '../ui/StatusPill'
-import type { AutomationSummaryResponse } from '../../contracts/automationContracts'
 import { AutomationHoldList } from './AutomationHoldList'
+import type { AutomationResponse, AutomationSummaryResponse } from '../../contracts/automationContracts'
 
 const PAGE_TITLE = 'Automations'
 const PAGE_SUBTITLE = 'Things your home does on its own.'
@@ -26,6 +26,18 @@ const EMPTY_TITLE = 'No automations yet'
 const EMPTY_BODY = 'Automations set up for your home will appear here.'
 const ERROR_LABEL = 'Automations could not be loaded.'
 const TOGGLE_ERROR = 'That could not be changed. Please try again.'
+
+function withToggled(held: AutomationSummaryResponse, saved: AutomationResponse): AutomationSummaryResponse {
+  return {
+    ...held,
+    isEnabled: saved.isEnabled,
+    isSwitchedOn: saved.isSwitchedOn,
+    holds: saved.holds,
+    modelDisabled: saved.modelDisabled,
+    disabledReason: saved.disabledReason,
+    updatedAtUtc: saved.updatedAtUtc,
+  }
+}
 
 export function BasicAutomationsPage() {
   const [toggleError, setToggleError] = useState(false)
@@ -39,7 +51,11 @@ export function BasicAutomationsPage() {
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.automations.setEnabled(id, { isEnabled: enabled }),
     onError: () => setToggleError(true),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.automations }),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.automations, (held: AutomationSummaryResponse[] | undefined) =>
+        held?.map((item) => (item.id === saved.id ? withToggled(item, saved) : item)))
+      queryClient.setQueryData(queryKeys.automation(saved.id), (held: AutomationResponse | undefined) => held && saved)
+    },
   })
 
   const automations = automationsQuery.data ?? []

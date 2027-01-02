@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
@@ -29,6 +29,8 @@ import { useLatestDemoRun } from '../onboarding/useLatestDemoRun'
 import { DecimalField } from '../../components/DecimalField'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
 import { useAlerts } from '../alerts/useAlerts'
+import { useSeedQuery } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 function getBrowserTimeZones(): string[] {
   try {
@@ -53,7 +55,7 @@ export function HomeSettingsPage() {
   const managed = useIsFeatureManaged(featureKeys.home)
   const queryClient = useQueryClient()
 
-  const homeQuery = useQuery({
+  const homeQuery = useSeedQuery({
     queryKey: queryKeys.home,
     queryFn: ({ signal }) => apiClient.home.get(signal),
     enabled: canManage,
@@ -93,7 +95,7 @@ export function HomeSettingsPage() {
               {homeQuery.isLoading ? (
                 <CircularProgress size={24} />
               ) : homeQuery.isError || !homeQuery.data ? (
-                <Alert severity="error">Failed to load home settings.</Alert>
+                <Alert severity="error" action={<RetryButton onRetry={homeQuery.refetch} />}>Failed to load home settings.</Alert>
               ) : (
                 <HomeSettingsForm key={formKey(homeQuery.data, managed)} home={homeQuery.data} readOnly={managed} />
               )}

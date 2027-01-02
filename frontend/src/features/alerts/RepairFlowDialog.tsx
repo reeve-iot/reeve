@@ -21,7 +21,6 @@ interface RepairFlowDialogProps {
   issueId: string
   issueMessage: string
   onClose: () => void
-  onComplete: () => void
 }
 
 type FlowState =
@@ -31,7 +30,7 @@ type FlowState =
   | { phase: 'done' }
   | { phase: 'error'; message: string }
 
-export function RepairFlowDialog({ open, issueId, issueMessage, onClose, onComplete }: RepairFlowDialogProps) {
+export function RepairFlowDialog({ open, issueId, issueMessage, onClose }: RepairFlowDialogProps) {
   const [state, setState] = useState<FlowState>({ phase: 'idle' })
 
   const startMutation = useMutation({
@@ -76,7 +75,6 @@ export function RepairFlowDialog({ open, issueId, issueMessage, onClose, onCompl
             setState({ phase: 'error', message: response.message ?? 'An error occurred.' })
           } else if (response.done) {
             setState({ phase: 'done' })
-            onComplete()
           } else if (response.retry) {
             setState({ ...state })
           } else if (response.poll) {

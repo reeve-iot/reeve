@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -33,7 +33,6 @@ export function WorkloadDeploymentView({
   onReviewUpdate: OnReviewUpdate
   onForgotten?: () => void
 }) {
-  const queryClient = useQueryClient()
   const [forgetResult, setForgetResult] = useState<WorkloadForgetResponse | null>(null)
   const permissions = usePermissions()
   const canManage = hasPermission('integrations.manage', permissions)
@@ -53,7 +52,6 @@ export function WorkloadDeploymentView({
 
   function closeForgetResult() {
     setForgetResult(null)
-    void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
     onForgotten?.()
   }
 
@@ -151,7 +149,6 @@ function ParameterEditSection({
             <Box key={instance.id}>
               {index > 0 ? <Divider sx={{ my: 1 }} /> : null}
               <WorkloadParameterEditRow
-                moduleInstanceId={moduleInstanceId}
                 instance={instance}
                 manifestJson={manifestJson}
                 canApprove={canApprove}
@@ -165,17 +162,14 @@ function ParameterEditSection({
 }
 
 function WorkloadParameterEditRow({
-  moduleInstanceId,
   instance,
   manifestJson,
   canApprove,
 }: {
-  moduleInstanceId: string
   instance: WorkloadInstanceSummary
   manifestJson: string | null
   canApprove: boolean
 }) {
-  const queryClient = useQueryClient()
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -195,8 +189,6 @@ function WorkloadParameterEditRow({
     onSuccess: () => {
       setError(null)
       setSaved(true)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstance(moduleInstanceId) })
     },
     onError: (err) => {
       setSaved(false)

@@ -51,6 +51,8 @@ import { formatTimestamp } from '../../lib/formatDate'
 import { PageHeader } from '../../components/PageHeader'
 import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
 import { ManagedSection, ManagedSwitch } from '../../components/ManagedSection'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 const EMPTY_PERMISSIONS: string[] = []
 
@@ -74,7 +76,7 @@ function classifyUnblock(reason: string): UnblockAffordance {
 
 function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boolean }) {
   const queryClient = useQueryClient()
-  const query = useQuery({
+  const query = useSeedQuery({
     queryKey: queryKeys.egress.allowlist,
     queryFn: ({ signal }) => apiClient.egress.listAllowlist(signal),
   })
@@ -96,7 +98,6 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
       setPatternsRaw('')
       setNote('')
       setAddError(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setAddError(error.message),
   })
@@ -105,7 +106,6 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
     mutationFn: (id: string) => apiClient.egress.deleteAllowlistEntry(id),
     onSuccess: async () => {
       setDeleteTarget(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setActionError(error.message),
   })
@@ -113,9 +113,9 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.egress.updateAllowlistEntry(id, { enabled }),
-    onSuccess: async () => {
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.egress.allowlist, saved)
       setActionError(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setActionError(error.message),
   })
@@ -123,10 +123,10 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
   const noteMutation = useMutation({
     mutationFn: ({ id, note }: { id: string; note: string | null }) =>
       apiClient.egress.updateAllowlistEntry(id, { note }),
-    onSuccess: async () => {
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.egress.allowlist, saved)
       setNoteTarget(null)
       setActionError(null)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.egress.allowlist })
     },
     onError: (error: Error) => setActionError(error.message),
   })
@@ -158,6 +158,10 @@ function AllowlistTab({ canManage, managed }: { canManage: boolean; managed: boo
           </Button>
         </Stack>
       )}
+
+      {query.isError ? (
+        <Alert severity="error" sx={{ mb: 2 }} action={<RetryButton onRetry={query.refetch} />}>{query.error?.message}</Alert>
+      ) : null}
 
       <ManagedSection managed={managed}>
       <Paper variant="outlined">
@@ -389,7 +393,7 @@ function BlockedEgressTab({ canManage }: { canManage: boolean }) {
     onSuccess: async () => {
       setGuardrail(null)
       setUnblockError(null)
-      await queryClient.invalidateQueries({ queryKey: ['admin', 'egress'] })
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'egress', 'blocked'] })
     },
     onError: (error: unknown) => {
       const apiError = error as { status?: number; message?: string }

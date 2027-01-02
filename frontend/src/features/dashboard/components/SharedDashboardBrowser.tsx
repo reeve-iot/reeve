@@ -15,10 +15,9 @@ import {
 import DashboardIcon from '@mui/icons-material/Dashboard'
 import PushPinIcon from '@mui/icons-material/PushPin'
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useSharedDashboards, useTabConfig } from '../hooks/useDashboardData'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 
 interface SharedDashboardBrowserProps {
   open: boolean
@@ -26,22 +25,15 @@ interface SharedDashboardBrowserProps {
 }
 
 export const SharedDashboardBrowser: React.FC<SharedDashboardBrowserProps> = ({ open, onClose }) => {
-  const queryClient = useQueryClient()
   const { data: sharedDashboards } = useSharedDashboards()
   const { data: tabs } = useTabConfig()
 
   const pinMutation = useMutation({
     mutationFn: (sharedDashboardId: string) => apiClient.dashboards.pinShared({ sharedDashboardId }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
-    },
   })
 
   const unpinMutation = useMutation({
     mutationFn: (sharedDashboardId: string) => apiClient.dashboards.unpinShared(sharedDashboardId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
-    },
   })
 
   const isPinned = (sharedDashboardId: string) => {

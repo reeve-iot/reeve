@@ -104,6 +104,7 @@ describe('AlertRow actions', () => {
     await openMenu(user)
     await user.click(await screen.findByRole('menuitem', { name: 'Acknowledge' }))
 
+    await changesFrom()('Alert')
     await waitFor(() => expect(statusReads).toBe(2))
   })
 
@@ -254,6 +255,7 @@ describe('alerts hook', () => {
     expect(new URL(url).searchParams.get('subjectId')).toBe(deviceId)
     await openMenu(user)
     await user.click(await screen.findByRole('menuitem', { name: 'Snooze 1 hour' }))
+    await changesFrom()('Alert')
     expect(await screen.findByText('Snoozed')).toBeInTheDocument()
   })
 

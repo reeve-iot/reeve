@@ -547,9 +547,6 @@ export function PluginsPage() {
   const createMutation = useMutation({
     mutationFn: apiClient.plugins.createInstance,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
       setFormMode(null)
     },
   })
@@ -559,8 +556,6 @@ export function PluginsPage() {
       apiClient.plugins.updateInstance(instanceId, payload),
     onSuccess: () => {
       startingSince.current.clear()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
       setFormMode(null)
     },
   })
@@ -595,9 +590,6 @@ export function PluginsPage() {
     mutationFn: ({ id }: { id: string; displayName: string }) => apiClient.plugins.deleteInstance(id),
     onSuccess: (answer, { displayName }) => {
       setNotReleased(answer?.release === 'failed' || answer?.release === 'timed-out' ? displayName : null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
       setDeleteConfirm(null)
     },
   })
@@ -609,8 +601,6 @@ export function PluginsPage() {
       startingSince.current.clear()
       queryClient.setQueryData<PluginInstanceResponse[]>(queryKeys.pluginInstances, (current) =>
         current?.map((instance) => (instance.id === updated.id ? updated : instance)))
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
       setDisableConfirm((open) => (open === updated.id ? null : open))
     },
   })
@@ -869,7 +859,6 @@ export function PluginsPage() {
           onClose={() => setOptionsFlowState(null)}
           onComplete={() => {
             setOptionsFlowState(null)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
           }}
           consent={null}
           hostTokens={optionsFlowState.pluginType.requestedHosts ?? []}

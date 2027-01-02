@@ -47,11 +47,13 @@ import DeleteIcon from '@mui/icons-material/Delete'
 import ScheduleIcon from '@mui/icons-material/Schedule'
 
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { Timestamp } from '../../lib/Timestamp'
+import { useSeedQuery, markForSeeding, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 
@@ -113,7 +115,7 @@ function useTimeWindowEdits<T extends { id: string }>(serverWindows: readonly T[
 }
 
 function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: TimeWindowsDialogProps) {
-  const timeWindowsQuery = useQuery({
+  const timeWindowsQuery = useSeedQuery({
     queryKey: queryKeys.userDeviceTimeWindows(userId, deviceId),
     queryFn: () => apiClient.admin.getUserDeviceTimeWindows(userId, deviceId),
     enabled: open,
@@ -132,8 +134,7 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
         localWindows.map((w) => ({ dayOfWeek: w.dayOfWeek, startTime: w.startTime, endTime: w.endTime })),
       ),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userDeviceTimeWindows(userId, deviceId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userDeviceAccess(userId) })
+      markForSeeding(queryClient, queryKeys.userDeviceTimeWindows(userId, deviceId))
       onClose()
     },
   })
@@ -148,7 +149,11 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
         <Typography variant="body2" color="textSecondary">{deviceName}</Typography>
       </DialogTitle>
       <DialogContent dividers>
-        {timeWindowsQuery.isLoading ? (
+        {timeWindowsQuery.isError ? (
+          <Alert severity="error" action={<RetryButton onRetry={timeWindowsQuery.refetch} />}>
+            {timeWindowsQuery.error?.message}
+          </Alert>
+        ) : timeWindowsQuery.isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
             <CircularProgress size={24} />
           </Box>
@@ -238,7 +243,7 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
         <Button
           variant="contained"
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending || timeWindowsQuery.isLoading}
+          disabled={saveMutation.isPending || !timeWindowsQuery.isSuccess}
         >
           {saveMutation.isPending ? 'Saving...' : 'Save'}
         </Button>
@@ -339,7 +344,7 @@ interface SceneTimeWindowsDialogProps {
 }
 
 function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: SceneTimeWindowsDialogProps) {
-  const timeWindowsQuery = useQuery({
+  const timeWindowsQuery = useSeedQuery({
     queryKey: queryKeys.userSceneTimeWindows(userId, sceneId),
     queryFn: () => apiClient.admin.getUserSceneTimeWindows(userId, sceneId),
     enabled: open,
@@ -358,8 +363,7 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
         localWindows.map((w) => ({ dayOfWeek: w.dayOfWeek, startTime: w.startTime, endTime: w.endTime })),
       ),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userSceneTimeWindows(userId, sceneId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userSceneAccess(userId) })
+      markForSeeding(queryClient, queryKeys.userSceneTimeWindows(userId, sceneId))
       onClose()
     },
   })
@@ -374,7 +378,11 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
         <Typography variant="body2" color="textSecondary">{sceneName}</Typography>
       </DialogTitle>
       <DialogContent dividers>
-        {timeWindowsQuery.isLoading ? (
+        {timeWindowsQuery.isError ? (
+          <Alert severity="error" action={<RetryButton onRetry={timeWindowsQuery.refetch} />}>
+            {timeWindowsQuery.error?.message}
+          </Alert>
+        ) : timeWindowsQuery.isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
             <CircularProgress size={24} />
           </Box>
@@ -463,7 +471,7 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
         <Button
           variant="contained"
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending || timeWindowsQuery.isLoading}
+          disabled={saveMutation.isPending || !timeWindowsQuery.isSuccess}
         >
           {saveMutation.isPending ? 'Saving...' : 'Save'}
         </Button>
@@ -1137,7 +1145,7 @@ export function UserEditPage() {
   const usersOn = useIsCapabilityOn('userManagement')
   const currentUserId = useAuthStore((state) => state.user?.id)
 
-  const usersQuery = useQuery({ queryKey: queryKeys.users, queryFn: ({ signal }) => apiClient.admin.getUsers(signal) })
+  const usersQuery = useSeedQuery({ queryKey: queryKeys.users, queryFn: ({ signal }) => apiClient.admin.getUsers(signal) })
   const rolesQuery = useQuery({ queryKey: queryKeys.roles, queryFn: ({ signal }) => apiClient.admin.getRoles(signal) })
   const userDeviceAccessQuery = useQuery({
     queryKey: queryKeys.userDeviceAccess(userId ?? 'missing'),
@@ -1160,16 +1168,13 @@ export function UserEditPage() {
         email: payload.email || null,
         password: payload.password || null,
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.users, saved)
     },
   })
 
   const updateUserRolesMutation = useMutation({
     mutationFn: (roleIds: string[]) => apiClient.admin.updateUserRoles(userId!, roleIds),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
-    },
   })
 
   const [timeWindowDialog, setTimeWindowDialog] = useState<{ deviceId: string; deviceName: string } | null>(null)
@@ -1177,10 +1182,6 @@ export function UserEditPage() {
   const updateDeviceAccessMutation = useMutation({
     mutationFn: ({ deviceId, mode }: { deviceId: string; mode: string | null }) =>
       apiClient.admin.updateUserDeviceAccess(userId!, deviceId, mode),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userDeviceAccess(userId!) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true })
-    },
   })
 
   const [sceneTimeWindowDialog, setSceneTimeWindowDialog] = useState<{ sceneId: string; sceneName: string } | null>(null)
@@ -1188,9 +1189,6 @@ export function UserEditPage() {
   const updateSceneAccessMutation = useMutation({
     mutationFn: ({ sceneId, mode }: { sceneId: string; mode: string | null }) =>
       apiClient.admin.updateUserSceneAccess(userId!, sceneId, mode),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userSceneAccess(userId!) })
-    },
   })
 
   const tokensQuery = useQuery({
@@ -1239,7 +1237,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setRevokeTokenDialog({ token: null, all: false })
       setTokenActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserTokens(userId!) })
     },
     onError: (error: Error) => {
       setTokenActionError(error.message)
@@ -1251,7 +1248,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setRevokeTokenDialog({ token: null, all: false })
       setTokenActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserTokens(userId!) })
     },
     onError: (error: Error) => {
       setTokenActionError(error.message)
@@ -1287,8 +1283,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setIdentityError(null)
       setUnlinkIdentityDialog(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserSignInMethods(userId!) })
     },
     onError: (error: Error) => {
       setIdentityError(error.message)
@@ -1300,8 +1294,6 @@ export function UserEditPage() {
     onSuccess: () => {
       setIdentityError(null)
       setLinkSubject('')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminUserSignInMethods(userId!) })
     },
     onError: (error: Error) => {
       setIdentityError(error.message)
@@ -1325,6 +1317,16 @@ export function UserEditPage() {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
         <CircularProgress />
+      </Box>
+    )
+  }
+
+  if (usersQuery.isError) {
+    return (
+      <Box sx={{ p: 3 }}>
+        <Alert severity="error" action={<RetryButton onRetry={usersQuery.refetch} />}>
+          {usersQuery.error?.message}
+        </Alert>
       </Box>
     )
   }

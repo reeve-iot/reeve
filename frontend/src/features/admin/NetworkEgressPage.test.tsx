@@ -8,6 +8,7 @@ import { buildUser } from '../../test/fixtures'
 import { useAuthStore } from '../auth/authStore'
 import { NetworkEgressPage } from './NetworkEgressPage'
 import { parseAllowlistPatterns } from './networkEgressUtils'
+import { changesFrom } from '../../test/changes'
 
 function signIn(permissions: string[]) {
   useAuthStore.setState({ user: buildUser(permissions), status: 'authenticated' })
@@ -29,6 +30,7 @@ describe('NetworkEgressPage — gate + allowlist', () => {
     await user.click(await screen.findByRole('button', { name: /add entries/i }))
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText(/patterns/i), 'api.new.example')
+    await changesFrom()('Egress')
     await user.click(within(dialog).getByRole('button', { name: 'Add' }))
 
     expect(await screen.findByText('api.new.example')).toBeInTheDocument()
@@ -43,6 +45,7 @@ describe('NetworkEgressPage — gate + allowlist', () => {
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByLabelText(/patterns/i))
     await user.paste('one.example.com\ntwo.example.com\nthree.example.com')
+    await changesFrom()('Egress')
     await user.click(within(dialog).getByRole('button', { name: 'Add' }))
 
     expect(await screen.findByText('one.example.com')).toBeInTheDocument()
@@ -60,6 +63,7 @@ describe('NetworkEgressPage — gate + allowlist', () => {
 
     await user.click(screen.getByRole('button', { name: /delete hooks\.example\.com/i }))
     const dialog = await screen.findByRole('dialog')
+    await changesFrom()('Egress')
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => expect(screen.queryByText('hooks.example.com')).not.toBeInTheDocument())
@@ -80,6 +84,7 @@ describe('NetworkEgressPage — gate + allowlist', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByText('reviewed 2026-07')).toBeInTheDocument()
+    await changesFrom()('Egress')
     await waitFor(() => expect(screen.queryByText('webhook target')).not.toBeInTheDocument())
   }, 15000)
 

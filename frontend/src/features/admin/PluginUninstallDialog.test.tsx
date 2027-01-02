@@ -6,7 +6,6 @@ import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AppThemeProvider } from '../../lib/theme-provider'
-import { queryKeys } from '../../lib/queryKeys'
 import { server } from '../../test/server'
 import { PluginUninstallDialog } from './PluginUninstallDialog'
 import { render as renderShared } from '../../test/render'
@@ -127,21 +126,6 @@ describe('PluginUninstallDialog', () => {
     await userEvent.click(confirmButton())
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
-  })
-
-  it('refreshes the installed types and the instance list once the type is gone', async () => {
-    server.use(
-      http.delete('/api/plugins/types/:pluginTypeId', () => new HttpResponse(null, { status: 204 })),
-    )
-    const { queryClient } = renderDialog()
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-
-    await userEvent.click(confirmButton())
-
-    await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.pluginTypes }),
-    )
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.pluginInstances })
   })
 
   it('sends one DELETE however many times the confirm is clicked while it is in flight', async () => {

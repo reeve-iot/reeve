@@ -20,6 +20,7 @@ import { ManagedCheckbox, ManagedSection, ManagedTextField } from '../../../comp
 import { useAuthStore, useIsFeatureManaged } from '../../auth/authStore'
 import { authorizationEndpointPinsPrompt, normalizeKind, useIntegrationsQuery } from './helpers'
 import { IntegrationHealthCard, IntegrationsPageShell } from './shared'
+import type { IntegrationsResponse } from '../../../contracts/generated/plugins'
 
 interface EditableOidcSettings {
   enabled: boolean
@@ -366,9 +367,8 @@ export function OidcIntegrationPage() {
 
   const updateOidcMutation = useMutation({
     mutationFn: apiClient.integrations.updateOidc,
-    onSuccess: async () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.oidcProviders })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.integrations })
+    onSuccess: (saved) => {
+      queryClient.setQueryData<IntegrationsResponse>(queryKeys.integrations, (held) => held && { ...held, oidc: saved })
       setOidcDraft(null)
       setSavedNotice(true)
     },
@@ -378,7 +378,8 @@ export function OidcIntegrationPage() {
     <IntegrationsPageShell
       title="OpenID Connect single sign-on"
       subtitle="Federate sign-in to Authentik, Authelia, and other standards-compliant issuers."
-      error={integrationsQuery.error}
+      error={integrationsQuery.isError ? integrationsQuery.error : null}
+      onRetry={integrationsQuery.refetch}
       canManage={canManageIntegrations}
     >
       <IntegrationHealthCard statuses={oidcStatuses} />

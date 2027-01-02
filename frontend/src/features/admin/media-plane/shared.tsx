@@ -98,7 +98,6 @@ export function MediaPlaneSwitchControls({
 
   const save = useMutation({
     mutationFn: (payload: UpdateMediaPlaneSwitchesRequest) => apiClient.mediaPlane.updateSwitches(payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mediaPlane.status }),
   })
 
   return (

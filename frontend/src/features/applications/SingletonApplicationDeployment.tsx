@@ -49,16 +49,6 @@ export interface SingletonApplication {
   notDeployed: ReactNode
   removeMessage: string
   purgeLabel: string
-  statusKey: readonly unknown[]
-}
-
-function useInvalidateApplications(statusKey: readonly unknown[]) {
-  const queryClient = useQueryClient()
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
-    void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
-    void queryClient.invalidateQueries({ queryKey: statusKey })
-  }
 }
 
 export function SingletonApplicationDeploymentCard({ app }: { app: SingletonApplication }) {
@@ -146,7 +136,6 @@ function RetainedReadError({ app, error, onRetry }: { app: SingletonApplication;
 }
 
 function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationType }) {
-  const invalidate = useInvalidateApplications(app.statusKey)
   const { subject, formTestId } = app.labels
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
@@ -205,7 +194,6 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
       }),
     onSuccess: () => {
       setReview(null)
-      invalidate()
     },
     onError: () => void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.retainedVolumes(type.typeId) }),
   })
@@ -471,7 +459,6 @@ function Deployed({
   type: ApplicationType | null
   canManage: boolean
 }) {
-  const invalidate = useInvalidateApplications(app.statusKey)
   const { subject, testId } = app.labels
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [purgeData, setPurgeData] = useState(false)
@@ -482,7 +469,6 @@ function Deployed({
 
   const enabledMutation = useMutation({
     mutationFn: () => apiClient.applications.setEnabled(application.id, !application.enabled),
-    onSuccess: invalidate,
   })
 
   const removeMutation = useMutation({
@@ -490,7 +476,6 @@ function Deployed({
     onSuccess: () => {
       setConfirmRemove(false)
       setPurgeData(false)
-      invalidate()
     },
   })
 
@@ -555,7 +540,6 @@ function Deployed({
             type={type}
             workloadId={app.workloadId}
             labels={app.labels}
-            onChanged={invalidate}
           />
 
           {application.workloads.map((workload) => (
@@ -565,7 +549,6 @@ function Deployed({
                 workload={workload}
                 manifestJson={manifestJson}
                 labels={app.labels}
-                onChanged={invalidate}
               />
             </Box>
           ))}

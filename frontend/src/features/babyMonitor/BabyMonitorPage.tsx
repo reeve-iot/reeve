@@ -30,6 +30,8 @@ import type { BabyMonitorProfile } from '../../contracts/generated/home'
 import { BabyMonitorProfileDialog } from './BabyMonitorProfileDialog'
 import { emptyForm, formFromProfile } from './babyMonitorForm'
 import { PageHeader } from '../../components/PageHeader'
+import { useSeedQuery } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 function LiveSessions({ profileId, headingId }: { profileId: string; headingId: string }) {
   const query = useQuery({
@@ -164,7 +166,7 @@ export function BabyMonitorPage() {
       .catch(() => undefined)
   }
 
-  const profilesQuery = useQuery({
+  const profilesQuery = useSeedQuery({
     queryKey: queryKeys.babyMonitorProfiles,
     queryFn: ({ signal }) => apiClient.babyMonitor.list(signal),
     enabled,
@@ -182,8 +184,11 @@ export function BabyMonitorPage() {
       shown?.mode === 'edit'
         ? apiClient.babyMonitor.update(shown.profile.id, request)
         : apiClient.babyMonitor.create(request),
-    onSuccess: async () => {
-      await invalidate()
+    onSuccess: (saved) => {
+      queryClient.setQueryData<BabyMonitorProfile[]>(queryKeys.babyMonitorProfiles, (held) =>
+        held && (held.some((profile) => profile.id === saved.id)
+          ? held.map((profile) => (profile.id === saved.id ? saved : profile))
+          : [...held, saved]))
       closeEditor()
     },
     onError: (mutationError) => {
@@ -199,8 +204,8 @@ export function BabyMonitorPage() {
   })
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.babyMonitor.delete(id),
-    onSuccess: () => {
-      void invalidate()
+    onSuccess: (_result, id) => {
+      queryClient.setQueryData<BabyMonitorProfile[]>(queryKeys.babyMonitorProfiles, (held) => held?.filter((profile) => profile.id !== id))
       setDeleteTarget(null)
       setDeleteError(null)
     },
@@ -252,7 +257,7 @@ export function BabyMonitorPage() {
         }
       />
 
-      {profilesQuery.isError ? <Alert severity="error">Could not load the profiles.</Alert> : null}
+      {profilesQuery.isError ? <Alert severity="error" action={<RetryButton onRetry={profilesQuery.refetch} />}>Could not load the profiles.</Alert> : null}
       {deleteError ? <Alert severity="error">{deleteError}</Alert> : null}
 
       {profilesQuery.isLoading ? (

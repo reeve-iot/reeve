@@ -8,6 +8,7 @@ import { server } from '../../../test/server'
 import { AdoptWorkloadDialog } from './AdoptWorkloadDialog'
 import { useAuthStore } from '../../auth/authStore'
 import { buildUser } from '../../../test/fixtures'
+import { changesFrom } from '../../../test/changes'
 
 afterEach(() => {
   cleanup()
@@ -36,8 +37,10 @@ function foreignCandidate() {
   return { ...candidatesResponse()[0], class: 'ForeignInstallation' }
 }
 
+let qc: QueryClient
+
 function wrap(canApprove: boolean) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <AppThemeProvider>
       <QueryClientProvider client={qc}>
@@ -105,6 +108,7 @@ describe('AdoptWorkloadDialog', () => {
     expect(success).toHaveTextContent('Removed: reeve-wl-matterKept volume claims: reeve-wl-matter-data')
     expect(success).toHaveTextContent(/restore previous data/i)
 
+    await changesFrom(qc)('Workload')
     await user.click(screen.getByRole('button', { name: /back to candidates/i }))
     expect(await screen.findByTestId('adopt-no-candidates')).toBeInTheDocument()
   })
@@ -155,6 +159,7 @@ describe('AdoptWorkloadDialog', () => {
     expect(screen.getByTestId('adopt-confirm')).toBeDisabled()
 
     await user.click(screen.getByRole('button', { name: /back to candidates/i }))
+    await changesFrom(qc)('Workload')
     await waitFor(() =>
       expect(screen.getByTestId(`adopt-candidate-${LABEL}`)).toHaveTextContent('1 resource(s)'),
     )

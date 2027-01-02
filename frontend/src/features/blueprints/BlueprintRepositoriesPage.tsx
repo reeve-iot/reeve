@@ -71,7 +71,6 @@ function AddRepoDialog({ open, onClose }: AddRepoDialogProps) {
   const addMutation = useMutation({
     mutationFn: (req: AddBlueprintRepositoryRequest) => apiClient.blueprints.addRepository(req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
       handleClose()
     },
   })
@@ -239,7 +238,6 @@ export function BlueprintRepositoriesPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.blueprints.deleteRepository(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
       setDeleteTarget(null)
     },
   })
@@ -247,24 +245,20 @@ export function BlueprintRepositoriesPage() {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.blueprints.updateRepository(id, { enabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
-    },
   })
 
-  async function handleSync(id: string) {
-    setSyncingIds((prev) => new Set(prev).add(id))
-    try {
-      await apiClient.blueprints.syncRepository(id)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
-    } finally {
+  const syncMutation = useMutation({
+    mutationFn: (id: string) => apiClient.blueprints.syncRepository(id),
+    onMutate: (id) => setSyncingIds((prev) => new Set(prev).add(id)),
+    onSettled: (_data, _error, id) => {
       setSyncingIds((prev) => {
         const next = new Set(prev)
         next.delete(id)
         return next
       })
-    }
-  }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
+    },
+  })
 
   const repos = reposQuery.data ?? []
 
@@ -390,7 +384,7 @@ export function BlueprintRepositoriesPage() {
                         <IconButton
                           size="small"
                           aria-label={`Sync now ${repo.name}`}
-                          onClick={() => void handleSync(repo.id)}
+                          onClick={() => syncMutation.mutate(repo.id)}
                           disabled={syncingIds.has(repo.id) || (!customRepositoriesOn && !repo.ownerIndexId)}
                         >
                           {syncingIds.has(repo.id) ? (

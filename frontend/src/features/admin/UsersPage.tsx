@@ -38,7 +38,6 @@ import FormLabel from '@mui/material/FormLabel'
 
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
@@ -81,7 +80,6 @@ export function UsersPage() {
     onSuccess: () => {
       setIsCreateDialogOpen(false)
       setNewUser({ userName: '', displayName: '', email: '', status: 'Active', password: '', roleIds: [] })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
     },
   })
 
@@ -93,7 +91,6 @@ export function UsersPage() {
       setIsDeleteDialogOpen(false)
       setUserToDelete(null)
       setDeleteUserError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users })
     },
     onError: (error: unknown) => {
       const detail = error instanceof ApiError ? error.message : 'Failed to delete user.'

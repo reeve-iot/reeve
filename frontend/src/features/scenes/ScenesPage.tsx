@@ -26,6 +26,7 @@ import type { UpdateSceneRequest } from '../../contracts/generated/automations'
 import { useDevices } from '../devices/deviceTable'
 import { useHasAnyPermission } from '../auth/authStore'
 import { describeSceneActivation, type SceneActivationNotice } from './sceneActivationNotice'
+import { useSeedQuery, markForSeeding } from '../../lib/useSeedQuery'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -72,11 +73,10 @@ export function ScenesPage() {
 
   const devicesQuery = useDevices()
 
-  const sceneDetailQuery = useQuery({
+  const sceneDetailQuery = useSeedQuery({
     queryKey: queryKeys.scene(editingSceneId ?? ''),
     queryFn: () => apiClient.scenes.get(editingSceneId!),
     enabled: !!editingSceneId,
-    gcTime: 0,
   })
 
   const closeForm = () => {
@@ -101,16 +101,15 @@ export function ScenesPage() {
   const toggleEnabledMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.scenes.setEnabled(id, enabled),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
-    }
+    onSuccess: (_result, { id }) => {
+      markForSeeding(queryClient, queryKeys.scene(id))
+    },
   })
 
   const createMutation = useMutation({
     mutationFn: apiClient.scenes.create,
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene created successfully', severity: 'success' })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
       closeForm()
     },
     onError: (error: unknown) => {
@@ -122,10 +121,9 @@ export function ScenesPage() {
   const updateMutation = useMutation({
     mutationFn: (payload: UpdateSceneRequest) =>
       apiClient.scenes.update(editingSceneId!, payload),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.scene(saved.id), saved)
       setSnackbar({ open: true, message: 'Scene updated successfully', severity: 'success' })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scene(editingSceneId!) })
       closeForm()
     },
     onError: (error: unknown) => {
@@ -138,7 +136,6 @@ export function ScenesPage() {
     mutationFn: apiClient.scenes.delete,
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene deleted successfully', severity: 'success' })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
     },
     onError: (error: unknown) => {
       const message = errorText(error)
@@ -219,6 +216,7 @@ export function ScenesPage() {
         scene={sceneDetailQuery.data}
         editing={editingSceneId !== null}
         loadFailed={sceneDetailQuery.isError}
+        onReload={sceneDetailQuery.refetch}
         devices={devicesQuery.data || []}
         isSaving={createMutation.isPending || updateMutation.isPending}
         saveError={(createMutation.error ?? updateMutation.error ?? null) as Error | null}

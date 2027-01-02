@@ -12,7 +12,6 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useYankedConfirm } from '../ui/useYankedConfirm'
 import { YankedChips } from '../ui/YankedChips'
@@ -34,7 +33,6 @@ export function WidgetDetailDialog({ repoId, widgetId, onClose }: WidgetDetailDi
   const installMutation = useMutation({
     mutationFn: () => apiClient.widgets.installWidget(repoId, widgetId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgets() })
       onClose()
     },
   })

@@ -1,13 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { Box, Button, Divider, Paper, Stack } from '@mui/material'
-import { useQueryClient } from '@tanstack/react-query'
 import type { Alert } from '../../contracts/alertContracts'
-import { queryKeys } from '../../lib/queryKeys'
 import { AlertRow } from './AlertRow'
 import { RepairFlowDialog } from './RepairFlowDialog'
 
 export function AlertList({ alerts, header, footer }: { alerts: readonly Alert[]; header?: ReactNode; footer?: ReactNode }) {
-  const queryClient = useQueryClient()
   const [repairing, setRepairing] = useState<Alert | null>(null)
   return (
     <Paper variant="outlined" sx={{ bgcolor: 'background.paper', overflow: 'hidden' }}>
@@ -35,7 +32,6 @@ export function AlertList({ alerts, header, footer }: { alerts: readonly Alert[]
           issueId={repairing.id}
           issueMessage={repairing.message}
           onClose={() => setRepairing(null)}
-          onComplete={() => { void queryClient.invalidateQueries({ queryKey: queryKeys.alertsAll }); void queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus }) }}
         />
       ) : null}
     </Paper>

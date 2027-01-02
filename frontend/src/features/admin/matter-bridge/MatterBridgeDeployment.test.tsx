@@ -303,6 +303,7 @@ describe('Deploying the Matter bridge', () => {
     expect(recorded.previews.at(-1)).toEqual({ parameters: { 'security.runAsUser': '1500', deviceName: 'Reeve Bridge' } })
     await user.click(screen.getByTestId('matter-bridge-deploy'))
 
+    await changesFrom()('Workload')
     expect(await screen.findByTestId('matter-bridge-toggle')).toHaveTextContent('Stop the bridge')
     expect(recorded.deploys).toEqual([
       {
@@ -455,6 +456,7 @@ describe('Restoring the data of a removed Matter bridge', () => {
     expect(recorded.previews.at(-1)).toEqual({ parameters })
     await user.click(screen.getByTestId('matter-bridge-deploy'))
 
+    await changesFrom()('Workload')
     await screen.findByTestId('matter-bridge-toggle')
     expect(recorded.deploys).toEqual([{ parameters, requirementsFingerprint: 'fingerprint-1' }])
   })
@@ -468,6 +470,7 @@ describe('Restoring the data of a removed Matter bridge', () => {
     expect(await screen.findByTestId('matter-bridge-restore-review')).toHaveTextContent(/new, empty storage/)
     await user.click(screen.getByTestId('matter-bridge-deploy'))
 
+    await changesFrom()('Workload')
     await screen.findByTestId('matter-bridge-toggle')
     expect(recorded.deploys).toEqual([
       {
@@ -733,6 +736,7 @@ describe('Updating the Matter bridge', () => {
     ])
     await user.click(screen.getByTestId('matter-bridge-update'))
 
+    await changesFrom()('Workload')
     expect(await screen.findByTestId('matter-bridge-updating')).toHaveTextContent('version 1.5.0')
     expect(recorded.updates).toEqual([
       {

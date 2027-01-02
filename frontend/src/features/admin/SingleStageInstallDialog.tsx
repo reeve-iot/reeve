@@ -16,7 +16,6 @@ import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import {
   type CreatePluginInstanceRequest,
@@ -328,10 +327,6 @@ export function SingleStageInstallDialog({
   const createInstanceMutation = useMutation({
     mutationFn: (run: { seedKey: string | null; payload: CreatePluginInstanceRequest }) =>
       apiClient.plugins.createInstance(run.payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
-    },
     onError: (error: unknown, run) => {
       if (!isCurrentRun(run.seedKey)) return
       setInstanceFailureReason(error instanceof Error ? error.message : 'The server rejected it.')
@@ -342,8 +337,6 @@ export function SingleStageInstallDialog({
     mutationFn: (run: { seedKey: string | null; request: InstallPluginFromRepositoryRequest }) =>
       apiClient.pluginRepositories.install(repositoryId, run.request),
     onSuccess: (data, run) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       onInstalled?.(data)
       reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason })
       if (!isUpdate && !(createsFirstInstance && canSetUpInstanceHere)) {
@@ -365,9 +358,6 @@ export function SingleStageInstallDialog({
     onError: (error: unknown) => {
       const anomalies = confirmationAnomaliesOf(error)
       if (anomalies !== null) setPendingAnomalies(anomalies)
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
     },
   })
 

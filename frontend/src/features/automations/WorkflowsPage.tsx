@@ -36,7 +36,6 @@ import FileUploadIcon from '@mui/icons-material/FileUpload'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { readWorkflowSaveRefusal } from './workflowSaveAnswer'
 import { WorkflowEditor } from './workflow-editor/WorkflowEditor'
@@ -57,6 +56,9 @@ import { SCRIPTING_OFF_BADGE, scriptHolderNotice } from './scriptingSwitch'
 import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
 import type { WorkflowSaveBody } from './workflowRequest'
 import { Timestamp } from '../../lib/Timestamp'
+import { queryClient } from '../../lib/queryClient'
+import { useSeedQuery, markForSeeding } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 type ViewMode =
   | { kind: 'list' }
@@ -208,7 +210,7 @@ export function WorkflowsPage() {
     queryFn: ({ signal }) => apiClient.workflowBlocks.list(signal),
   })
 
-  const workflowQuery = useQuery({
+  const workflowQuery = useSeedQuery({
     queryKey: queryKeys.workflow(editingWorkflowId ?? ''),
     queryFn: () => apiClient.workflows.get(editingWorkflowId!),
     enabled: !!editingWorkflowId,
@@ -232,13 +234,12 @@ export function WorkflowsPage() {
   const enabledMutation = useMutation({
     mutationFn: ({ id, isEnabled }: { id: string; isEnabled: boolean }) =>
       apiClient.workflows.setEnabled(id, { isEnabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+    onSuccess: (_result, { id }) => {
+      markForSeeding(queryClient, queryKeys.workflow(id))
     },
   })
 
   function openCreatedWorkflow(workflowId: string) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
     openEditor(workflowId)
     setIsCreateDialogOpen(false)
     setNewWorkflowName('')
@@ -265,9 +266,11 @@ export function WorkflowsPage() {
         overflowBehavior: concurrency.overflowBehavior,
       }),
     onSuccess: (data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(variables.id) })
+      queryClient.setQueryData(queryKeys.workflow(variables.id), data.workflow)
       setCascadeResult(disablingCascadeOf(data.cascade))
+    },
+    onSettled: (_data, error, { id }) => {
+      if (error) markForSeeding(queryClient, queryKeys.workflow(id))
     }
   })
 
@@ -281,9 +284,6 @@ export function WorkflowsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: apiClient.workflows.delete,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-    }
   })
 
   const bulkExportMutation = useMutation({
@@ -398,6 +398,9 @@ export function WorkflowsPage() {
           {openError instanceof ApiError && openError.status === 404
             ? 'This workflow does not exist. It may have been deleted. Pick another one below.'
             : `The workflow could not be opened: ${openError.message}`}
+          {openError instanceof ApiError && openError.status === 404 ? null : (
+            <RetryButton onRetry={() => Promise.all([workflowQuery.refetch(), blockTypesQuery.refetch()])} />
+          )}
         </Alert>
       )}
       {enabledMutation.error && (

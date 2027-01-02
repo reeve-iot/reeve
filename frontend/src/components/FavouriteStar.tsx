@@ -55,7 +55,6 @@ export function FavouriteStar({ deviceId, deviceName, onImage = false, revealOnH
       if (favoriteDeviceIds) {
         updateCachedPreferences(queryClient, (current) => ({ ...current, favoriteDeviceIds }))
       }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userPreferences.me })
     },
   })
 

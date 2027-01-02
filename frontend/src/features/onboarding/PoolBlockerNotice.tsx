@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
 import { apiClient } from '../../lib/api'
-import { queryKeys } from '../../lib/queryKeys'
 import type { DemoContentPreflightResponse } from '../../contracts/generated/ops'
 import type { PluginPoolResponse } from '../../contracts/generated/plugins'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
@@ -20,7 +19,6 @@ interface PoolBlockerNoticeProps {
 }
 
 export function PoolBlockerNotice({ preflight, disabled, onOpenPools }: PoolBlockerNoticeProps) {
-  const queryClient = useQueryClient()
   const permissions = usePermissions()
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const mayDeploy =
@@ -33,11 +31,6 @@ export function PoolBlockerNotice({ preflight, disabled, onOpenPools }: PoolBloc
 
   const defaultMutation = useMutation({
     mutationFn: (pool: PluginPoolResponse) => apiClient.pluginPools.setDefault(pool.id),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.demoPreflight })
-    },
   })
 
   const deployable = mayDeploy && type !== null

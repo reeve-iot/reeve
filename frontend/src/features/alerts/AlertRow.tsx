@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Alert as MuiAlert, Box, Button, Chip, Link as MuiLink, Menu, MenuItem, Stack, Typography } from '@mui/material'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import ReactMarkdown from 'react-markdown'
@@ -76,14 +76,9 @@ export function AlertRow({ alert }: { alert: Alert }) {
   const messageId = useId()
   const menuId = useId()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  const queryClient = useQueryClient()
   const act = useMutation({
     mutationFn: (action: AlertAction) => run(alert.id, action),
     onError: () => undefined,
-    onSettled: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.alertsAll }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus }),
-    ]),
   })
   const { pathname } = useLocation()
   const fix = fixLink(alert)

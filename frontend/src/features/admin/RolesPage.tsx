@@ -35,13 +35,15 @@ import FormControl from '@mui/material/FormControl'
 
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { PageTabs } from '../layout/PageTabs'
 import { ACCESS_TABS } from '../layout/pageTabsConfig'
 import { pluralize } from '../../lib/plural'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 interface RoleFormData {
   id?: string
@@ -55,7 +57,7 @@ export function RolesPage() {
   const canManageRoles = permissions.includes('roles.manage')
   const usersOn = useIsCapabilityOn('userManagement')
 
-  const rolesQuery = useQuery({ queryKey: queryKeys.roles, queryFn: ({ signal }) => apiClient.admin.getRoles(signal) })
+  const rolesQuery = useSeedQuery({ queryKey: queryKeys.roles, queryFn: ({ signal }) => apiClient.admin.getRoles(signal) })
   const permissionsQuery = useQuery({ queryKey: queryKeys.permissions, queryFn: ({ signal }) => apiClient.admin.getPermissions(signal) })
 
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -108,7 +110,6 @@ export function RolesPage() {
     onSuccess: () => {
       setIsDialogOpen(false)
       resetForm()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.roles })
     },
   })
 
@@ -118,10 +119,10 @@ export function RolesPage() {
       description: data.description,
       permissionCodes: data.permissionCodes,
     }),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.roles, saved)
       setIsDialogOpen(false)
       resetForm()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.roles })
     },
   })
 
@@ -133,7 +134,6 @@ export function RolesPage() {
       setIsDeleteDialogOpen(false)
       setRoleToDelete(null)
       setDeleteRoleError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.roles })
     },
     onError: (error: unknown) => {
       const detail = error instanceof ApiError ? error.message : 'Failed to delete role.'
@@ -209,6 +209,10 @@ export function RolesPage() {
         }
       />
       {usersOn ? null : <CapabilitySwitchedOffNotice />}
+
+      {rolesQuery.isError ? (
+        <Alert severity="error" action={<RetryButton onRetry={rolesQuery.refetch} />}>{rolesQuery.error?.message}</Alert>
+      ) : null}
 
       <TableContainer component={Card} elevation={1} sx={{ borderRadius: 2 }} data-testid="roles-table">
         <Table size="small">

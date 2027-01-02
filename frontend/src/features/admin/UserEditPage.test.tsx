@@ -13,6 +13,7 @@ import { queryClient } from '../../lib/queryClient'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useAuthStore } from '../auth/authStore'
 import type { CurrentUser, PersonalAccessToken } from '../../contracts/generated/identity'
+import { changesFrom } from '../../test/changes'
 
 const activeToken: PersonalAccessToken = {
   id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
@@ -93,6 +94,7 @@ describe('UserEditPage', () => {
     await user.clear(nameInput)
     await user.type(nameInput, 'Alex Updated')
 
+    await changesFrom()('User')
     await user.click(screen.getByRole('button', { name: /save profile/i }))
 
     await waitFor(() => {
@@ -107,6 +109,7 @@ describe('UserEditPage', () => {
     const observerCheckbox = await screen.findByRole('checkbox', { name: /observer/i })
     await user.click(observerCheckbox)
 
+    await changesFrom()('User')
     await waitFor(() => {
       expect(observerCheckbox).toBeChecked()
     })
@@ -119,6 +122,7 @@ describe('UserEditPage', () => {
     const kitchenLightSelect = await screen.findByLabelText(/access override for kitchen light/i)
     await user.selectOptions(kitchenLightSelect, 'Hidden')
 
+    await changesFrom()('Access', [testIds.alexUser])
     await waitFor(() => {
       expect(kitchenLightSelect).toHaveValue('Hidden')
     })
@@ -131,6 +135,7 @@ describe('UserEditPage', () => {
     const relaxSelect = await screen.findByLabelText(/scene access for relax/i)
     expect(relaxSelect).toHaveValue('none')
     await user.selectOptions(relaxSelect, 'Hidden')
+    await changesFrom()('Access', [testIds.alexUser])
     await waitFor(() => {
       expect(relaxSelect).toHaveValue('Hidden')
     })
@@ -138,6 +143,7 @@ describe('UserEditPage', () => {
     const bedtimeSelect = await screen.findByLabelText(/scene access for bedtime/i)
     expect(bedtimeSelect).toHaveValue('Hidden')
     await user.selectOptions(bedtimeSelect, 'none')
+    await changesFrom()('Access', [testIds.alexUser])
     await waitFor(() => {
       expect(bedtimeSelect).toHaveValue('none')
     })
@@ -273,6 +279,7 @@ describe('UserEditPage', () => {
     await user.click(screen.getByRole('button', { name: /^unlink$/i }))
 
     await waitFor(() => expect(deleted).toBe(linkId))
+    await changesFrom()('User')
     expect(await screen.findByText(/no external identities linked/i)).toBeInTheDocument()
   })
 
@@ -343,6 +350,27 @@ describe('UserEditPage — device time windows', () => {
     expect(within(dialog).getByText('06:00 (next day)')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(saved).toEqual([[{ dayOfWeek: 'Monday', startTime: '22:00', endTime: '06:00' }]]))
+  })
+
+  it('shows the saved window when the dialog is opened again', async () => {
+    let stored: { id: string; dayOfWeek: string; startTime: string; endTime: string }[] = []
+    server.use(
+      http.get('/api/admin/users/:id/device-access/:deviceId/time-windows', () => HttpResponse.json(stored)),
+      http.put('/api/admin/users/:id/device-access/:deviceId/time-windows', async ({ request }) => {
+        const body = (await request.json()) as { timeWindows: Omit<(typeof stored)[number], 'id'>[] }
+        stored = body.timeWindows.map((w) => ({ id: crypto.randomUUID(), ...w }))
+        return HttpResponse.json(stored)
+      }),
+    )
+    const { user, dialog } = await openDialog()
+    fireEvent.change(within(dialog).getByLabelText('Start'), { target: { value: '07:15' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /configure time windows for kitchen light/i }))
+
+    expect(await within(await screen.findByRole('dialog')).findByText('07:15')).toBeInTheDocument()
   })
 
   it('refuses a window whose start equals its end', async () => {

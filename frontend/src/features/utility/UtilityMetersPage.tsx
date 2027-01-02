@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -30,12 +30,14 @@ import { UtilityMeterDialog } from './components/UtilityMeterDialog'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
 import { PageHeader } from '../../components/PageHeader'
+import { useSeedQuery, writeRow } from '../../lib/useSeedQuery'
+import { queryClient } from '../../lib/queryClient'
+import { RetryButton } from '../../components/RetryButton'
 
 const SOURCE_UNAVAILABLE_HINT =
   'The device this meter reads from is offline or was removed by its plugin, so the meter gets no new readings. Point the meter at another device, or check the device page.'
 
 export default function UtilityMetersPage() {
-  const queryClient = useQueryClient()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingMeter, setEditingMeter] = useState<UtilityMeterResponse | null>(null)
   const [deleteConfirmMeter, setDeleteConfirmMeter] = useState<UtilityMeterResponse | null>(null)
@@ -46,7 +48,8 @@ export default function UtilityMetersPage() {
     isLoading,
     isError,
     error,
-  } = useQuery({
+    refetch,
+  } = useSeedQuery({
     queryKey: queryKeys.utility.meters,
     queryFn: ({ signal }) => apiClient.utility.meters.list(signal),
   })
@@ -63,15 +66,9 @@ export default function UtilityMetersPage() {
     if (searchParams.has(OPEN_EDITOR_PARAM)) setSearchParams({}, { replace: true })
   }
 
-  const refreshMeterFigures = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.aggregation })
-  }
-
   const createMutation = useMutation({
     mutationFn: (data: CreateUtilityMeterRequest) => apiClient.utility.meters.create(data),
     onSuccess: () => {
-      refreshMeterFigures()
       closeDialog()
     },
     onError: showSaveError,
@@ -80,8 +77,8 @@ export default function UtilityMetersPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: CreateUtilityMeterRequest }) =>
       apiClient.utility.meters.update(id, data),
-    onSuccess: () => {
-      refreshMeterFigures()
+    onSuccess: (saved) => {
+      writeRow(queryClient, queryKeys.utility.meters, saved)
       closeDialog()
     },
     onError: showSaveError,
@@ -89,9 +86,6 @@ export default function UtilityMetersPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.meters.delete(id),
-    onSuccess: () => {
-      refreshMeterFigures()
-    },
   })
 
   const [dialogInstance, setDialogInstance] = useState(0)
@@ -136,7 +130,7 @@ export default function UtilityMetersPage() {
       </Box>
 
       {isError && (
-        <Alert severity="error" sx={{ mb: 3 }}>
+        <Alert severity="error" sx={{ mb: 3 }} action={<RetryButton onRetry={refetch} />}>
           Failed to load utility meters: {error instanceof Error ? error.message : 'Unknown error'}
         </Alert>
       )}

@@ -17,6 +17,7 @@ import { MatterBridgeOverviewPage } from './MatterBridgeOverviewPage'
 import { MatterBridgeDevicesPage } from './MatterBridgeDevicesPage'
 import { MatterBridgeEcosystemsPage } from './MatterBridgeEcosystemsPage'
 import { MatterBridgeSetupHelpPage } from './MatterBridgeSetupHelpPage'
+import { changesFrom } from '../../../test/changes'
 
 afterEach(() => {
   cleanup()
@@ -56,8 +57,10 @@ beforeEach(() => {
   )
 })
 
+let qc: QueryClient
+
 function wrap(ui: React.ReactElement) {
-  const qc = new QueryClient({
+  qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
@@ -493,6 +496,7 @@ describe('MatterBridgeDevicesPage', () => {
     await waitFor(() => expect(screen.getByText('Living room lamp')).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: /resync/i }))
 
+    await changesFrom(qc)('MatterExposure')
     await waitFor(() => expect(devicesSpy.mock.calls.length).toBeGreaterThan(1))
   })
 

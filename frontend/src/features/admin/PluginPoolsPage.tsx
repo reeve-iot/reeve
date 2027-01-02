@@ -239,22 +239,14 @@ export function PluginPoolsPage() {
     queryKey: queryKeys.pluginPoolsUnplaced,
     queryFn: ({ signal }) => apiClient.pluginPools.listUnplaced(signal),
     enabled: canView,
-    refetchInterval: 10_000,
   })
 
   const poolApplications = usePluginPoolApplications(canView)
-
-  const markStale = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools, refetchType: 'none' })
-  }
 
   const poolActions = usePoolActions()
 
   const handleDeployed = (pool: PluginPoolResponse) => {
     queryClient.setQueryData<PluginPoolResponse[]>(queryKeys.pluginPools, (old) => withPool(old, pool))
-    markStale()
-    void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
     setDeployOpen(false)
   }
 
@@ -398,9 +390,6 @@ export function PluginPoolsPage() {
           onClose={() => setMoving(null)}
           onMoved={() => {
             setMoving(null)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
           }}
         />
       )}

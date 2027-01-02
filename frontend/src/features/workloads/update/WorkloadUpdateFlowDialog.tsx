@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Dialog from '@mui/material/Dialog'
 import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
@@ -407,7 +407,6 @@ export default function WorkloadUpdateFlowDialog({
   observeIntentId = null,
   capability = 'pluginInstall',
 }: WorkloadUpdateFlowDialogProps) {
-  const queryClient = useQueryClient()
   const permissions = usePermissions()
   const userHasApprove = permissions.includes(WORKLOADS_APPROVE)
   const switchOn = useIsCapabilityOn(capability)
@@ -418,8 +417,6 @@ export default function WorkloadUpdateFlowDialog({
     queryFn: ({ signal }) => apiClient.workloads.updates.list(moduleInstanceId, signal),
     enabled: open,
     retry: false,
-    refetchInterval: (query) =>
-      query.state.data?.activeIntentId ? 3000 : false,
   })
 
   const activeIntentId = statusQuery.data?.activeIntentId ?? null
@@ -447,7 +444,6 @@ export default function WorkloadUpdateFlowDialog({
     queryFn: ({ signal }) => apiClient.workloads.updates.detail(observedId as string, signal),
     enabled: open && !!observedId,
     retry: false,
-    refetchInterval: (query) => (query.state.data && !query.state.data.isTerminal ? 3000 : false),
   })
 
   const [abandonTarget, setAbandonTarget] = useState<string | null>(null)
@@ -458,8 +454,6 @@ export default function WorkloadUpdateFlowDialog({
     onSuccess: () => {
       setAbandonError(null)
       setAbandonTarget(null)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.updates })
-      void detailQuery.refetch()
     },
     onError: (err) => {
       setAbandonError(errorMessageOr(err, 'The update could not be abandoned.'))
@@ -471,8 +465,6 @@ export default function WorkloadUpdateFlowDialog({
     mutationFn: () => apiClient.pluginMarketplace.approveAutoUpdate(pluginTypeId, toVersion),
     onSuccess: () => {
       setApproveError(null)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.updates })
-      void statusQuery.refetch()
     },
     onError: (err) => {
       setApproveError(errorMessageOr(err, 'The update could not be approved.'))
@@ -484,7 +476,6 @@ export default function WorkloadUpdateFlowDialog({
     mutationFn: () => apiClient.pluginMarketplace.rejectAutoUpdate(pluginTypeId, toVersion),
     onSuccess: () => {
       setRejectError(null)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.updates })
       onClose()
     },
     onError: (err) => {

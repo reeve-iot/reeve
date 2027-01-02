@@ -39,8 +39,8 @@ export const queryKeys = {
     me: changedBy(['users', 'me', 'preferences'] as const, 'Preferences'),
   },
   onboarding: {
-    status: changedBy(['onboarding-status'] as const, 'Home', 'Room', 'Device'),
-    demoPreflight: changedBy(['onboarding-demo-preflight'] as const, 'Home', 'Room', 'Device'),
+    status: changedBy(['onboarding-status'] as const, 'Onboarding', 'Home', 'Room', 'Device'),
+    demoPreflight: changedBy(['onboarding-demo-preflight'] as const, 'Home', 'Room', 'Device', 'Workload', ...PLUGINS),
   },
   demoContentLatest: ['demo-content-latest'] as const,
   rooms: changedBy(['rooms'] as const, 'Room', 'Device', 'Meter'),
@@ -94,7 +94,7 @@ export const queryKeys = {
     hardware: ['admin', 'media-plane', 'hardware'] as const,
   },
   storage: {
-    backend: changedBy(['admin', 'storage', 'backend'] as const, 'ObjectStorage'),
+    backend: changedBy(['admin', 'storage', 'backend'] as const, 'ObjectStorage', 'Setting'),
     migration: changedBy(['admin', 'storage', 'migration'] as const, 'ObjectStorage'),
   },
   dashboards: {
@@ -210,16 +210,16 @@ export const queryKeys = {
   widgetInstalledManifest: (installationId: string) => changedBy(['widgets', 'installed', installationId, 'manifest'] as const, 'Widget'),
   widgetInstalledCompatibility: (installationId: string) =>
     changedBy(['widgets', 'installed', installationId, 'compatibility'] as const, 'Widget'),
-  pluginRepositories: changedBy(['plugin-repositories'] as const, 'PluginRepository'),
+  pluginRepositories: changedBy(['plugin-repositories'] as const, 'PluginRepository', 'PluginType'),
   pluginTrustedKeys: changedBy(['plugin-trusted-keys'] as const, 'TrustedKey'),
   pluginPools: changedBy(['plugin-pools'] as const, ...PLUGINS, 'Workload'),
   pluginPoolsUnplaced: changedBy(['plugin-pools', 'unplaced'] as const, ...PLUGINS, 'Workload'),
   pluginPoolsUpdate: changedBy(['plugin-pools', 'update'] as const, ...PLUGINS, 'Workload'),
   pluginPoolDetails: (poolId: string) => changedBy(['plugin-pools', 'details', poolId] as const, ...PLUGINS, 'Workload'),
-  pluginRepositoryReleases: (repositoryId: string) => changedBy(['plugin-repositories', repositoryId, 'releases'] as const, { kind: 'PluginRepository', id: repositoryId }),
+  pluginRepositoryReleases: (repositoryId: string) => changedBy(['plugin-repositories', repositoryId, 'releases'] as const, { kind: 'PluginRepository', id: repositoryId }, 'PluginType', 'PluginPool'),
   pluginMarketplace: changedBy(['plugin-marketplace'] as const, 'PluginRepository', 'PluginType'),
   pluginMarketplaceSearch: (params: Record<string, unknown>) => changedBy(['plugin-marketplace', 'search', params] as const, 'PluginRepository', 'PluginType'),
-  pluginMarketplaceDetail: (repositoryId: string) => changedBy(['plugin-marketplace', 'detail', repositoryId] as const, 'PluginRepository', 'PluginType'),
+  pluginMarketplaceDetail: (repositoryId: string) => changedBy(['plugin-marketplace', 'detail', repositoryId] as const, 'PluginRepository', 'PluginType', 'PluginInstance'),
   pluginAutoUpdate: (pluginTypeId: string) => changedBy(['plugin-marketplace', 'auto-update', pluginTypeId] as const, 'PluginType'),
   pluginPermissions: (pluginTypeId: string) => changedBy(['plugins', 'types', pluginTypeId, 'permissions'] as const, 'PluginType'),
   workflowExecutionStates: (params?: Record<string, unknown>) =>
@@ -234,6 +234,7 @@ export const queryKeys = {
     homeUse: (timeZone: string) => changedBy(['utility', 'meters', 'home-use', timeZone] as const, 'Meter', 'Device'),
     availableProperties: changedBy(['utility', 'available-properties'] as const, 'Device', 'DeviceSource'),
     aggregation: changedBy(['utility', 'aggregation'] as const, 'Tariff', 'Meter'),
+    aggregationOf: (request: object) => changedBy(['utility', 'aggregation', request] as const, 'Tariff', 'Meter'),
   },
   admin: {
     pluginReloadPreview: (instanceId: string) =>
@@ -241,6 +242,6 @@ export const queryKeys = {
     pluginInstance: (instanceId: string) =>
       changedBy(['plugin-instance', instanceId] as const, { kind: 'PluginInstance', id: instanceId }),
   },
-  secretStoredValues: changedBy(['secrets', 'stored-values'] as const, 'PluginInstance', 'Setting', 'ObjectStorage'),
+  secretStoredValues: changedBy(['secrets', 'stored-values'] as const, 'PluginInstance', 'Setting', 'ObjectStorage', 'Workload'),
   webhookInvocations: (webhookId: string) => ['webhookInvocations', webhookId] as const,
 }

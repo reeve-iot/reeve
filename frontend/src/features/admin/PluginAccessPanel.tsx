@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -22,6 +22,8 @@ import type {
 import { USER_FACING_DEVICE_TYPES } from '../../contracts/deviceTypes'
 import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../auth/authStore'
+import { useSeedQuery } from '../../lib/useSeedQuery'
+import { RetryButton } from '../../components/RetryButton'
 
 function requiredRevokeMessage(error: unknown): string | null {
   const e = error as { errorCode?: string; data?: { missingRequiredCodes?: unknown } } | null
@@ -299,9 +301,8 @@ export interface PluginAccessPanelProps {
 export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission, configFields }: PluginAccessPanelProps) {
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canManage = hasManagePermission && pluginInstallOn
-  const query = useQuery({
+  const query = useSeedQuery({
     queryKey: queryKeys.pluginPermissions(pluginTypeId),
-    gcTime: 0,
     queryFn: ({ signal }) => apiClient.pluginPermissions.get(pluginTypeId, signal),
   })
 
@@ -326,18 +327,22 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
   const saveMutation = useMutation({
     mutationFn: (req: UpdatePluginPermissionsRequest) =>
       apiClient.pluginPermissions.update(pluginTypeId, req),
-    onSuccess: async () => {
+    onSuccess: (saved) => {
       setShowNudge(true)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
+      queryClient.setQueryData(queryKeys.pluginPermissions(pluginTypeId), saved)
       setSeededKey(null)
     },
   })
 
-  if (query.isLoading || !data || draftCodes === null || draftTypes === null || draftHosts === null) {
-    return <Box sx={{ p: 1, display: 'flex', justifyContent: 'center' }}><CircularProgress size={20} /></Box>
+  if (query.isError) {
+    return (
+      <Alert severity="error" role="alert" action={<RetryButton onRetry={query.refetch} />}>
+        {query.error?.message}
+      </Alert>
+    )
   }
-  if (query.error) {
-    return <Alert severity="error" role="alert">{(query.error as Error).message}</Alert>
+  if (!data || draftCodes === null || draftTypes === null || draftHosts === null) {
+    return <Box sx={{ p: 1, display: 'flex', justifyContent: 'center' }}><CircularProgress size={20} /></Box>
   }
 
   const requestedRows = data.permissions.filter((p) => p.requested)

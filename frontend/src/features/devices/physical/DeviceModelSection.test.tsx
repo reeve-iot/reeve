@@ -12,6 +12,7 @@ import { render, renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { RediscoverMenuItem, RediscoveryResult } from './DeviceModelSection'
 import { useRediscovery } from './useRediscovery'
+import { changesFrom } from '../../../test/changes'
 
 const SOURCE = testIds.sourceKitchenGh
 const DEVICE = testIds.logicalKitchenLight
@@ -30,7 +31,6 @@ function job(overrides: Record<string, unknown>) {
     state: 'queued',
     reason: null,
     modelEventId: null,
-    revalidation: null,
     createdAtUtc: '2026-10-10T08:00:00Z',
     updatedAtUtc: new Date().toISOString(),
     deadlineUtc: '2026-10-10T08:02:00Z',
@@ -147,8 +147,9 @@ describe('Rediscover', () => {
     expect(screen.queryByRole('menuitem', { name: /rediscover/i })).not.toBeInTheDocument()
   })
 
-  it('follows the job to applied, shows the diff at once and refreshes the findings when the re-check finishes', async () => {
+  it('follows the job to applied, shows the diff at once and shows the findings a change announces', async () => {
     const user = setupUser()
+    const changed = changesFrom()
     let findings: unknown[] = []
     server.use(
       http.get(`/api/devices/${DEVICE}/model-findings`, () => HttpResponse.json(findings)),
@@ -157,12 +158,8 @@ describe('Rediscover', () => {
     const gets = serveJobStates(
       { state: 'queued' },
       { state: 'running' },
-      { state: 'applied', modelEventId: EVENT, revalidation: 'pending' },
-      { state: 'applied', modelEventId: EVENT, revalidation: 'done' },
+      { state: 'applied', modelEventId: EVENT },
     )
-    gets.onServe = (answer) => {
-      if (answer === 4) findings = [finding]
-    }
     renderSection()
 
     await user.click(screen.getByRole('menuitem', { name: 'Rediscover' }))
@@ -176,26 +173,26 @@ describe('Rediscover', () => {
     expect(within(changes).getByText('switch: channel 1 is now channel 2')).toBeInTheDocument()
     expect(within(changes).getByText('Breaking and additive')).toBeInTheDocument()
 
-    expect(screen.getByText(/still being checked/)).toBeInTheDocument()
+    expect(screen.getByText('The new model is applied.')).toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Rediscover again' })).not.toHaveAttribute('aria-disabled', 'true')
     expect(await screen.findByText('No findings')).toBeInTheDocument()
-    gets.advance()
+    findings = [finding]
+    await changed('DeviceFinding')
 
     expect(await screen.findByText(finding.message)).toBeInTheDocument()
-    expect(screen.getByText(/everything that uses this device has been checked/)).toBeInTheDocument()
   })
 
-  it('stops polling once the re-check is done, and when the section goes away', async () => {
+  it('stops polling once the job is applied, and when the section goes away', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = setupUser()
     server.use(http.get(`/api/devices/${DEVICE}/model-events`, () => HttpResponse.json([modelEvent])))
-    const gets = serveJobStates({ state: 'running' }, { state: 'applied', modelEventId: EVENT, revalidation: 'done' })
+    const gets = serveJobStates({ state: 'running' }, { state: 'applied', modelEventId: EVENT })
     gets.open()
     const { unmount } = renderSection()
 
     await user.click(screen.getByRole('menuitem', { name: 'Rediscover' }))
-    await screen.findByText(/everything that uses this device has been checked/)
+    await screen.findByText('The new model is applied.')
     const settledCount = gets.count
     await advance(300)
     expect(gets.count).toBe(settledCount)
@@ -205,24 +202,6 @@ describe('Rediscover', () => {
       http.get(`/api/devices/sources/${SOURCE}/rediscover/${JOB}`, () => { gets.count += 1; return HttpResponse.json(job({})) }),
     )
     await advance(100)
-    expect(gets.count).toBe(settledCount)
-  })
-
-  it('stops asking about a re-check that has been pending for ten minutes', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = setupUser()
-    server.use(http.get(`/api/devices/${DEVICE}/model-events`, () => HttpResponse.json([modelEvent])))
-    const gets = serveJobStates({
-      state: 'applied', modelEventId: EVENT, revalidation: 'pending',
-      updatedAtUtc: new Date(Date.now() - 11 * 60_000).toISOString(),
-    })
-    gets.open()
-    renderSection()
-
-    await user.click(screen.getByRole('menuitem', { name: 'Rediscover' }))
-    await screen.findByRole('region', { name: 'Model changes' })
-    const settledCount = gets.count
-    await advance(300)
     expect(gets.count).toBe(settledCount)
   })
 
@@ -270,7 +249,7 @@ describe('Rediscover', () => {
   it('keeps the result on screen if the source stops reporting support while a job exists', async () => {
     const user = setupUser()
     server.use(http.get(`/api/devices/${DEVICE}/model-events`, () => HttpResponse.json([modelEvent])))
-    serveJobStates({ state: 'applied', modelEventId: EVENT, revalidation: 'done' }).open()
+    serveJobStates({ state: 'applied', modelEventId: EVENT }).open()
     function Flip() {
       const [supports, setSupports] = useState(true)
       return (

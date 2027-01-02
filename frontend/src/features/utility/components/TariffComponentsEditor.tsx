@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -13,7 +13,6 @@ import EditIcon from '@mui/icons-material/Edit'
 import Chip from '@mui/material/Chip'
 import Stack from '@mui/material/Stack'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import type { TariffPlanResponse, TariffComponentResponse } from '../../../contracts/generated/dashboards'
 import { TariffComponentDialog } from './TariffComponentDialog'
 import { componentTypeLabel } from '../tariffVariableKinds'
@@ -24,7 +23,6 @@ interface TariffComponentsEditorProps {
 }
 
 export function TariffComponentsEditor({ plan }: TariffComponentsEditorProps) {
-  const queryClient = useQueryClient()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingComponent, setEditingComponent] = useState<TariffComponentResponse | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<TariffComponentResponse | null>(null)
@@ -34,7 +32,6 @@ export function TariffComponentsEditor({ plan }: TariffComponentsEditorProps) {
     mutationFn: (componentId: string) => apiClient.utility.tariffs.deleteComponent(plan.id, componentId),
     onSuccess: () => {
       setActionError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
     },
     onError: (e) => setActionError(`Could not delete the component: ${e instanceof Error ? e.message : String(e)}`),
   })

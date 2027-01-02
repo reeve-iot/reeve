@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { RediscoveryJobResponse } from '../../../contracts/generated/devices'
 import { apiClient } from '../../../lib/api'
@@ -30,7 +30,6 @@ function isFatalPollError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)
 }
 
-const REVALIDATION_GIVE_UP_MS = 10 * 60_000
 const POLL_BACKOFF_CEILING_MS = 15_000
 
 function progressOf(job: RediscoveryJobResponse | undefined, starting: boolean): { label: string; step: number; value: number } {
@@ -69,10 +68,6 @@ export function useRediscovery({ deviceSourceId, logicalDeviceId, pollIntervalMs
       const failing = query.state.status === 'error'
       const backoff = Math.min(pollIntervalMs * 4 * Math.max(1, query.state.fetchFailureCount), POLL_BACKOFF_CEILING_MS)
       if (!current || phase === 'redescribing') return failing ? backoff : pollIntervalMs
-      const appliedAt = Date.parse(current.updatedAtUtc ?? '') || Date.now()
-      if (phase === 'applied' && current.revalidation === 'pending' && Date.now() - appliedAt < REVALIDATION_GIVE_UP_MS) {
-        return failing ? backoff : pollIntervalMs * 3
-      }
       return false
     },
     staleTime: 0,
@@ -82,14 +77,6 @@ export function useRediscovery({ deviceSourceId, logicalDeviceId, pollIntervalMs
   const pollLost = jobQuery.isError && isFatalPollError(jobQuery.error)
 
   const applied = phase === 'applied'
-  const revalidation = job?.revalidation ?? null
-  useEffect(() => {
-    if (!applied) return
-    void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.logicalDevices.detail(logicalDeviceId) })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.modelFindingsForDevice(logicalDeviceId) })
-  }, [applied, revalidation, logicalDeviceId, queryClient])
 
   const eventId = applied ? job?.modelEventId ?? null : null
   const eventsQuery = useQuery({

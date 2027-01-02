@@ -17,8 +17,6 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
-import { queryKeys } from '../../lib/queryKeys'
 import type {
   BlueprintInputDefinition,
   BlueprintInputValue,
@@ -106,10 +104,6 @@ export function InstallBlueprintDialog({
       return apiClient.blueprints.installBlueprintWithInputs(repoId, blueprintId, req)
     },
     onSuccess: (res) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprints() })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
       setInstalled(res)
     },
     onError: (error: unknown) => {
