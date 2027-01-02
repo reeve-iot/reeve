@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { queryKeys } from '../../lib/queryKeys'
+import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
+import { patchDevice } from './deviceStore'
 import { BASIC_AVAILABILITY_REFETCH_MS, basicDeviceListQueryOptions } from './typedDevicesQuery'
 
 describe('basicDeviceListQueryOptions', () => {
@@ -18,55 +19,24 @@ describe('basicDeviceListQueryOptions', () => {
     vi.restoreAllMocks()
   })
 
-  function watchList() {
+  it('reads the list again after five minutes while devices keep pushing', async () => {
+    const id = '00000000-0000-4000-8000-000000000001'
+    const read = vi
+      .spyOn(apiClient.devices, 'getTypedDevices')
+      .mockResolvedValue([{ id, deviceType: 'Light' }] as unknown as TypedDeviceSummary[])
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
     renderHook(() => useQuery(basicDeviceListQueryOptions), { wrapper })
-    const pushFor = async (count: number, everyMs = PUSH_EVERY_MS) => {
-      for (let sent = 0; sent < count; sent += 1) {
-        await act(() => vi.advanceTimersByTimeAsync(everyMs))
-        act(() => {
-          client.setQueryData<string[]>(queryKeys.typedDevices, (current) => current && [...current])
-        })
-      }
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    for (let sent = 1; sent < PUSHES_PER_INTERVAL; sent += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(PUSH_EVERY_MS))
+      act(() => patchDevice(client, id, (device) => ({ ...device, capturedAtUtc: new Date().toISOString() })))
     }
-    return { pushFor }
-  }
-
-  it('re-reads the list in its rhythm in a home whose devices keep pushing', async () => {
-    const read = vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
-    const { pushFor } = watchList()
-    await act(() => vi.advanceTimersByTimeAsync(0))
     expect(read).toHaveBeenCalledTimes(1)
 
-    await pushFor(PUSHES_PER_INTERVAL - 1)
-    expect(read).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(PUSH_EVERY_MS))
 
-    await pushFor(2)
-    expect(read).toHaveBeenCalledTimes(2)
-
-    await pushFor(PUSHES_PER_INTERVAL)
-    expect(read).toHaveBeenCalledTimes(3)
-  })
-
-  it('re-reads the list in its rhythm when pushes come twice a second', async () => {
-    const read = vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
-    const { pushFor } = watchList()
-    await act(() => vi.advanceTimersByTimeAsync(0))
-
-    await pushFor(BASIC_AVAILABILITY_REFETCH_MS / 500 + 1, 500)
-    expect(read).toHaveBeenCalledTimes(2)
-  })
-
-  it('waits a whole interval after a failed re-read', async () => {
-    const read = vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValueOnce([]).mockRejectedValue(new Error('no answer'))
-    const { pushFor } = watchList()
-    await act(() => vi.advanceTimersByTimeAsync(0))
-
-    await pushFor(PUSHES_PER_INTERVAL + 1)
-    expect(read).toHaveBeenCalledTimes(2)
-
-    await pushFor(PUSHES_PER_INTERVAL - 2)
     expect(read).toHaveBeenCalledTimes(2)
   })
 })

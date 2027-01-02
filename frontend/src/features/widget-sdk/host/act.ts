@@ -23,7 +23,8 @@ type DeviceCommandAction = Extract<Action, { kind: 'deviceCommand' }>
 async function criticalScope(client: QueryClient, deviceId: string): Promise<CriticalScope> {
   const options = deviceQueryOptions(deviceId)
   try {
-    const cached = client.getQueryData<Device>(options.queryKey)
+    const held = client.getQueryState<Device>(options.queryKey)
+    const cached = held?.isInvalidated && held.fetchStatus === 'idle' ? undefined : held?.data
     const device = cached?.availabilityDescriptor ? cached : await client.query(options)
     return { deviceName: device.friendlyName, capabilities: device.availabilityDescriptor?.capabilities ?? [] }
   } catch {

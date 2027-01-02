@@ -273,6 +273,60 @@ describe('one entry per device', () => {
     expect(cachedDevice(queryClient, lamp)?.lastEvent).toBeUndefined()
   })
 
+  it('reads details older than half a minute again on opening, although pushes came in between', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-08-17T10:00:00Z'))
+    await queryClient.query(deviceQueryOptions(lamp))
+    vi.setSystemTime(new Date('2026-08-17T10:00:40Z'))
+    patchDevice(queryClient, lamp, (device) => ({ ...device, canonicalState: on }))
+    backend.details.set(lamp, detail(lamp, { friendlyName: 'Read again' }))
+
+    const { result } = renderHook(() => useQuery(deviceQueryOptions(lamp)), { wrapper })
+
+    await waitFor(() => expect(result.current.data?.friendlyName).toBe('Read again'))
+    vi.useRealTimers()
+  })
+
+  it('shows a device again once a push follows a failed read of it', async () => {
+    await queryClient.query(deviceQueryOptions(lamp))
+    server.use(http.get('/api/devices/bulk', () => new HttpResponse(null, { status: 500 })))
+    await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(lamp), exact: true, refetchType: 'none' })
+    await expect(queryClient.query(deviceQueryOptions(lamp))).rejects.toThrow()
+
+    patchDevice(queryClient, lamp, (device) => ({ ...device, canonicalState: on }))
+
+    expect(queryClient.getQueryState(queryKeys.typedDevice(lamp))).toMatchObject({
+      status: 'success',
+      error: null,
+      isInvalidated: true,
+    })
+  })
+
+  it('keeps the failure of a device that has no details, whatever is pushed', async () => {
+    await queryClient.query(deviceListQueryOptions)
+    server.use(http.get('/api/devices/bulk', () => new HttpResponse(null, { status: 500 })))
+    await expect(queryClient.query(deviceQueryOptions(lamp))).rejects.toThrow()
+
+    patchDevice(queryClient, lamp, (device) => ({ ...device, canonicalState: on }))
+
+    expect(queryClient.getQueryState(queryKeys.typedDevice(lamp))?.status).toBe('error')
+  })
+
+  it('keeps a push over an older single read that was under way when the list created the entry', async () => {
+    const single = held(() => [detail(lamp)])
+    server.use(http.get('/api/devices/bulk', single.resolve))
+    renderHook(() => useDataHub())
+    const read = queryClient.query(deviceQueryOptions(lamp))
+    await queryClient.query(deviceListQueryOptions)
+
+    push('deviceStateChanged', statePush(lamp, '2026-08-17T11:00:00Z'))
+    single.release()
+    await read
+    await settleQueries(queryClient)
+
+    expect(cachedDevice(queryClient, lamp)).toMatchObject({ canonicalState: on, details: { state: { raw: 'on' } } })
+  })
+
   it('applies a patch again after a read under way of the device', async () => {
     const single = held(() => [detail(lamp)])
     server.use(http.get('/api/devices/bulk', single.resolve))

@@ -1,4 +1,4 @@
-import { notifyManager, queryOptions, type FetchStatus, type QueryClient } from '@tanstack/react-query'
+import { notifyManager, queryOptions, type QueryClient } from '@tanstack/react-query'
 import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
@@ -20,6 +20,8 @@ export function fillDevices(client: QueryClient, devices: readonly TypedDeviceSu
   })
 }
 
+export const BASIC_AVAILABILITY_REFETCH_MS = 5 * 60_000
+
 export const deviceListQueryOptions = queryOptions({
   queryKey: queryKeys.typedDevices,
   queryFn: async ({ client, signal }) => {
@@ -27,22 +29,10 @@ export const deviceListQueryOptions = queryOptions({
     if (!signal.aborted) fillDevices(client, devices)
     return devices.map((device) => device.id)
   },
+  staleTime: BASIC_AVAILABILITY_REFETCH_MS,
 })
-
-export const BASIC_AVAILABILITY_REFETCH_MS = 5 * 60_000
-
-const READ_AT_ONCE_MS = 1
-
-const lastReadSeenAt = new WeakMap<object, number>()
-
-function untilNextRead(query: { state: { fetchStatus: FetchStatus } }): number {
-  const now = Date.now()
-  const seenAt = query.state.fetchStatus === 'idle' ? (lastReadSeenAt.get(query) ?? now) : now
-  lastReadSeenAt.set(query, seenAt)
-  return Math.max(READ_AT_ONCE_MS, seenAt + BASIC_AVAILABILITY_REFETCH_MS - now)
-}
 
 export const basicDeviceListQueryOptions = {
   ...deviceListQueryOptions,
-  refetchInterval: untilNextRead,
+  refetchInterval: BASIC_AVAILABILITY_REFETCH_MS,
 }

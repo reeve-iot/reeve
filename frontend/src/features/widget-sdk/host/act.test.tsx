@@ -16,6 +16,7 @@ import { useCommandFailureStore } from '../../devices/commandFailures'
 import { resolveDeviceCommandTarget } from '../../devices/commandTarget'
 import { CriticalCommandDeclinedError } from '../../devices/critical/criticalCommandDeclined'
 import { answerCriticalConfirmation, useCriticalConfirmationStore } from '../../devices/critical/criticalConfirmation'
+import { deviceQueryOptions } from '../../devices/joinedDeviceRead'
 import { widgetHostFor } from './widgetHost'
 
 function guid(index: number): string {
@@ -260,20 +261,37 @@ describe('where the criticality of a device comes from', () => {
   })
 
   it.each([
-    ['a single read', () => seedDevice(queryClient, cachedDetail(critical, true))],
-    ['the list', () => seedDevices(queryClient, [cachedDetail(critical, true)])],
-  ])('asks once from an invalidated entry filled by %s and reads nothing', async (_name, seed) => {
+    ['a single read', () => seedDevice(queryClient, { ...detail(critical), availabilityDescriptor: detail(plain).availabilityDescriptor })],
+    ['the list', () => seedDevices(queryClient, [{ ...detail(critical), availabilityDescriptor: detail(plain).availabilityDescriptor }])],
+  ])('reads an invalidated entry filled by %s again and asks when the capability became critical', async (_name, seed) => {
     seed()
     await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, refetchType: 'none' })
-    backend.unreadable = true
 
-    const sent = host().act(typed(critical))
-    await answer('Send')
-    await sent
+    const sent = outcome(host().act(typed(critical)))
+    await answer('Cancel')
 
-    expect(dialogs).toBe(1)
-    expect(backend.reads).toEqual([])
-    expect(backend.commands).toHaveLength(1)
+    expect((await sent).error).toBeInstanceOf(CriticalCommandDeclinedError)
+    expect(backend.reads).toEqual([[critical]])
+    expect(backend.commands).toEqual([])
+  })
+
+  it('sends from an invalidated entry without waiting for the read already under way', async () => {
+    seedDevice(queryClient, detail(plain))
+    await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, refetchType: 'none' })
+    server.use(
+      http.get('/api/devices/bulk', ({ request }) => {
+        backend.reads.push(new URL(request.url).searchParams.getAll('ids'))
+        return new Promise<never>(() => {})
+      }),
+    )
+    void queryClient.query(deviceQueryOptions(plain)).catch(() => {})
+    await vi.waitFor(() => expect(backend.reads).toEqual([[plain]]))
+
+    await host().act(typed(plain))
+
+    expect(backend.commands.map((command) => command.id)).toEqual([plain])
+    expect(backend.reads).toEqual([[plain]])
+    await queryClient.cancelQueries()
   })
 
   it('asks when no cached entry carries a descriptor and the device cannot be read', async () => {

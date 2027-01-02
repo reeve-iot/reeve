@@ -75,15 +75,16 @@ export function isDeviceEntry(query: Query): boolean {
   return query.queryKey.length === 2 && query.queryKey[0] === queryKeys.typedDevices[0]
 }
 
-export function writeDevice(query: Query<Device>, next: Device, updatedAt?: number): void {
+export function writeDevice(query: Query<Device>, next: Device): void {
   const current = query.state.data
   if (current === undefined) {
-    query.setData(next)
+    query.setData(next, { manual: true })
     return
   }
   const shared = replaceEqualDeep(current, next)
-  if (shared === current) return
-  query.setState(updatedAt === undefined ? { data: shared } : { data: shared, dataUpdatedAt: updatedAt })
+  const recovered = query.state.status === 'error' && next.details !== undefined
+  if (shared === current && !recovered) return
+  query.setState(recovered ? { data: shared, error: null, status: 'success' } : { data: shared })
 }
 
 interface ReadUnderWay {
@@ -121,7 +122,7 @@ function findList(client: QueryClient) {
 function applyToEntry(client: QueryClient, id: string, update: (device: Device) => Device): void {
   const query = findDevice(client, id)
   const current = query?.state.data
-  if (query && current) writeDevice(query, update(current), Date.now())
+  if (query && current) writeDevice(query, update(current))
 }
 
 export function patchDevice(client: QueryClient, id: string, update: (device: Device) => Device): void {
