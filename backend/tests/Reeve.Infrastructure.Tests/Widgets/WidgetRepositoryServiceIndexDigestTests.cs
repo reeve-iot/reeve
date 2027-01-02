@@ -2,6 +2,7 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Configuration;
@@ -125,6 +126,18 @@ public sealed class WidgetRepositoryServiceIndexDigestTests : IDisposable
         repo.LastSyncError.Should().NotBeNull();
         await ociClient.DidNotReceive().GetPluginDescriptorAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
         await ociClient.DidNotReceive().PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_widget_repository_the_registry_does_not_have_is_a_sync_error()
+    {
+        OciReference.TryParse($"{Url}:{Tag}", out var reference).Should().BeTrue();
+        ociClient.ListTagsAsync(Url, Arg.Any<string?>(), Arg.Any<CancellationToken>()).ThrowsAsync(new OciRepositoryNotFoundException(reference));
+
+        var act = () => Service().SyncRepositoryInternalAsync(repo, CancellationToken.None);
+
+        await act.Should().ThrowAsync<OciRepositoryNotFoundException>();
+        repo.LastSyncError.Should().Contain($"'{Url}' was not found");
     }
 
     [Theory]

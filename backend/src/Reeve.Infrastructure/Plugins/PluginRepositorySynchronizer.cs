@@ -275,7 +275,7 @@ internal sealed partial class PluginRepositorySynchronizer(
     {
         var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
 
-        var tags = await ociClient.ListTagsAsync(repo.Slug, token, cancellationToken);
+        var tags = await ListOciTagsAsync(repo.Slug, token, cancellationToken);
         var ordered = tags
             .Select(t => (Tag: t, Parsed: Reeve.PluginPackaging.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.PluginPackaging.SemVer?)null))
             .OrderByDescending(x => x.Parsed.HasValue)
@@ -300,6 +300,18 @@ internal sealed partial class PluginRepositorySynchronizer(
         finally
         {
             LogInvalidOciTags(repo.Slug, walk);
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> ListOciTagsAsync(string slug, string? token, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ociClient.ListTagsAsync(slug, token, cancellationToken);
+        }
+        catch (Reeve.Application.Repositories.OciRepositoryNotFoundException ex)
+        {
+            throw new PluginInstallFailedException(PluginRepositoryService.RepositoryNotOnHostCode, ex.Message);
         }
     }
 
