@@ -339,7 +339,7 @@ export default function WorkloadOrchestratorSettingsPage() {
   })
 
   const savingProvider = providerMutation.isPending ? providerMutation.variables : null
-  const loadError = (settingsQuery.error instanceof Error ? settingsQuery.error : null) ?? settingsParseError
+  const loadError = (settingsQuery.isError && settingsQuery.error instanceof Error ? settingsQuery.error : null) ?? settingsParseError
 
   return (
     <IntegrationsPageShell

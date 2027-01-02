@@ -378,7 +378,7 @@ export function OidcIntegrationPage() {
     <IntegrationsPageShell
       title="OpenID Connect single sign-on"
       subtitle="Federate sign-in to Authentik, Authelia, and other standards-compliant issuers."
-      error={integrationsQuery.error}
+      error={integrationsQuery.isError ? integrationsQuery.error : null}
       onRetry={integrationsQuery.refetch}
       canManage={canManageIntegrations}
     >
