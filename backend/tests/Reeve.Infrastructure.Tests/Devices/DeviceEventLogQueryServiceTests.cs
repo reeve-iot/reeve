@@ -90,6 +90,20 @@ public sealed class DeviceEventLogQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Events_of_one_device_are_only_its_own_and_only_for_who_may_see_it()
+    {
+        var shown = Guid.NewGuid();
+        var hidden = Guid.NewGuid();
+        await SeedAsync(
+            Event(shown, "button.singleClick", Now),
+            Event(hidden, "button.hold", Now.AddMinutes(1)));
+        AccessibleFilter(device => device.Id == shown);
+
+        (await _sut.GetRecentEventsAsync(CallerId, shown)).Select(e => e.EventType).Should().Equal("button.singleClick");
+        (await _sut.GetRecentEventsAsync(CallerId, hidden)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_device_scoped_token_reads_only_the_events_of_its_devices_even_when_it_names_another()
     {
         var inScope = Guid.NewGuid();

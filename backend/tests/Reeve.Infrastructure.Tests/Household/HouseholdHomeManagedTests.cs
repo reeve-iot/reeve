@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -24,7 +25,7 @@ public sealed class HouseholdHomeManagedTests
         new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options),
         NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
         _authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
-        homeConfig, Substitute.For<ICurrentUserAccessor>(), new RecordingDefinitionAnnouncer());
+        homeConfig, Substitute.For<ICurrentUserAccessor>(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options)));
 
     [Fact]
     public async Task Changing_the_settings_of_a_managed_home_is_refused()

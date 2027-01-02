@@ -31,7 +31,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     public async Task<ActionResult<IReadOnlyList<DeviceModelFindingDto>>> GetModelFindings(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId)) return Unauthorized();
-        try { await deviceService.GetTypedDeviceAsync(userId, id, cancellationToken); }
+        try { await deviceService.EnsureDeviceViewableAsync(userId, id, cancellationToken); }
         catch (DeviceNotFoundException) { return NotFound(); }
         var items = await findingQuery.ReadForDeviceAsync(id, cancellationToken);
         var visibleObjects = new HashSet<(string Type, Guid Id)>();

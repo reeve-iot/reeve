@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared.Fakes;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Changes;
@@ -36,7 +37,7 @@ public sealed class HouseholdServiceTests
         ICurrentUserAccessor? caller = null)
     {
         authService ??= Substitute.For<IAuthorizationService>().SeeingEveryDevice();
-        return new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), caller ?? TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
+        return new HouseholdService(dbContext, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), caller ?? TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
     }
 
     private static HouseholdService CreateServiceWithNotifier(
@@ -49,7 +50,7 @@ public sealed class HouseholdServiceTests
         return new HouseholdService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext),
-            TestDeviceAccess.SessionCaller(), DeviceDefinitions.Announcer(dbContext, notifier));
+            TestDeviceAccess.SessionCaller(), DeviceDefinitions.Announcer(dbContext, notifier), StoredViews.Devices(dbContext));
     }
 
     [Fact]
@@ -62,7 +63,7 @@ public sealed class HouseholdServiceTests
         var service = new HouseholdService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<IAuthorizationService>(), new TestClock(DateTimeOffset.UtcNow),
-            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
 
         await service.UpdateHomeSettingsAsync(Guid.NewGuid(), new UpdateHomeSettingsRequest("Europe/Warsaw", 52.2, 21.0, 150));
         await service.UpdateHomeLocationAsync(Guid.NewGuid(), new UpdateHomeLocationRequest(40.7, -74.0, 80));
@@ -84,7 +85,7 @@ public sealed class HouseholdServiceTests
         var service = new HouseholdService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), authorization, new TestClock(DateTimeOffset.UtcNow),
-            Options.Create(new BabyMonitorOptions()), HomeConfigs.Managed(declared), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Managed(declared), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer(), StoredViews.Devices(dbContext));
 
         var home = await service.GetHomeAsync(Guid.NewGuid());
         var settings = () => service.UpdateHomeSettingsAsync(Guid.NewGuid(), new UpdateHomeSettingsRequest("Europe/Warsaw", 1, 2, 150));
