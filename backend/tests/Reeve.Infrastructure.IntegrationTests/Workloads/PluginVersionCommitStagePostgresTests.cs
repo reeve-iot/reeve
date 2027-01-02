@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads;
@@ -154,7 +155,8 @@ public sealed class PluginVersionCommitStagePostgresTests
         await db.SaveAllAsync();
 
         await new PluginVersionCommitStage(
-                ScopeFactoryForTests.Handing(db), Substitute.For<IPluginArtifactRetention>(), new TestClock(Now),
+                ScopeFactoryForTests.Handing(db, (typeof(IBusinessEvents), Substitute.For<IBusinessEvents>())),
+                Substitute.For<IPluginArtifactRetention>(), new TestClock(Now),
                 NullLogger<PluginVersionCommitStage>.Instance)
             .UpAsync(
                 new WorkloadUpdateStageContext

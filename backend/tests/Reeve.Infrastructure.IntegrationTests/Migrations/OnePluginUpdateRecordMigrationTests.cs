@@ -11,6 +11,7 @@ using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -391,7 +392,8 @@ public sealed class OnePluginUpdateRecordMigrationTests
         var repositoryId = await db.PluginInstallations.AsNoTracking()
             .Select(row => row.RepositoryId).SingleAsync(TestContext.Current.CancellationToken);
         return await new PluginVersionCommitStage(
-                ScopeFactoryForTests.Handing(db), Substitute.For<IPluginArtifactRetention>(), new TestClock(Started),
+                ScopeFactoryForTests.Handing(db, (typeof(IBusinessEvents), Substitute.For<IBusinessEvents>())),
+                Substitute.For<IPluginArtifactRetention>(), new TestClock(Started),
                 NullLogger<PluginVersionCommitStage>.Instance)
             .UpAsync(
                 new WorkloadUpdateStageContext

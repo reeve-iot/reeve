@@ -195,6 +195,7 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
 
             services.AddActiveSourceSwitches();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
+            services.AddSingleton(Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton<TelemetryLastValues>();
         });
