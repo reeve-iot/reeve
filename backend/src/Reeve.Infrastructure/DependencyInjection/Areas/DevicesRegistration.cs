@@ -100,7 +100,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IDeviceReferenceSource, Reeve.Infrastructure.Utility.UtilityMeterReferenceSource>();
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         services.AddScoped<IDeviceModelAlerts, DeviceModelAlerts>();
-        services.AddScoped<ObjectFindings>();
+        services.AddScoped<IObjectFindings, ObjectFindings>();
         services.AddScoped<BrokenDependencyAlerts>();
         services.AddScoped<DisabledAutomationAlerts>();
         services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");

@@ -25,7 +25,7 @@ public sealed class SceneActivationBypassRoutingTests
         var deviceService = SceneDispatchScopes.DeliveringDeviceService();
         var privileged = SceneDispatchScopes.DeliveringPrivilegedDispatcher();
         var service = new SceneService(dbContext, Clock, deviceService, Substitute.For<IAuditWriter>(),
-            modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, privileged, Substitute.For<ICommandAssignmentPreflight>()));
+            findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, privileged, Substitute.For<ICommandAssignmentPreflight>()));
         return (service, deviceService, privileged);
     }
 
@@ -143,7 +143,7 @@ public sealed class SceneActivationBypassRoutingTests
             .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>([]));
         var service = new SceneService(dbContext, Clock, deviceService, Substitute.For<IAuditWriter>(),
-            modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<IPrivilegedDeviceCommandDispatcher>(), preflight));
 
@@ -198,7 +198,7 @@ public sealed class SceneActivationBypassRoutingTests
             .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>([]));
         var service = new SceneService(dbContext, Clock, deviceService, Substitute.For<IAuditWriter>(),
-            modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<IPrivilegedDeviceCommandDispatcher>(), preflight));
 
@@ -240,7 +240,7 @@ public sealed class SceneActivationBypassRoutingTests
             .Returns(ci => Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>(
                 ci.ArgAt<LogicalDevice>(1).Id == deviceA ? [new RefusedCommandAssignment(0, "refused", null)] : []));
         var service = new SceneService(dbContext, Clock, deviceService, Substitute.For<IAuditWriter>(),
-            modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<IPrivilegedDeviceCommandDispatcher>(), preflight));
 

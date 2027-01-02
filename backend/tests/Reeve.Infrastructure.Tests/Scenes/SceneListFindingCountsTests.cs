@@ -24,7 +24,7 @@ public sealed class SceneListFindingCountsTests : IDisposable
 
     public SceneListFindingCountsTests() => sut = new SceneService(
         db, Substitute.For<ISystemClock>(), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
-        modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), modelFindingQuery: findings,
+        findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: findings,
         scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
 
     public void Dispose() => db.Dispose();

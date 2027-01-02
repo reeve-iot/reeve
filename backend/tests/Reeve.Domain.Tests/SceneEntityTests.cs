@@ -149,19 +149,6 @@ public sealed class SceneEntityTests
     }
 
     [Fact]
-    public void Scene_ClearDeviceActions_removes_all_actions()
-    {
-        var sceneId = Guid.NewGuid();
-        var scene = new Scene(sceneId, "Scene", null, null, null, true, Guid.NewGuid(), DateTimeOffset.UtcNow);
-        scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), sceneId, Guid.NewGuid(), "state", "{}", DateTimeOffset.UtcNow));
-        scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), sceneId, Guid.NewGuid(), "brightness", "{}", DateTimeOffset.UtcNow));
-
-        scene.ClearDeviceActions();
-
-        scene.DeviceActions.Should().BeEmpty();
-    }
-
-    [Fact]
     public void Scene_lists_its_actions_in_the_order_they_were_added_whatever_their_ids()
     {
         var sceneId = Guid.NewGuid();
@@ -178,20 +165,6 @@ public sealed class SceneEntityTests
 
         scene.OrderedDeviceActions.Select(action => action.CapabilityKey).Should().Equal(
             "light.isOn", "light.colorTemperature", "light.color", "light.effect");
-    }
-
-    [Fact]
-    public void Scene_restarts_its_order_after_the_actions_are_cleared()
-    {
-        var sceneId = Guid.NewGuid();
-        var scene = new Scene(sceneId, "Scene", null, null, null, true, Guid.NewGuid(), DateTimeOffset.UtcNow);
-        scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), sceneId, Guid.NewGuid(), "light.isOn", "{}", DateTimeOffset.UtcNow));
-        scene.ClearDeviceActions();
-
-        scene.AddDeviceAction(new SceneDeviceAction(new Guid("00000000-0000-0000-0000-000000000009"), sceneId, Guid.NewGuid(), "light.brightness", "{}", DateTimeOffset.UtcNow));
-        scene.AddDeviceAction(new SceneDeviceAction(new Guid("00000000-0000-0000-0000-000000000001"), sceneId, Guid.NewGuid(), "light.isOn", "{}", DateTimeOffset.UtcNow));
-
-        scene.OrderedDeviceActions.Select(action => action.CapabilityKey).Should().Equal("light.brightness", "light.isOn");
     }
 
     [Fact]

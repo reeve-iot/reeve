@@ -63,6 +63,15 @@ public sealed class Scene
         UpdatedAtUtc = updatedAtUtc;
     }
 
+    public bool HasDetails(string name, string? description, string? icon, string? color, bool isEnabled,
+        bool bypassExecutorPermissions) =>
+        Name == NormalizeRequired(name, nameof(name))
+        && Description == NormalizeOptional(description)
+        && Icon == NormalizeOptional(icon)
+        && Color == NormalizeOptional(color)
+        && IsEnabled == isEnabled
+        && BypassExecutorPermissions == bypassExecutorPermissions;
+
     public void SetEnabled(bool enabled, DateTimeOffset updatedAtUtc)
     {
         IsEnabled = enabled;
@@ -95,9 +104,18 @@ public sealed class Scene
         deviceActions.RemoveAll(a => a.Id == actionId);
     }
 
-    public void ClearDeviceActions()
+    public void ArrangeDeviceActions(IReadOnlyList<SceneDeviceAction> ordered)
     {
+        if (ordered.Any(action => action.SceneId != Id))
+        {
+            throw new ArgumentException("Action does not belong to this scene.", nameof(ordered));
+        }
         deviceActions.Clear();
+        for (var position = 0; position < ordered.Count; position++)
+        {
+            ordered[position].Position = position;
+            deviceActions.Add(ordered[position]);
+        }
     }
 
     private static string NormalizeRequired(string value, string paramName)

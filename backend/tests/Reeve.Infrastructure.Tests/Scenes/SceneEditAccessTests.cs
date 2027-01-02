@@ -61,7 +61,7 @@ public sealed class SceneEditAccessTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         sut = new SceneService(db, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
-            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelFindingQuery>(),
+            Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), Substitute.For<IDeviceModelFindingQuery>(),
             Substitute.For<IServiceScopeFactory>(), authorizationService: access, currentUser: currentUser);
     }
 

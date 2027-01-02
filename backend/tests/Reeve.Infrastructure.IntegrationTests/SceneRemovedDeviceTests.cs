@@ -21,7 +21,7 @@ public sealed class SceneRemovedDeviceTests
 
     private static SceneService Service(Persistence.ReeveDbContext db) =>
         new(db, new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
-            modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
+            findings: Substitute.For<IObjectFindings>(), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
 
     private static async Task<(Guid SceneId, Guid KeptDevice, Guid RemovedDevice)> SceneWithOneRemovedDeviceAsync(Persistence.ReeveDbContext db)

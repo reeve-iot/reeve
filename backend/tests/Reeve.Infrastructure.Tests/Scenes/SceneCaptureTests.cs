@@ -240,7 +240,7 @@ public sealed class SceneCaptureTests
 
         return new SceneService(
             CreateDb(), Substitute.For<ISystemClock>(), deviceService, Substitute.For<IAuditWriter>(),
-            modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
     }

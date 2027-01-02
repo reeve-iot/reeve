@@ -682,7 +682,7 @@ public sealed class SceneActivationCanonicalCommandTests
             var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
             SceneService = new SceneService(countsEveryStatement ? CreateSiblingContext(dbContext) : dbContext, clock, Substitute.For<IDeviceService>(), Audit,
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), logger: Logger,
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), logger: Logger,
                 scopeFactory: scopeFactory, modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>());
         }
 

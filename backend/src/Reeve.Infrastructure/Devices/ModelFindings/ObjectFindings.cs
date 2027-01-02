@@ -6,8 +6,10 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Devices.ModelFindings;
 
-public sealed class ObjectFindings(ReeveDbContext db, IBusinessEvents events)
+public sealed class ObjectFindings(ReeveDbContext db, IBusinessEvents events) : IObjectFindings
 {
+    public Task LockAsync(CancellationToken cancellationToken) => DeviceModelLock.TakeAsync(db, cancellationToken);
+
     public async Task<IReadOnlyList<FindingObject>> SettleAsync(IReadOnlyCollection<FindingObject> objects,
         IReadOnlyCollection<DeviceReference> references, DateTimeOffset now, CancellationToken cancellationToken)
     {

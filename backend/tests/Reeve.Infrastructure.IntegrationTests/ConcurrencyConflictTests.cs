@@ -102,7 +102,7 @@ public sealed class ConcurrencyConflictTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -122,7 +122,7 @@ public sealed class ConcurrencyConflictTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var deviceService = Substitute.For<IDeviceService>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new SceneService(dbContext, clock, deviceService, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var service = new SceneService(dbContext, clock, deviceService, auditWriter, findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
 
@@ -150,8 +150,8 @@ public sealed class ConcurrencyConflictTests
         var userId = Guid.NewGuid();
         db1.SeedUser(userId);
 
-        var svc1 = new SceneService(db1, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
-        var svc2 = new SceneService(db2, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var svc1 = new SceneService(db1, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        var svc2 = new SceneService(db2, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
 
         var t1 = svc1.CreateSceneAsync(userId, new CreateSceneRequest("Party Mode", null, null, null, true, []));
         var t2 = svc2.CreateSceneAsync(userId, new CreateSceneRequest("Party Mode", null, null, null, true, []));
