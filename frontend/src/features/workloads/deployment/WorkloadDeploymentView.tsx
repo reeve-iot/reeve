@@ -21,6 +21,9 @@ import { WorkloadParameterEditForm } from './WorkloadParameterEditForm'
 import { WorkloadUpdateBanner } from './WorkloadUpdateBanner'
 import { sortInstancesWorstFirst } from './workloadState'
 import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from './deploymentErrors'
+import { queryClient } from '../../../lib/queryClient'
+import { markForSeeding, useSeedQuery } from '../../../lib/useSeedQuery'
+import { RetryButton } from '../../../components/RetryButton'
 import type { OnReviewUpdate } from './updateReviewSeam'
 import type { WorkloadForgetResponse, WorkloadInstanceSummary, WorkloadPluginHealth } from '../../../contracts/generated/workloads'
 
@@ -149,6 +152,7 @@ function ParameterEditSection({
             <Box key={instance.id}>
               {index > 0 ? <Divider sx={{ my: 1 }} /> : null}
               <WorkloadParameterEditRow
+                moduleInstanceId={moduleInstanceId}
                 instance={instance}
                 manifestJson={manifestJson}
                 canApprove={canApprove}
@@ -162,10 +166,12 @@ function ParameterEditSection({
 }
 
 function WorkloadParameterEditRow({
+  moduleInstanceId,
   instance,
   manifestJson,
   canApprove,
 }: {
+  moduleInstanceId: string
   instance: WorkloadInstanceSummary
   manifestJson: string | null
   canApprove: boolean
@@ -174,6 +180,13 @@ function WorkloadParameterEditRow({
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+
+  const startingQuery = useSeedQuery({
+    queryKey: workloadQueryKeys.list(moduleInstanceId),
+    queryFn: ({ signal }) => apiClient.workloads.list(moduleInstanceId, signal),
+    enabled: open,
+  })
+  const starting = startingQuery.data?.instances.find((candidate) => candidate.id === instance.id)
 
   const detailQuery = useQuery({
     queryKey: workloadQueryKeys.detail(instance.id),
@@ -187,6 +200,7 @@ function WorkloadParameterEditRow({
     mutationFn: (parameters: Record<string, string | null>) =>
       apiClient.workloads.updateParameters(instance.id, { parameters }),
     onSuccess: () => {
+      markForSeeding(queryClient, workloadQueryKeys.list(moduleInstanceId))
       setError(null)
       setSaved(true)
     },
@@ -201,7 +215,7 @@ function WorkloadParameterEditRow({
   })
 
   const currentValues: Record<string, string> = {}
-  for (const [key, value] of Object.entries(instance.resolvedParameters ?? {})) {
+  for (const [key, value] of Object.entries(starting?.resolvedParameters ?? {})) {
     currentValues[key] = value ?? ''
   }
 
@@ -226,7 +240,13 @@ function WorkloadParameterEditRow({
 
       <Collapse in={open} unmountOnExit>
         <Divider sx={{ my: 1.5 }} />
-        {manifestJson ? (
+        {startingQuery.isError ? (
+          <Alert severity="error" action={<RetryButton onRetry={startingQuery.refetch} />}>
+            {startingQuery.error?.message}
+          </Alert>
+        ) : !starting ? (
+          <CircularProgress size={18} />
+        ) : manifestJson ? (
           <Stack spacing={1.5}>
             <WorkloadParameterEditForm
               manifestJson={manifestJson}
