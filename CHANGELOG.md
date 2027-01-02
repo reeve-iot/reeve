@@ -19,8 +19,8 @@ Added:
   of the same name, follows a merge, and reaches a device whose name cannot be written
   ([names and ids](docs/reference/helpers.md#names-and-ids)).
 - **The helper editor picks values by name.** *Insert value* and the typing suggestions cover
-  devices that share a name, names that cannot be written, and helpers of devices; a standalone helper is written by its
-  name. The current names are shown under the field ([the expression editor](docs/reference/helpers.md#the-expression-editor)).
+  devices that share a name, names that cannot be written, and helpers of devices. They write the id, and the field shows
+  the current name in its place ([the expression editor](docs/reference/helpers.md#the-expression-editor)).
 - **An alert when a smoke, carbon monoxide or gas sensor is unreachable.** After 10 minutes without a working source it
   names the sensor and its room, and it resolves when the sensor answers again. It is not raised for a plugin you
   disabled.
