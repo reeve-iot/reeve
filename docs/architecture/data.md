@@ -418,8 +418,9 @@ hard-deleted only through `LogicalDeviceRemoval`
   so they are removed and recreated under the target inside the same unit of work; the target wins any collision
   by construction, and a concurrent colliding write becomes a conflict response.
 - Deleting a plugin instance hard-deletes every logical device whose sources all belong to that instance,
-  with its command logs, scene actions, cloud exposures and per-device access overrides. The [history
-  sweep](#device-history-sweep) finds what is left. A device that also has a source from another plugin only loses that source. Removing the last instance of
+  with its command logs, cloud exposure and per-device access overrides
+  ([deleting a plugin instance](#deleting-a-plugin-instance)). The [history sweep](#device-history-sweep) finds what
+  is left. A device that also has a source from another plugin only loses that source. Removing the last instance of
   a plugin type also drops the recorded consent grant, so a re-install asks again and a hijacked plugin cannot
   reuse an old grant.
 - Uninstalling the plugin type cascades none of this. It is refused while any instance exists, and removes
@@ -445,6 +446,24 @@ These rows have no foreign key that removes them. A write that adds a folder, a 
 identity locks the user row first, so it cannot add one for a user who is gone.
 
 The audit log and the records of who created, installed or ran something keep the user's id.
+
+### Deleting a plugin instance
+
+The instance is marked Deleting and disabled, and its workloads are torn down. A delete that stops before the teardown
+is confirmed stays Deleting, shows its cause and is finished by deleting again. The next transaction removes the
+instance row with its status, cache, settings, sign-in tokens and, with the last instance of a development build, the
+grant and consent. Alerts, alert suppressions and queued deliveries go by foreign key. It raises
+`plugins.instance-removed`, and each following domain changes its own rows in its own transaction
+([business events](cluster.md#business-events)), in any order:
+
+| Domain | Does |
+|---|---|
+| Devices | Detaches the instance's sources and removes the devices left without one, as any device removal does. |
+| Exposure | Moves a device's cloud exposure to the best source of another instance, keeping the bridge's own keys, or removes it. |
+| Alerts | Takes the instance out of the alert delivery sinks. |
+
+Until a domain has followed, its rows name an instance that does not exist. Reeve stores no new device and no cloud
+exposure for such an instance, and a utility meter cannot be pointed at a device that only such instances feed.
 
 ### Device history sweep
 

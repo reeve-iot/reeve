@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.IntegrationTests.BusinessEvents;
 using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.IntegrationTests.Locks;
 using System.Data.Common;
@@ -54,6 +55,7 @@ public sealed class DeviceModelLockOrderTests
     public async Task An_operator_change_waits_behind_a_plugin_removal_on_the_device_and_neither_deadlocks(Operator op)
     {
         var seed = await SeedAsync($"order-{op}", described: true);
+        await PrepareAsync(op, seed);
         var parkAtSave = new ParkOnCommand(text => text.Contains("INSERT INTO core.device_model_events")
             || text.Contains("UPDATE core.logical_devices") || text.Contains("DELETE FROM core.device_sources"));
         await using var sinkHost = SinkHost.Create(seed.Connection, parkAtSave);
@@ -86,6 +88,7 @@ public sealed class DeviceModelLockOrderTests
     public async Task An_operator_change_that_has_not_taken_its_locks_yet_does_not_deadlock_with_a_plugin_removal(Operator op)
     {
         var seed = await SeedAsync($"operator-first-{op}", described: true);
+        await PrepareAsync(op, seed);
         using var parkAtGate = new AdvisoryLockWatch(_ => true);
         await using var operatorDb = Context(seed);
         var operatorChange = parkAtGate.RunAsync(() => RunAsync(op, operatorDb, seed));
@@ -142,12 +145,13 @@ public sealed class DeviceModelLockOrderTests
         var record = Attempt(() => Outage(recorderDb).RecordIfDisabledAsync(seed.InstanceA, CancellationToken.None));
         await parkAtDevices.Parked.WaitAsync(Bound);
         var delete = Attempt(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceA, CancellationToken.None));
-        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        await WaitUntilDoneOrBlockedAsync(seed.Connection, delete);
         parkAtDevices.Release();
 
         var errors = await Task.WhenAll(record, delete);
         errors.Where(IsDeadlock).Select(error => error!.ToString()).Should().BeEmpty();
         errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        await using (var followerDb = Context(seed)) await RemoveDevicesOfAsync(followerDb, seed.InstanceA);
         await using var check = Context(seed);
         (await check.PluginInstances.AsNoTracking().AnyAsync(instance => instance.Id == seed.InstanceA)).Should().BeFalse();
         (await SourcesOfAsync(check, seed.DeviceD)).Should().Equal("b-1");
@@ -157,11 +161,12 @@ public sealed class DeviceModelLockOrderTests
     public async Task A_health_write_does_not_deadlock_with_a_delete_that_renumbers_that_sources_priority()
     {
         var seed = await SeedAsync(nameof(A_health_write_does_not_deadlock_with_a_delete_that_renumbers_that_sources_priority), described: true);
+        await DeleteRowAsync(seed, seed.InstanceB);
         var parkAtSave = new ParkOnCommand(text => text.Contains("DELETE FROM core.device_sources"));
         await using var deleteDb = Context(seed, parkAtSave);
         await using var healthDb = Context(seed);
 
-        var delete = Attempt(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceB, CancellationToken.None));
+        var delete = Attempt(() => RemoveDevicesOfAsync(deleteDb, seed.InstanceB));
         await parkAtSave.Parked.WaitAsync(Bound);
         var write = Attempt(() => Health(healthDb).RecordSourceHealthAsync(seed.DeviceD, seed.S3, ContractSourceHealth.Offline, Now.AddMinutes(1)));
         await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
@@ -238,18 +243,19 @@ public sealed class DeviceModelLockOrderTests
     }
 
     [Fact]
-    public async Task An_outage_record_that_waits_behind_the_delete_finds_nothing_and_reports_no_error()
+    public async Task An_outage_record_while_the_devices_of_a_deleted_instance_go_finds_nothing_and_reports_no_error()
     {
-        var seed = await SeedAsync(nameof(An_outage_record_that_waits_behind_the_delete_finds_nothing_and_reports_no_error), described: true);
+        var seed = await SeedAsync(nameof(An_outage_record_while_the_devices_of_a_deleted_instance_go_finds_nothing_and_reports_no_error), described: true);
+        await DeleteRowAsync(seed, seed.InstanceA);
         var parkAtSave = new ParkOnCommand(text => text.Contains("DELETE FROM core.device_sources"));
         await using var deleteDb = Context(seed, parkAtSave);
         await using var recorderDb = Context(seed);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
 
-        var delete = Attempt(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceA, CancellationToken.None));
+        var delete = Attempt(() => RemoveDevicesOfAsync(deleteDb, seed.InstanceA));
         await parkAtSave.Parked.WaitAsync(Bound);
         var record = Attempt(() => Outage(recorderDb, notifier).RecordIfDisabledAsync(seed.InstanceA, CancellationToken.None));
-        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        await WaitUntilDoneOrBlockedAsync(seed.Connection, record);
         parkAtSave.Release();
 
         (await Task.WhenAll(delete, record)).Should().NotBeEmpty().And.OnlyContain(error => error == null);
@@ -423,12 +429,13 @@ public sealed class DeviceModelLockOrderTests
     }
 
     [Fact]
-    public async Task Deleting_an_instance_retries_when_a_source_appeared_before_its_locks_and_a_gate_holds_that_sources_lock()
+    public async Task Removing_the_devices_of_a_deleted_instance_gives_up_when_a_source_appeared_before_its_locks_and_finishes_when_told_again()
     {
-        var seed = await SeedAsync(nameof(Deleting_an_instance_retries_when_a_source_appeared_before_its_locks_and_a_gate_holds_that_sources_lock), described: true);
+        var seed = await SeedAsync(nameof(Removing_the_devices_of_a_deleted_instance_gives_up_when_a_source_appeared_before_its_locks_and_finishes_when_told_again), described: true);
+        await DeleteRowAsync(seed, seed.InstanceB);
         using var parkDelete = new AdvisoryLockWatch(_ => true);
         await using var deleteDb = Context(seed);
-        var deletion = Attempt(() => parkDelete.RunAsync(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceB, CancellationToken.None)));
+        var deletion = Attempt(() => parkDelete.RunAsync(() => RemoveDevicesOfAsync(deleteDb, seed.InstanceB)));
         await parkDelete.Parked.WaitAsync(Bound);
 
         var added = await AddDeviceAsync(seed, seed.InstanceB, "b-y");
@@ -439,12 +446,14 @@ public sealed class DeviceModelLockOrderTests
         await parkGate.Parked.WaitAsync(Bound);
 
         parkDelete.Release();
-        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        await WaitUntilDoneOrBlockedAsync(seed.Connection, deletion);
         parkGate.Release();
 
         var errors = await Task.WhenAll(deletion, apply);
         errors.Should().NotContain(error => IsDeadlock(error));
-        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        errors[0].Should().BeOfType<InvalidOperationException>();
+        errors[1].Should().BeNull();
+        await using (var againDb = Context(seed)) await RemoveDevicesOfAsync(againDb, seed.InstanceB);
         await using var check = Context(seed);
         (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "a-2", "a-3" });
         (await check.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == seed.DeviceX)).Should().BeFalse();
@@ -483,9 +492,10 @@ public sealed class DeviceModelLockOrderTests
     {
         var seed = await SeedAsync(nameof(Deleting_an_instance_decides_on_the_sources_present_after_its_locks_when_a_merge_added_one),
             described: true, deviceDSources: 1, otherPluginsSx: true);
+        await DeleteRowAsync(seed, seed.InstanceB);
         using var parkBeforeLocks = new AdvisoryLockWatch(_ => true);
         var deleteDb = Context(seed);
-        var deletion = Attempt(() => parkBeforeLocks.RunAsync(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceB, CancellationToken.None)));
+        var deletion = Attempt(() => parkBeforeLocks.RunAsync(() => RemoveDevicesOfAsync(deleteDb, seed.InstanceB)));
         await parkBeforeLocks.Parked.WaitAsync(Bound);
 
         await using (var mergeDb = Context(seed)) await Logical(mergeDb).MergeAsync(seed.DeviceD, seed.DeviceX);
@@ -504,9 +514,10 @@ public sealed class DeviceModelLockOrderTests
     public async Task Deleting_an_instance_removes_the_device_when_a_peer_removed_the_other_plugins_source_first()
     {
         var seed = await SeedAsync(nameof(Deleting_an_instance_removes_the_device_when_a_peer_removed_the_other_plugins_source_first), described: true, deviceDSources: 2);
+        await DeleteRowAsync(seed, seed.InstanceB);
         using var parkBeforeLocks = new AdvisoryLockWatch(_ => true);
         var deleteDb = Context(seed);
-        var deletion = Attempt(() => parkBeforeLocks.RunAsync(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceB, CancellationToken.None)));
+        var deletion = Attempt(() => parkBeforeLocks.RunAsync(() => RemoveDevicesOfAsync(deleteDb, seed.InstanceB)));
         await parkBeforeLocks.Parked.WaitAsync(Bound);
 
         await using (var peerDb = Context(seed)) await Logical(peerDb).RemoveSourceAsync(seed.S2);
@@ -523,7 +534,8 @@ public sealed class DeviceModelLockOrderTests
     public async Task Deleting_an_instance_leaves_no_source_row_of_its_own_while_the_device_keeps_the_other_plugins_sources()
     {
         var seed = await SeedAsync(nameof(Deleting_an_instance_leaves_no_source_row_of_its_own_while_the_device_keeps_the_other_plugins_sources), described: true);
-        await using (var db = Context(seed)) await PluginManagement(db).DeleteInstanceAsync(userId, seed.InstanceB, CancellationToken.None);
+        await DeleteRowAsync(seed, seed.InstanceB);
+        await using (var db = Context(seed)) await RemoveDevicesOfAsync(db, seed.InstanceB);
 
         await using var check = Context(seed);
         (await check.DeviceSources.AsNoTracking().Where(source => source.PluginInstanceId == seed.InstanceB).CountAsync()).Should().Be(0);
@@ -558,6 +570,7 @@ public sealed class DeviceModelLockOrderTests
     public async Task Each_operator_path_records_its_event_and_revalidation_job_with_the_change(Operator op)
     {
         var seed = await SeedAsync($"record-{op}", described: true);
+        await PrepareAsync(op, seed);
         await using (var db = Context(seed)) (await RunAsync(op, db, seed)).Should().BeNull();
 
         await using var check = Context(seed);
@@ -601,6 +614,7 @@ public sealed class DeviceModelLockOrderTests
     public async Task A_change_whose_commit_fails_leaves_no_event_job_or_source_change(Operator op)
     {
         var seed = await SeedAsync($"rollback-{op}", described: true);
+        await PrepareAsync(op, seed);
         await using (var db = Context(seed, new FailCommit())) (await RunAsync(op, db, seed)).Should().NotBeNull();
 
         await using var check = Context(seed);
@@ -611,6 +625,23 @@ public sealed class DeviceModelLockOrderTests
         (await check.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == seed.DeviceX)).Should().BeTrue();
     }
 
+    private async Task PrepareAsync(Operator op, Seeded seed)
+    {
+        if (op == Operator.DeleteInstance) await DeleteRowAsync(seed, seed.InstanceB);
+    }
+
+    private async Task DeleteRowAsync(Seeded seed, Guid instanceId)
+    {
+        await using var db = Context(seed);
+        await PluginManagement(db).DeleteInstanceAsync(userId, instanceId, CancellationToken.None);
+    }
+
+    private static Task RemoveDevicesOfAsync(ReeveDbContext db, Guid instanceId) =>
+        TestEventDelivery.DeliverAsync(db,
+            new RemovedPluginInstanceDevices(Gate(db).Gate, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+                new RecordingSourceSwitches(), new TestClock(DateTimeOffset.UtcNow)),
+            new PluginInstanceRemoved(instanceId));
+
     private async Task<Exception?> RunAsync(Operator op, ReeveDbContext db, Seeded seed)
     {
         try
@@ -620,7 +651,7 @@ public sealed class DeviceModelLockOrderTests
                 case Operator.RemoveSource: await Logical(db).RemoveSourceAsync(seed.S1); break;
                 case Operator.DetachSource: await Logical(db).DetachSourceAsync(seed.DeviceD, seed.S1); break;
                 case Operator.Merge: await Logical(db).MergeAsync(seed.DeviceD, seed.DeviceX); break;
-                default: await PluginManagement(db).DeleteInstanceAsync(userId, seed.InstanceB, CancellationToken.None); break;
+                default: await RemoveDevicesOfAsync(db, seed.InstanceB); break;
             }
             return null;
         }
@@ -748,7 +779,7 @@ public sealed class DeviceModelLockOrderTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var (gate, _) = Gate(db);
         return new PluginManagementService(
-            db, gate,
+            db,
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
@@ -772,7 +803,7 @@ public sealed class DeviceModelLockOrderTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 
     private static (IDeviceModelGate Gate, IDeviceModelJobSignal Signal) Gate(ReeveDbContext db)

@@ -154,7 +154,6 @@ public sealed class PluginTypeRequiresConsentTests
 
         return new PluginManagementService(
             db,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory> { [factory.PluginTypeId] = factory },
                 new DiscoveryMatcherIndex([])),
@@ -179,7 +178,7 @@ public sealed class PluginTypeRequiresConsentTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

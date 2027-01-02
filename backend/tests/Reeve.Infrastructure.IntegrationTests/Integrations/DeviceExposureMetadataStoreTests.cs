@@ -5,6 +5,7 @@ using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Reeve.Application.Integrations;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
@@ -80,12 +81,12 @@ public sealed class DeviceExposureMetadataStoreTests
             return otherInstance;
         }
 
-        public async Task ReleaseAsync(Guid pluginInstanceId, IReadOnlyCollection<Guid> devicesBeingDeleted)
+        public async Task ReleaseAsync(Guid pluginInstanceId)
         {
             await using var scope = provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             await using var transaction = await db.Database.BeginTransactionAsync();
-            await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(db, pluginInstanceId, devicesBeingDeleted, At, CancellationToken.None);
+            await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(db, pluginInstanceId, At, CancellationToken.None);
             await transaction.CommitAsync();
         }
 
@@ -245,7 +246,7 @@ public sealed class DeviceExposureMetadataStoreTests
         await BridgeSetAsync(w, "isExposed", "true");
         await BridgeSetAsync(w, "matterBridgeName", "\"Korytarz\"");
 
-        await w.ReleaseAsync(w.InstanceId, []);
+        await w.ReleaseAsync(w.InstanceId);
 
         var row = await w.RowAsync();
         row!.PluginInstanceId.Should().Be(other);
@@ -256,14 +257,21 @@ public sealed class DeviceExposureMetadataStoreTests
     }
 
     [Fact]
-    public async Task Releasing_a_plugin_instance_leaves_rows_of_devices_the_caller_deletes()
+    public async Task A_write_for_a_plugin_instance_that_is_gone_stores_no_row()
     {
         await using var w = await NewWorldAsync();
-        await w.Plugin().SetAsync(w.DeviceId, Json("""{"zone":"hall"}"""), CancellationToken.None);
+        var gone = Guid.NewGuid();
 
-        await w.ReleaseAsync(w.InstanceId, [w.DeviceId]);
+        await FluentActions.Awaiting(() => w.WithStoreAsync(store =>
+                store.SetKeyAsync(w.DeviceId, gone, "isExposed", "true", At, CancellationToken.None)))
+            .Should().ThrowAsync<IntegrationConfigurationException>();
+        await w.WithStoreAsync(async store =>
+        {
+            await store.ReplacePluginKeysAsync(w.DeviceId, gone, """{"zone":"hall"}""", At, CancellationToken.None);
+            return true;
+        });
 
-        (await w.RowAsync()).Should().NotBeNull("the caller removes that row together with the device");
+        (await w.RowAsync()).Should().BeNull();
     }
 
     [Fact]
@@ -302,7 +310,7 @@ public sealed class DeviceExposureMetadataStoreTests
         await w.AddSecondSourceAsync("ext-3");
         await BridgeSetAsync(w, "isExposed", "true");
 
-        await w.ReleaseAsync(w.InstanceId, []);
+        await w.ReleaseAsync(w.InstanceId);
 
         (await w.RowAsync())!.PluginInstanceId.Should().Be(first, "the source attached first has the better priority");
     }
@@ -313,7 +321,7 @@ public sealed class DeviceExposureMetadataStoreTests
         await using var w = await NewWorldAsync();
         await BridgeSetAsync(w, "isExposed", "true");
 
-        await w.ReleaseAsync(w.InstanceId, []);
+        await w.ReleaseAsync(w.InstanceId);
 
         (await w.RowAsync()).Should().BeNull("nothing is left that could own the row");
     }
@@ -325,7 +333,7 @@ public sealed class DeviceExposureMetadataStoreTests
         await w.AddSecondSourceAsync();
         await w.Plugin().SetAsync(w.DeviceId, Json("""{"zone":"hall"}"""), CancellationToken.None);
 
-        await w.ReleaseAsync(w.InstanceId, []);
+        await w.ReleaseAsync(w.InstanceId);
 
         (await w.RowAsync()).Should().BeNull();
     }
@@ -364,7 +372,7 @@ public sealed class DeviceExposureMetadataStoreTests
             await BridgeSetAsync(w, "isExposed", "true");
 
             await Task.WhenAll(
-                w.ReleaseAsync(w.InstanceId, []),
+                w.ReleaseAsync(w.InstanceId),
                 BridgeSetAsync(w, "matterBridgeName", $"\"name-{round}\""));
 
             var row = await w.RowAsync();

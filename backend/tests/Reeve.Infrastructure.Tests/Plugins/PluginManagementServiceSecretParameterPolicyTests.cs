@@ -399,7 +399,6 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             NullLogger<IntegrationSettingsStore>.Instance);
         var service = new PluginManagementService(
             db,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             new PluginRegistry(factoryLoaded ? new Dictionary<string, IPluginFactory> { [TypeId] = factory } : new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             providers,
             instanceManager,
@@ -423,7 +422,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             lifecycleWriter: new InMemoryLifecycleWriter(db),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: switchGate ?? NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            flows: TestPluginFlows.InProcess(instanceManager), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
         return (service, source, settings);
     }
 

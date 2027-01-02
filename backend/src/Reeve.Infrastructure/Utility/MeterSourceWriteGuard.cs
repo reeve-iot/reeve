@@ -36,7 +36,7 @@ internal sealed class PluginDeletionMeterSourceGuard(ReeveDbContext dbContext) :
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        if (instances.Count == feeding.Count && instances.All(instance => instance.IsDeleting))
+        if (instances.All(instance => instance.IsDeleting))
             throw new UtilityMeterSourceBeingDeletedException(deviceId, [.. instances.Select(instance => instance.DisplayName)]);
     }
 }

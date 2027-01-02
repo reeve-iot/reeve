@@ -447,7 +447,7 @@ refuse the merge.
 
 **Utility meters.** Removing a device that a meter reads from, or deleting a plugin instance that feeds one, is refused
 with `409` naming the meters. A plugin that reports such a device removed does not delete it. Reeve keeps it, marks it
-offline and raises the warning `device.kept_for_meters`, which clears when the device is deleted or reported again. Creating or editing a meter that reads from a device whose plugin instance is being deleted is refused with `409` and the reason `source_device_being_removed`.
+offline and raises the warning `device.kept_for_meters`, which clears when the device is deleted or reported again. Creating or editing a meter that reads from a device whose plugin instances are all being deleted or are gone is refused with `409` and the reason `source_device_being_removed`.
 
 **Missing references.** A reference is missing when its device, helper, scene, called workflow or geofence no longer
 exists. This is computed on read and never stored. Device ids are never reused, so a re-paired device is new and old

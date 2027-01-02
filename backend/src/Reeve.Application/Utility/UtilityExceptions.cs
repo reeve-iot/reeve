@@ -45,11 +45,16 @@ public sealed class MissingScheduledCoefficientValueException(string variableNam
 }
 
 public sealed class UtilityMeterSourceBeingDeletedException(Guid deviceId, IReadOnlyList<string> instanceNames)
-    : Exception(instanceNames.Count == 1
-        ? $"The device is being removed with plugin instance '{instanceNames[0]}', so a utility meter cannot read from it. Pick another device."
-        : $"The device is being removed with plugin instances {string.Join(", ", instanceNames.Select(name => $"'{name}'"))}, so a utility meter cannot read from it. Pick another device.")
+    : Exception($"The device is being removed with {Naming(instanceNames)}, so a utility meter cannot read from it. Pick another device.")
 {
     public const string Reason = "source_device_being_removed";
+
+    private static string Naming(IReadOnlyList<string> instanceNames) => instanceNames.Count switch
+    {
+        0 => "a deleted plugin instance",
+        1 => $"plugin instance '{instanceNames[0]}'",
+        _ => $"plugin instances {string.Join(", ", instanceNames.Select(name => $"'{name}'"))}",
+    };
 
     public Guid DeviceId { get; } = deviceId;
 }

@@ -64,6 +64,8 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
 
     public FailingAlertWrite Faults { get; } = new();
 
+    public RecordingSourceSwitches Switches { get; } = new();
+
     public SettableConfigView<OpenAlertState> OpenAlerts { get; } = new();
 
     public IServiceProvider Main => Cluster.Silos[0].Main;
@@ -189,7 +191,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         var instances = Substitute.For<IPluginInstanceManager>();
         return new PluginManagementService(
             db,
-            Substitute.For<IDeviceModelGate>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instances,
@@ -214,7 +215,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(instances),
-            switches: new RecordingSourceSwitches(),
             oauthTokenStore: TestPluginSignIn.Tokens(),
             reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
@@ -273,6 +273,8 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddFollower<LocationsDomainGrain, UserRemoved, RemovedUserGeofenceSignals>();
         services.AddHomeAlertFollowers();
         services.AddAutomationFollowers();
+        services.AddPluginInstanceFollowers();
+        services.AddSingleton<IActiveSourceSwitches>(Switches);
         services.AddDeviceModelFollowers();
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();

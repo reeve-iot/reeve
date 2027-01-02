@@ -5,15 +5,22 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Administration;
 using Reeve.Application.Authentication;
+using Reeve.Contracts;
 using Reeve.Application.Authorization;
+using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Administration;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -127,6 +134,51 @@ public sealed class UserRemovedDeliveryTests : IAsyncLifetime
         (await db.AutomationFolders.AnyAsync()).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Deleting_a_user_and_choosing_them_for_the_Matter_bridge_at_once_lets_exactly_one_succeed()
+    {
+        var adminId = await SeedAdministratorAsync();
+        await using var holder = world.Open();
+        await using var held = await holder.Database.BeginTransactionAsync();
+        (await UserRows.LockForDeleteAsync(holder, memberId, CancellationToken.None)).Should().BeTrue();
+        await using var deletingScope = world.Main.CreateAsyncScope();
+        await using var choosingScope = world.Main.CreateAsyncScope();
+
+        var deleting = Task.Run(() => Administration(deletingScope.ServiceProvider).DeleteUserAsync(adminId, memberId));
+        var choosing = Task.Run(() => MatterBridge(choosingScope.ServiceProvider)
+            .UpdateIdentityAsync(adminId, new UpdateMatterBridgeIdentityRequest(memberId)));
+        await Spin.UntilAsync(
+            async () => deleting.IsCompleted || choosing.IsCompleted || await SessionsWaitingForALockAsync() >= 2, Generous);
+        await held.RollbackAsync();
+        var outcomes = new[] { await Record.ExceptionAsync(() => deleting), await Record.ExceptionAsync(() => choosing) };
+
+        outcomes.Should().ContainSingle(outcome => outcome == null);
+        await using var db = world.Open();
+        var stored = await IntegrationSettingsStore.ReadValueAsync<MatterBridgeOptions>(
+            db, MatterBridgeWellKnownIds.SettingsKey, MatterBridgeOptions.ConfigSettingKey, CancellationToken.None);
+        var chosen = stored?.BridgeIdentityId == memberId;
+        var stays = await db.Users.AnyAsync(user => user.Id == memberId);
+        chosen.Should().Be(stays);
+    }
+
+    private async Task<Guid> SeedAdministratorAsync()
+    {
+        await using var seed = world.Open();
+        var admin = new User(Guid.NewGuid(), "admin", "Admin", null, UserStatus.Active, false);
+        seed.Users.Add(admin);
+        seed.UserRoles.Add(new UserRole(admin.Id, SeedIds.AdministratorRoleId, DeviceRemovedWorld.Now));
+        await seed.SaveChangesAsync();
+        return admin.Id;
+    }
+
+    private async Task<int> SessionsWaitingForALockAsync()
+    {
+        await using var db = world.Open();
+        return await db.Database.SqlQueryRaw<int>(
+            "SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            .SingleAsync();
+    }
+
     private sealed record Belongings(Guid Folder, Guid Device, Guid Geofence, Guid OtherUser, Guid OtherGeofence);
 
     private async Task<Belongings> SeedBelongingsAsync()
@@ -180,6 +232,21 @@ public sealed class UserRemovedDeliveryTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         scope.ServiceProvider.GetRequiredService<IBusinessEvents>().Raise(db, happened);
         await db.SaveChangesAsync();
+    }
+
+    private static MatterBridgeIntegrationService MatterBridge(IServiceProvider scope)
+    {
+        var db = scope.GetRequiredService<ReeveDbContext>();
+        var settings = IntegrationSettingsStoreTestFactory.Create(db, TestDbContextFactory.DataProtectionProvider,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance);
+        var host = Substitute.For<IMatterBridgeIntegrationHost>();
+        return new MatterBridgeIntegrationService(db, settings, Substitute.For<IAuthorizationService>(),
+            scope.GetRequiredService<ISystemClock>(), host, Substitute.For<IDeviceService>(),
+            new SqlDeviceExposureMetadataStore(db), Substitute.For<IWorkloadSessionRegistry>(),
+            Substitute.For<IApplicationWorkloadLocator>(), new MatterBridgeLinkRequestHandler(host),
+            Substitute.For<IReplicaRequests>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
+            new UserReferences(db),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MatterBridgeIntegrationService>.Instance);
     }
 
     private static AutomationFolderService Folders(IServiceProvider scope) =>

@@ -107,6 +107,7 @@ public static partial class ServiceCollectionExtensions
         services.AddFollower<AlertsDomainGrain, AutomationHoldsChanged, DisabledAutomationAlerts>();
         services.AddBusinessEvent<DeviceRemoved>("devices.removed");
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
+        services.AddPluginInstanceFollowers();
         Reeve.Infrastructure.Automations.AutomationFollowerRegistration.AddAutomationFollowers(services);
         Reeve.Infrastructure.Devices.ModelChanges.DeviceModelFollowerRegistration.AddDeviceModelFollowers(services);
         Reeve.Infrastructure.Alerts.Following.HomeAlertRegistration.AddHomeAlertFollowers(services);

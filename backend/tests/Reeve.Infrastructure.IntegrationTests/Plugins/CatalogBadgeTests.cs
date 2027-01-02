@@ -212,7 +212,6 @@ public sealed class CatalogBadgeTests
             NullLogger<IntegrationSettingsStore>.Instance);
         var svc = new PluginManagementService(
             db,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]), pim, operations, audit, settings, authz, clock, monitor, Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(db),
@@ -224,7 +223,7 @@ public sealed class CatalogBadgeTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pim),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(pim), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
+            flows: TestPluginFlows.InProcess(pim), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
         return (svc, db);
     }
 

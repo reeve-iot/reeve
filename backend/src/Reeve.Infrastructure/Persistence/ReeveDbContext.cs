@@ -1467,10 +1467,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .WithOne()
                 .HasForeignKey<DeviceCloudExposure>(entity => entity.LogicalDeviceId)
                 .OnDelete(DeleteBehavior.Cascade);
-            builder.HasOne<PluginInstance>()
-                .WithMany()
-                .HasForeignKey(entity => entity.PluginInstanceId)
-                .OnDelete(DeleteBehavior.Restrict);
             builder.HasIndex(entity => entity.PluginInstanceId);
         });
 
