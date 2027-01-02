@@ -8,6 +8,7 @@ import { clearHiddenPresenceDevices } from '../features/geofences/useHiddenPrese
 import { isCriticalCommandDeclined } from '../features/devices/critical/criticalCommandDeclined'
 import { declineCriticalConfirmations } from '../features/devices/critical/criticalConfirmation'
 import { latestHelperChanges } from '../features/helpers/latestHelperChanges'
+import { useRealtimeConnectionStore } from '../features/devices/realtimeConnectionStore'
 
 export interface ResidentFacingErrorCopy {
   title?: string
@@ -58,6 +59,9 @@ function dispatchMutationError(error: unknown, meta: unknown): void {
 
 export function createGlobalMutationCache(): MutationCache {
   return new MutationCache({
+    onSuccess: (_data, _variables, _result, _mutation, context) => {
+      if (useRealtimeConnectionStore.getState().upToDateUntil !== null) void context.client.invalidateQueries()
+    },
     onError: (error, _variables, _context, mutation) => {
       if (isCriticalCommandDeclined(error)) {
         return
