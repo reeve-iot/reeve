@@ -284,13 +284,13 @@ internal static partial class WorkloadDeploymentParameters
         Guid pluginInstanceId,
         Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest deployment,
         IReadOnlyDictionary<string, string?> submittedParameters,
-        ILogger logger,
         CancellationToken cancellationToken)
     {
         var rows = await workloadInstanceRepository
             .ListByPluginInstanceAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false);
         var manifestByWorkloadId = ManifestByWorkloadId(deployment);
         var ambiguousExistingClaimKeys = AmbiguousExistingClaimKeys(deployment);
+        RefuseAmbiguousRestoreOfACreation(submittedParameters, ambiguousExistingClaimKeys);
         var stored = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
@@ -299,23 +299,33 @@ internal static partial class WorkloadDeploymentParameters
                 continue;
             }
 
-            var refusedRestore = RefusesAmbiguousRestore(
-                workload, submittedParameters, ambiguousExistingClaimKeys, row, logger);
             await workloadLifecycle.SetParametersAsync(
                     row.Id,
                     PrepareDeploymentParametersForWorkload(
                         workload, submittedParameters, row.GetResolvedParameters(), ambiguousExistingClaimKeys),
                     cancellationToken)
                 .ConfigureAwait(false);
-            if (refusedRestore)
-            {
-                await StampAmbiguousRestoreRefusedNoteAsync(workloadInstanceRepository, row.Id, logger).ConfigureAwait(false);
-            }
-
             stored.Add(row.WorkloadId);
         }
 
         return stored;
+    }
+
+    private static void RefuseAmbiguousRestoreOfACreation(
+        IReadOnlyDictionary<string, string?> submittedParameters, IReadOnlySet<string> ambiguousExistingClaimKeys)
+    {
+        var ambiguous = submittedParameters
+            .Where(pair => ambiguousExistingClaimKeys.Contains(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+            .Select(pair => pair.Key)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (ambiguous.Length > 0)
+        {
+            throw new Reeve.Workloads.Core.WorkloadParameterValidationException(
+                $"The restore in '{string.Join("', '", ambiguous)}' cannot be applied: the volume id is shared by more than one "
+                + "workload, so Reeve cannot tell which of them should get the retained volume. Nothing was created. "
+                + "Create it without restoring this volume.");
+        }
     }
 
     private static Dictionary<string, Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest> ManifestByWorkloadId(

@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Tests.Workloads;
 using Reeve.Infrastructure.Workloads;
+using Reeve.Workloads.Core;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -338,6 +339,27 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var stamped = await repo.GetByIdAsync(aRow.Id);
         stamped!.StateMessage.Should().Contain("shared by more than one workload",
             "the ambiguous-restore refusal is surfaced on the instance state, not just a warning log");
+    }
+
+    [Fact]
+    public async Task A_creation_that_restores_a_volume_id_of_two_workloads_is_refused_and_stores_nothing()
+    {
+        var pluginInstanceId = Guid.NewGuid();
+        var deployment = DeploymentWith(
+            WorkloadWith("zwave-js", volumes: new[] { Volume("state") }),
+            WorkloadWith("zwave-ui", volumes: new[] { Volume("state") }));
+        var repo = new StubRepository();
+        repo.Seed(pluginInstanceId, "zwave", "zwave-js");
+        repo.Seed(pluginInstanceId, "zwave", "zwave-ui");
+        var lifecycle = new RecordingLifecycle();
+        var all = new Dictionary<string, string?> { ["existingClaim.state"] = "reeve-wl-zwave-zwave-js-state-abc12345" };
+
+        var store = () => WorkloadDeploymentParameters.StoreCreationParametersAsync(
+            repo, lifecycle, pluginInstanceId, deployment, all, CancellationToken.None);
+
+        (await store.Should().ThrowAsync<WorkloadParameterValidationException>())
+            .WithMessage("*existingClaim.state*shared by more than one workload*");
+        lifecycle.Calls.Should().BeEmpty();
     }
 
     [Fact]

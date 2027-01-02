@@ -870,8 +870,10 @@ Adoption, drift and teardown key on the workload-instance label, never on a reco
 - A retained name is single-owner: at most one instance may restore it.
 - Restore is install-time only: the install of a plugin and the deployment of a Reeve application offer it. A retained
   volume of an application carries the application type as its plugin type.
-- An application whose restore names no volume it can claim is not deployed: the request is refused, its workload is torn
-  down and a retained volume can be restored by the next deployment. A plugin instance stays, with its workload held.
+- A deploy, a new plugin instance, or an install that brings an instance its first containers, whose restore names no
+  volume it can claim, is refused: nothing is stored and the retained volume stays on offer. A restore of a volume id that
+  more than one workload declares is refused too. A plugin instance that has containers already stays, with its workload
+  held.
 - Whether a claimed volume still exists is known only at the apply. When it was deleted outside Reeve, the application or
   the plugin is deployed, its workload fails to apply and no volume is created.
 - Restore binds only a volume with an active retained-volume row. The teardown of a workload writes one (an uninstall, or

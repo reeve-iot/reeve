@@ -47,6 +47,14 @@ internal sealed class PluginInstallActivation(
                 attempt.Failed(new { attempt.Repo.Slug, attempt.Release.Version, reason = refused.Reason }), CancellationToken.None);
             throw;
         }
+        catch (Reeve.Workloads.Core.WorkloadParameterValidationException invalid)
+        {
+            const string reason = PluginRepositoryService.WorkloadParameterValueInvalidReason;
+            await auditWriter.WriteAsync(
+                attempt.Failed(new { attempt.Repo.Slug, attempt.Release.Version, reason }),
+                CancellationToken.None);
+            throw new PluginInstallFailedException(reason, invalid.Message, invalid);
+        }
     }
 
     private FirstContainers? FirstContainersWithValues(PluginInstallAttempt attempt) =>
@@ -75,7 +83,7 @@ internal sealed class PluginInstallActivation(
         }
 
         return await WorkloadDeploymentParameters.StoreCreationParametersAsync(
-            workloadInstanceRepository, first.Lifecycle, first.InstanceId, first.Deployment, first.Values, logger, cancellationToken);
+            workloadInstanceRepository, first.Lifecycle, first.InstanceId, first.Deployment, first.Values, cancellationToken);
     }
 
     public async Task<NativePluginRefusal?> ActivateAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)

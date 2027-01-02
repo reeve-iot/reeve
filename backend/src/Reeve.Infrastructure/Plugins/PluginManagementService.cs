@@ -706,7 +706,7 @@ public sealed partial class PluginManagementService(
             return new CreatedWorkloads(Materialized: true, CreatedWorkloads.None.StoredValues);
 
         var stored = await WorkloadDeploymentParameters.StoreCreationParametersAsync(
-            workloadInstanceRepository, workloadLifecycle, instanceId, deployment, values, logger, ct).ConfigureAwait(false);
+            workloadInstanceRepository, workloadLifecycle, instanceId, deployment, values, ct).ConfigureAwait(false);
         return new CreatedWorkloads(Materialized: true, stored);
     }
 

@@ -308,12 +308,14 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var groups = scope.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>();
-        var group = WorkloadGroup.Record("raced-group", "application", "1.0.0", At);
-        await using (var other = services.CreateAsyncScope())
+        var rivalAdded = false;
+        peer.Write = async () =>
         {
-            (await other.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>().TryAddAsync(group, CancellationToken.None))
-                .Should().BeTrue();
-        }
+            await using var other = services.CreateAsyncScope();
+            rivalAdded = await other.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>().TryAddAsync(
+                WorkloadGroup.Record("raced-group", "application", "1.0.0", At), CancellationToken.None);
+        };
+        peer.Races = 1;
 
         var added = await scope.ServiceProvider.GetRequiredService<IWorkloadWriteTransaction>().RunAsync(
             async () =>
@@ -327,6 +329,7 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
             _ => true,
             CancellationToken.None);
 
+        rivalAdded.Should().BeTrue("the rival stored the row after this writer had looked for it");
         added.Should().BeFalse();
         (await db.Users.AsNoTracking().CountAsync(user => user.UserName == "after-the-race")).Should().Be(1);
     }

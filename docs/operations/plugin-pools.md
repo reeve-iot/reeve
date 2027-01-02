@@ -80,9 +80,8 @@ alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)
    workload](#settings-of-the-pool)) and review what it needs. The review is the preview of the application type
    `plugin-pool`: the consent the workload needs, under the same rules as any workload. A pool that needs more than the
    baseline needs the `PrivilegedInstall` switch.
-3. Deploy it. Reeve creates the pool's row with a new token, deploys its workload with that token, and the pool connects
-   once the provider runs it. A deployment the backend refuses removes the row again, and the dialog shows the backend's
-   text.
+3. Deploy it. Reeve creates the pool's row with a new token together with its workload, and the pool connects once the
+   provider runs it. A deployment the backend refuses creates nothing, and the dialog shows the backend's text.
 4. Make the pool the default. The default is the pool that a plugin install chooses when it names none, and there is at
    most one. Clear it, or make another pool the default, whenever you like: nothing that is placed moves.
 5. Assign the types that are in no pool ([below](#a-type-that-is-in-no-pool)). Each type starts without a restart.
