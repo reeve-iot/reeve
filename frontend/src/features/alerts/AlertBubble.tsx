@@ -5,7 +5,7 @@ import {
   DialogTitle, Divider, IconButton, Link, Popover, Stack, Typography,
 } from '@mui/material'
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type { Alert } from '../../contracts/alertContracts'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
@@ -20,14 +20,9 @@ function useBubble() {
 }
 
 function BubbleItem({ alert, onClose }: { alert: Alert; onClose: () => void }) {
-  const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
-  const settle = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.alertsAll }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus }),
-  ])
-  const dismiss = useMutation({ mutationFn: () => apiClient.alerts.dismissFromBubble(alert.id), onSettled: settle })
-  const silence = useMutation({ mutationFn: () => apiClient.alerts.silence(alert.id), onSettled: () => { setConfirming(false); return settle() } })
+  const dismiss = useMutation({ mutationFn: () => apiClient.alerts.dismissFromBubble(alert.id) })
+  const silence = useMutation({ mutationFn: () => apiClient.alerts.silence(alert.id), onSettled: () => setConfirming(false) })
   const busy = dismiss.isPending || silence.isPending
   const failure = dismiss.error ?? silence.error
   return (

@@ -22,7 +22,6 @@ import {
 } from '@mui/material'
 import UploadFileIcon from '@mui/icons-material/UploadFile'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { type WorkflowExport, workflowExportSchema } from '../../contracts/automationContracts'
 import type {
@@ -128,7 +127,6 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
       })
     },
     onSuccess: (answer) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       if (answer.outcome === 'Published' && answer.droppedSecrets.length === 0) {
         onImported(answer.workflow.id)
         handleClose()
@@ -144,7 +142,6 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
     onError: (error) => {
       const refusal = readWorkflowSaveRefusal(error)
       if (refusal.kind !== 'publishOwed') return
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       const { workflow, versionNumber } = refusal.stored
       setImportedAnswers({
         openWorkflowId: workflow.id,
@@ -173,7 +170,6 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
       })
     },
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       const firstId = result.workflowIds[0]
       if (firstId !== undefined && result.workflows.some((entry) => entry.outcome !== 'Published' || entry.droppedSecrets.length > 0)) {
         setImportedAnswers({

@@ -3,7 +3,6 @@ import { setupUser } from '../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
-import { queryKeys } from '../../lib/queryKeys'
 import { render } from '../../test/render'
 import type { BlueprintTrustLevel } from '../../contracts/blueprintContracts'
 import { ApiError } from '../../lib/apiErrors'
@@ -73,31 +72,6 @@ describe('InstallBlueprintDialog – blueprint without inputs', () => {
 
     await waitFor(() => {
       expect(apiClient.blueprints.installBlueprintWithInputs).toHaveBeenCalledOnce()
-    })
-  })
-
-  it('marks the installed blueprints list stale after an install', async () => {
-    const user = setupUser()
-    vi.spyOn(apiClient.blueprints, 'installBlueprintWithInputs').mockResolvedValue({
-      workflowId: 'new-wf-id',
-      workflowName: 'Motion-triggered Lights',
-      requiresScriptApproval: false,
-      scriptNodeIds: [],
-      outcome: 'Published',
-      versionId: 'cccccccc-0000-4000-8000-000000000001',
-      versionNumber: 1,
-      diagnostics: [],
-      versionPublished: true,
-      publishDeferred: false,
-      droppedSecrets: [],
-    })
-    queryClient.setQueryData(queryKeys.installedBlueprints, [])
-
-    render(<InstallBlueprintDialog {...defaultProps} />)
-    await user.click(screen.getByRole('button', { name: /install/i }))
-
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKeys.installedBlueprints)?.isInvalidated).toBe(true)
     })
   })
 

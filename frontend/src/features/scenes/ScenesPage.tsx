@@ -101,16 +101,12 @@ export function ScenesPage() {
   const toggleEnabledMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.scenes.setEnabled(id, enabled),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
-    }
   })
 
   const createMutation = useMutation({
     mutationFn: apiClient.scenes.create,
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene created successfully', severity: 'success' })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
       closeForm()
     },
     onError: (error: unknown) => {
@@ -124,8 +120,6 @@ export function ScenesPage() {
       apiClient.scenes.update(editingSceneId!, payload),
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene updated successfully', severity: 'success' })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scene(editingSceneId!) })
       closeForm()
     },
     onError: (error: unknown) => {
@@ -138,7 +132,6 @@ export function ScenesPage() {
     mutationFn: apiClient.scenes.delete,
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene deleted successfully', severity: 'success' })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
     },
     onError: (error: unknown) => {
       const message = errorText(error)

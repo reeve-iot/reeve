@@ -5,6 +5,7 @@ import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import type { WidgetGalleryInstalled } from '../../../contracts/generated/dashboards'
 import { renderApp, warmUpRoute } from '../../../test/render'
+import { changesFrom } from '../../../test/changes'
 
 beforeAll(async () => {
   vi.spyOn(apiClient.widgets, 'getInstalled').mockResolvedValue([
@@ -133,6 +134,7 @@ describe('InstalledWidgetsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Update' }))
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledWith('inst-1'))
+    await changesFrom()('Widget')
     await waitFor(() => expect(getInstalled.mock.calls.length).toBeGreaterThan(callsBefore))
     expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument()
   })

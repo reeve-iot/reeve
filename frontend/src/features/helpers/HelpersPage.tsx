@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteOutlineIcon from '@mui/icons-material/Delete'
 import EditOutlinedIcon from '@mui/icons-material/Edit'
@@ -41,7 +41,6 @@ import { AUTOMATION_TABS } from '../layout/pageTabsConfig'
 import { helperQueryOptions } from './helperRealtime'
 
 export function HelpersPage() {
-  const queryClient = useQueryClient()
 
   const helpersQuery = useQuery({
     queryKey: queryKeys.helpers(null),
@@ -64,7 +63,6 @@ export function HelpersPage() {
   const createMutation = useMutation({
     mutationFn: (payload: CreateHelperRequest) => apiClient.helpers.create(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setCreateOpen(false)
       setMutationError(null)
     },
@@ -75,7 +73,6 @@ export function HelpersPage() {
     mutationFn: ({ id, payload }: { id: string; payload: UpdateHelperRequest }) =>
       apiClient.helpers.update(id, payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setEditTarget(null)
       setMutationError(null)
     },
@@ -85,7 +82,6 @@ export function HelpersPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.helpers.delete(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setDeleteTarget(null)
       setMutationError(null)
     },

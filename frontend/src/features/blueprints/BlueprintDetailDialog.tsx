@@ -15,7 +15,6 @@ import Typography from '@mui/material/Typography'
 import UpdateIcon from '@mui/icons-material/SystemUpdateAlt'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { InstallBlueprintDialog } from './InstallBlueprintDialog'
 import { contentHoldsScriptBlock, draftDiscardAsked, needsScriptApproval, scriptApprovalAsked } from './blueprintInputUtils'
@@ -90,12 +89,6 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
       setUpdateScriptApproved(false)
       setUpdateDraftDiscardAsked(false)
       setUpdateDraftDiscardConfirmed(false)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.blueprintDetails(repoId, blueprintId),
-      })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
     },
     onError: (e: Error) => {
       const asked = scriptApprovalAsked(e)

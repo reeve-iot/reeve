@@ -1256,20 +1256,12 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const unchangedSince = (base: WorkflowDocument | null): boolean =>
     isUnchangedSince(base, useWorkflowEditorStore.getState().loadedDocumentFault, latestDocument.current)
 
-  const refreshWorkflowList = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.workflows, exact: true })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.workflowScriptHolders })
-  }
-
   const rollbackTo = async (workflowId: string, versionNumber: number): Promise<WorkflowResponse> => {
     try {
       return await api.workflows.rollback(workflowId, versionNumber)
     } catch (error) {
       if (readWorkflowSaveRefusal(error).kind !== 'doesNotCompile') throw error
       const stored = await api.workflows.get(workflowId).catch(() => null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(workflowId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflowVersions(workflowId) })
-      refreshWorkflowList()
       if (!stored?.draftVersionId || stored.draftVersionId === workflow?.draftVersionId) throw error
       throw new RollbackStoredAsDraft(error, versionNumber)
     }
@@ -1289,9 +1281,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
       }
       case 'publish': {
         const published = await api.workflows.publish(request.workflowId)
-        void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(request.workflowId) })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.workflowVersions(request.workflowId) })
-        refreshWorkflowList()
+        queryClient.setQueryData(queryKeys.workflow(request.workflowId), published)
         setIsHistoryOpen(false)
         return { outcome: 'Published', versionNumber: published.currentVersionNumber ?? null, diagnostics: [], disabledAutomations: 0 }
       }
@@ -1299,8 +1289,6 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         const current = await rollbackTo(request.workflowId, request.versionNumber)
         setReloadAccepted(unchangedSince(base))
         queryClient.setQueryData(queryKeys.workflow(request.workflowId), current)
-        void queryClient.invalidateQueries({ queryKey: queryKeys.workflowVersions(request.workflowId) })
-        refreshWorkflowList()
         setIsHistoryOpen(false)
         return { outcome: 'Published', versionNumber: current.currentVersionNumber ?? null, diagnostics: [], disabledAutomations: 0 }
       }

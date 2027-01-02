@@ -8,8 +8,6 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
-import { queryClient } from '../../../lib/queryClient'
-import { queryKeys } from '../../../lib/queryKeys'
 import type { WidgetGalleryInstalled } from '../../../contracts/generated/dashboards'
 
 interface WidgetUninstallDialogProps {
@@ -22,8 +20,6 @@ export function WidgetUninstallDialog({ installation, onClose, onUninstalled }: 
   const uninstallMutation = useMutation({
     mutationFn: () => apiClient.widgets.uninstallGalleryWidget(installation.installationId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetGallery() })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetInstalled })
       onUninstalled()
     },
   })

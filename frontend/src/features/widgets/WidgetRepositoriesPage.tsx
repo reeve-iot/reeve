@@ -32,7 +32,6 @@ import SyncIcon from '@mui/icons-material/Sync'
 import { apiClient } from '../../lib/api'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../auth/authStore'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import type { WidgetRepositorySource, WidgetTrustLevel } from '../../contracts/widgetContracts'
 import type { AddWidgetRepositoryRequest } from '../../contracts/generated/dashboards'
@@ -70,7 +69,6 @@ function AddRepoDialog({ open, onClose }: AddRepoDialogProps) {
   const addMutation = useMutation({
     mutationFn: (req: AddWidgetRepositoryRequest) => apiClient.widgets.addRepository(req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetRepositories })
       handleClose()
     },
   })
@@ -226,7 +224,6 @@ export function WidgetRepositoriesPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.widgets.deleteRepository(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetRepositories })
       setDeleteTarget(null)
     },
   })
@@ -234,16 +231,12 @@ export function WidgetRepositoriesPage() {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.widgets.updateRepository(id, { enabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetRepositories })
-    },
   })
 
   async function handleSync(id: string) {
     setSyncingIds((prev) => new Set(prev).add(id))
     try {
       await apiClient.widgets.syncRepository(id)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetRepositories })
     } finally {
       setSyncingIds((prev) => {
         const next = new Set(prev)

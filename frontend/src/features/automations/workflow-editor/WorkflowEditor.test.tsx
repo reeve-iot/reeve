@@ -1069,8 +1069,6 @@ describe('the save answer', () => {
     const refusal = await screen.findByTestId('workflow-save-refusal')
     expect(refusal).toHaveTextContent(detail)
     expect(refusal.textContent?.includes('A copy of version 1 was stored as a draft and is not published.')).toBe(stored)
-    expect(queryClient.getQueryState(queryKeys.workflow(WORKFLOW_ID))?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(queryKeys.workflowVersions(WORKFLOW_ID))?.isInvalidated).toBe(true)
   })
 
   it('a published answer without findings clears the markers a failed save left', async () => {
@@ -1468,36 +1466,6 @@ describe('publishing from the version history', () => {
 
     expect(await screen.findByTestId('workflow-save-refusal')).toHaveAttribute('data-refusal', 'changedByAnotherWrite')
     expect(screen.getByTestId('workflow-save-reload')).toBeInTheDocument()
-  })
-})
-
-describe('the workflow list after a publish or rollback from the editor', () => {
-  beforeEach(() => stubValidation())
-  afterEach(() => {
-    resetStore()
-  })
-
-  it.each([
-    { door: 'publish', act: async (user: ReturnType<typeof setupUser>) => user.click(await screen.findByTestId('drawer-publish')) },
-    {
-      door: 'rollback',
-      act: async (user: ReturnType<typeof setupUser>) => {
-        await user.click(await screen.findByTestId('drawer-rollback-to-1'))
-        await user.click(await screen.findByRole('button', { name: 'Rollback' }))
-      },
-    },
-  ])('a $door marks the list and its script holders stale, so a fixed workflow loses its Scripting off badge', async ({ act: perform }) => {
-    const user = setupUser()
-    vi.spyOn(api.workflows, 'publish').mockResolvedValue(makeWorkflow({ currentVersionNumber: 2 }))
-    vi.spyOn(api.workflows, 'rollback').mockResolvedValue(makeWorkflow({ currentVersionNumber: 2 }))
-    queryClient.setQueryData(queryKeys.workflows, [])
-    queryClient.setQueryData(queryKeys.workflowScriptHolders, { publishedHolderIds: [WORKFLOW_ID], draftHolderIds: [] })
-    renderWithDataRouter(<WorkflowEditor workflow={makeWorkflow()} blockTypes={blockTypes} onSave={vi.fn()} onClose={vi.fn()} />)
-
-    await perform(user)
-
-    await waitFor(() => expect(queryClient.getQueryState(queryKeys.workflowScriptHolders)?.isInvalidated).toBe(true))
-    expect(queryClient.getQueryState(queryKeys.workflows)?.isInvalidated).toBe(true)
   })
 })
 

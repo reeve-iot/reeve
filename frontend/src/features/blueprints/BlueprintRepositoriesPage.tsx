@@ -32,7 +32,6 @@ import SyncIcon from '@mui/icons-material/Sync'
 import { apiClient } from '../../lib/api'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../auth/authStore'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { ApiError } from '../../lib/http'
 import type { BlueprintTrustLevel } from '../../contracts/blueprintContracts'
@@ -71,7 +70,6 @@ function AddRepoDialog({ open, onClose }: AddRepoDialogProps) {
   const addMutation = useMutation({
     mutationFn: (req: AddBlueprintRepositoryRequest) => apiClient.blueprints.addRepository(req),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
       handleClose()
     },
   })
@@ -239,7 +237,6 @@ export function BlueprintRepositoriesPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.blueprints.deleteRepository(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
       setDeleteTarget(null)
     },
   })
@@ -247,16 +244,12 @@ export function BlueprintRepositoriesPage() {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.blueprints.updateRepository(id, { enabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
-    },
   })
 
   async function handleSync(id: string) {
     setSyncingIds((prev) => new Set(prev).add(id))
     try {
       await apiClient.blueprints.syncRepository(id)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintRepositories })
     } finally {
       setSyncingIds((prev) => {
         const next = new Set(prev)

@@ -483,6 +483,7 @@ describe('AutomationsPage', () => {
 
       await userEvent.click(toggle)
 
+      await changesFrom()('Automation')
       await waitFor(() => expect(toggle).not.toBeChecked())
       expect(setEnabled).toHaveBeenLastCalledWith(testIds.testAutomation, { isEnabled: false })
       expect(screen.getByText(modelSentence)).toBeInTheDocument()
@@ -491,6 +492,7 @@ describe('AutomationsPage', () => {
       await waitFor(() => expect(toggle).toBeEnabled())
       await userEvent.click(toggle)
 
+      await changesFrom()('Automation')
       await waitFor(() => expect(toggle).toBeChecked())
       expect(setEnabled).toHaveBeenLastCalledWith(testIds.testAutomation, { isEnabled: true })
       expect(screen.getByText('On hold')).toBeInTheDocument()

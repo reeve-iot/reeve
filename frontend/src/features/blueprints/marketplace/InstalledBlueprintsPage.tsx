@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -37,7 +37,6 @@ import { Timestamp } from '../../../lib/Timestamp'
 
 export function InstalledBlueprintsPage() {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const [rollbackTarget, setRollbackTarget] = useState<InstalledBlueprint | null>(null)
   const [uninstallTarget, setUninstallTarget] = useState<InstalledBlueprint | null>(null)
   const [alsoDeleteWorkflow, setAlsoDeleteWorkflow] = useState(true)
@@ -49,8 +48,6 @@ export function InstalledBlueprintsPage() {
     onSuccess: () => {
       setUninstallTarget(null)
       setUninstallError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
     },
     onError: (err: unknown) =>
       setUninstallError(err instanceof Error ? err.message : 'Uninstall failed'),

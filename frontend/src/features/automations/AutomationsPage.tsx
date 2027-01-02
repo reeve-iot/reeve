@@ -26,7 +26,6 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import FolderIcon from '@mui/icons-material/Folder'
 import BugReportIcon from '@mui/icons-material/BugReport'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { usePermissions } from '../auth/authStore'
 import { StatusPill } from '../ui/StatusPill'
@@ -91,7 +90,6 @@ export function AutomationsPage() {
   const createMutation = useMutation({
     mutationFn: apiClient.automations.create,
     onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
       setFormMode(null)
       setSavedNotice(`Automation "${created.name}" created.`)
     },
@@ -101,7 +99,6 @@ export function AutomationsPage() {
     mutationFn: ({ id, payload }: { id: string; payload: UpdateAutomationRequest }) =>
       apiClient.automations.update(id, payload),
     onSuccess: (updated) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
       setFormMode(null)
       setSavedNotice(`Automation "${updated.name}" saved.`)
     },
@@ -110,23 +107,16 @@ export function AutomationsPage() {
   const toggleEnabledMutation = useMutation({
     mutationFn: ({ id, isEnabled }: { id: string; isEnabled: boolean }) =>
       apiClient.automations.setEnabled(id, { isEnabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
-    },
   })
 
   const toggleDebugMutation = useMutation({
     mutationFn: ({ id, isDebugMode }: { id: string; isDebugMode: boolean }) =>
       apiClient.automations.setDebugMode(id, { isDebugMode }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
-    },
   })
 
   const deleteMutation = useMutation({
     mutationFn: apiClient.automations.delete,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
       setDeleteConfirm(null)
     },
   })
@@ -282,7 +272,6 @@ function renderFormPanel(formMode: NonNullable<FormMode>, context: FormPanelCont
         onCancel={() => setFormMode(null)}
         onSuccess={(created) => {
           setFormMode(null)
-          void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
           setSavedNotice(`Automation "${created.name}" created.`)
         }}
       />

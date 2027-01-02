@@ -19,6 +19,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import { StatusPill } from '../ui/StatusPill'
 import type { AutomationSummaryResponse } from '../../contracts/automationContracts'
 import { AutomationHoldList } from './AutomationHoldList'
+import type { AutomationResponse } from '../../contracts/generated/automations'
 
 const PAGE_TITLE = 'Automations'
 const PAGE_SUBTITLE = 'Things your home does on its own.'
@@ -39,7 +40,9 @@ export function BasicAutomationsPage() {
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.automations.setEnabled(id, { isEnabled: enabled }),
     onError: () => setToggleError(true),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.automations }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<AutomationResponse[]>(queryKeys.automations, (held) => held?.map((item) => (item.id === updated.id ? updated : item)))
+    },
   })
 
   const automations = automationsQuery.data ?? []

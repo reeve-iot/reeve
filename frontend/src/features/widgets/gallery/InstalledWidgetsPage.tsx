@@ -20,8 +20,6 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import DeleteIcon from '@mui/icons-material/Delete'
 import SyncIcon from '@mui/icons-material/Sync'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
-import { queryClient } from '../../../lib/queryClient'
 import { WidgetUninstallDialog } from './WidgetUninstallDialog'
 import type { WidgetGalleryUpdateCheck } from '../../../contracts/generated/dashboards'
 import { PageHeader } from '../../../components/PageHeader'
@@ -54,7 +52,6 @@ export function InstalledWidgetsPage() {
         delete next[installationId]
         return next
       })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetInstalled })
     },
   })
 
@@ -235,7 +232,6 @@ export function InstalledWidgetsPage() {
           onClose={() => setUninstallTarget(null)}
           onUninstalled={() => {
             setUninstallTarget(null)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.widgetInstalled })
           }}
         />
       )}

@@ -8,6 +8,7 @@ import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, wireAlert } from '../../test/systemFixtures'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
+import { changesFrom } from '../../test/changes'
 
 beforeAll(async () => {
   seedViewMode('advanced')
@@ -93,6 +94,7 @@ describe('notification bubble', () => {
     await user.click(await within(dialog).findByRole('button', { name: 'Dismiss for now' }))
 
     await waitFor(() => expect(dismissed).toBe(alert.id))
+    await changesFrom()('Alert')
     await waitFor(() => expect(screen.queryByTestId(`bubble-item-${alert.id}`)).not.toBeInTheDocument())
   })
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -11,7 +11,6 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
 import type { BlueprintInputValue, InstallBlueprintResponse } from '../../../contracts/blueprintContracts'
 import type { BlueprintMarketplaceDetail } from '../../../contracts/generated/blueprints'
@@ -30,7 +29,6 @@ interface Props {
 }
 
 export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: Props) {
-  const queryClient = useQueryClient()
   const inputDefs = parseInputsSchema(detail.inputsSchemaJson)
   const [bindings, setBindings] = useState<Record<string, BlueprintInputValue>>(() =>
     initialBindings(inputDefs),
@@ -52,9 +50,6 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
         },
       ),
     onSuccess: (res) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintMarketplace() })
       if ((res.outcome === 'Published' || res.outcome === 'Unchanged') && res.droppedSecrets.length === 0) onInstalled(res.workflowId, res.workflowName)
       else setUnpublished(res)
     },

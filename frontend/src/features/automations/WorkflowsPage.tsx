@@ -36,7 +36,6 @@ import FileUploadIcon from '@mui/icons-material/FileUpload'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { readWorkflowSaveRefusal } from './workflowSaveAnswer'
 import { WorkflowEditor } from './workflow-editor/WorkflowEditor'
@@ -57,6 +56,7 @@ import { SCRIPTING_OFF_BADGE, scriptHolderNotice } from './scriptingSwitch'
 import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
 import type { WorkflowSaveBody } from './workflowRequest'
 import { Timestamp } from '../../lib/Timestamp'
+import { queryClient } from '../../lib/queryClient'
 
 type ViewMode =
   | { kind: 'list' }
@@ -232,13 +232,9 @@ export function WorkflowsPage() {
   const enabledMutation = useMutation({
     mutationFn: ({ id, isEnabled }: { id: string; isEnabled: boolean }) =>
       apiClient.workflows.setEnabled(id, { isEnabled }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-    },
   })
 
   function openCreatedWorkflow(workflowId: string) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
     openEditor(workflowId)
     setIsCreateDialogOpen(false)
     setNewWorkflowName('')
@@ -265,8 +261,7 @@ export function WorkflowsPage() {
         overflowBehavior: concurrency.overflowBehavior,
       }),
     onSuccess: (data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(variables.id) })
+      queryClient.setQueryData(queryKeys.workflow(variables.id), data.workflow)
       setCascadeResult(disablingCascadeOf(data.cascade))
     }
   })
@@ -281,9 +276,6 @@ export function WorkflowsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: apiClient.workflows.delete,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-    }
   })
 
   const bulkExportMutation = useMutation({
