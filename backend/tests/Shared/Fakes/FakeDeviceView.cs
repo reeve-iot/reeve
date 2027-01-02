@@ -9,7 +9,7 @@ internal sealed class FakeDeviceView : IConfigView<DeviceState>
     private readonly List<DeviceRow> rows = [];
     private volatile DeviceState? current = DeviceState.Load([]);
 
-    public FakeDeviceView() => Index = new PluginDeviceOwnershipIndex(this, [], TimeProvider.System);
+    public FakeDeviceView() => Index = new PluginDeviceOwnershipIndex(this);
 
     public event Action? Changed;
 

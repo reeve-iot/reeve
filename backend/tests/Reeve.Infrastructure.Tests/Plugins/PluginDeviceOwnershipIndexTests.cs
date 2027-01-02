@@ -1,7 +1,4 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Time.Testing;
-using Reeve.Application.Generations;
-using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -16,12 +13,9 @@ public sealed class PluginDeviceOwnershipIndexTests
     private static readonly Guid LogicalB = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
 
     private readonly FakeDeviceView view = new();
-    private readonly FakeTimeProvider time = new();
-    private readonly CountedReloads devices = new(ConfigGroup.Devices);
-    private readonly CountedReloads plugins = new(ConfigGroup.Plugins);
     private readonly PluginDeviceOwnershipIndex index;
 
-    public PluginDeviceOwnershipIndexTests() => index = new PluginDeviceOwnershipIndex(view, [plugins, devices], time);
+    public PluginDeviceOwnershipIndexTests() => index = new PluginDeviceOwnershipIndex(view);
 
     private static SourceRow Source(Guid instance, string externalId, int priority = 0, string type = "lock") =>
         new(Guid.NewGuid(), instance, externalId, priority, type);
@@ -163,52 +157,12 @@ public sealed class PluginDeviceOwnershipIndexTests
     }
 
     [Fact]
-    public void An_unknown_source_asks_for_one_reload_of_the_devices_and_not_for_one_per_report()
-    {
-        for (var report = 0; report < 10; report++)
-        {
-            index.TryGetSource(LogicalA, $"0xnew-{report}", out _).Should().BeFalse();
-        }
-
-        devices.Asked.Should().Be(1);
-        plugins.Asked.Should().Be(0);
-    }
-
-    [Fact]
-    public void An_unknown_source_asks_again_five_seconds_after_the_last_reload()
-    {
-        index.TryGetSource(LogicalA, "0xnew", out _);
-
-        time.Advance(TimeSpan.FromSeconds(4.9));
-        index.TryGetSource(LogicalA, "0xnew", out _);
-        devices.Asked.Should().Be(1);
-
-        time.Advance(TimeSpan.FromSeconds(0.1));
-        index.TryGetSource(LogicalA, "0xnew", out _);
-        devices.Asked.Should().Be(2);
-    }
-
-    [Fact]
-    public void A_device_no_state_has_asks_for_a_reload_but_a_known_device_without_a_source_does_not()
-    {
-        Hold(Device(LogicalA));
-
-        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
-        devices.Asked.Should().Be(0);
-
-        index.TryGetByLogicalId(LogicalB, out _).Should().BeFalse();
-        devices.Asked.Should().Be(1);
-    }
-
-    [Fact]
-    public void A_source_of_another_instance_asks_for_nothing()
+    public void A_source_of_another_instance_is_not_the_owner_of_this_one()
     {
         Hold(Device(LogicalA, Source(InstanceB, "0xother")));
 
         index.TryGet(InstanceA, "0xother", out _).Should().BeFalse();
         index.TryGetSource(LogicalA, "0xother", out _).Should().BeTrue();
-
-        devices.Asked.Should().Be(0);
     }
 
     [Fact]
@@ -219,22 +173,5 @@ public sealed class PluginDeviceOwnershipIndexTests
         index.TryGet(InstanceA, "0xany", out _).Should().BeFalse();
         index.TryGetSource(LogicalA, "0xany", out _).Should().BeFalse();
         index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
-    }
-
-    private sealed class CountedReloads(ConfigGroup group) : IConfigSnapshot
-    {
-        public int Asked { get; private set; }
-
-        public ConfigGroup Group => group;
-
-        public ConfigSnapshotStatus Status { get; } = new(true, 0, null, null);
-
-        public Task ReloadAsync(CancellationToken cancellationToken)
-        {
-            Asked++;
-            return Task.CompletedTask;
-        }
-
-        public Task ReloadAsync(IReadOnlySet<Type>? changed, CancellationToken cancellationToken) => ReloadAsync(cancellationToken);
     }
 }

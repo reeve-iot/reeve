@@ -19,16 +19,8 @@ internal sealed class ObjectStorageStateFollower(
     public async Task AnnounceAsync()
     {
         await TryReloadAsync(CancellationToken.None).ConfigureAwait(false);
-        try
-        {
-            await bus.PublishAsync(ClusterChannels.ObjectStorageStateChanged, new ClusterSignal(), CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception,
-                "The other replicas were not told that the state of the file store changed; they read it with its next change.");
-        }
+        await bus.PublishAsync(ClusterChannels.ObjectStorageStateChanged, new ClusterSignal(), CancellationToken.None)
+            .ConfigureAwait(false);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

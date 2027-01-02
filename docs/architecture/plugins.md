@@ -284,8 +284,9 @@ and then the workflow blocks, workflow triggers and alert subscribers the manife
 is not applied again, and a type whose record is gone is withdrawn. A refresh loads no assembly, downloads nothing and
 calls no pool.
 
-A replica refreshes at three points: at boot, before it starts anything that needs a plugin type; when the loaded plugin
-configuration changes, which every write of an installation record causes; and when a request names a type the replica does not know, which is answered after that refresh.
+A replica refreshes at two points: at boot, before it starts anything that needs a plugin type, and when the loaded
+plugin configuration changes, which every write of an installation record causes. A request is answered from what is
+registered: a type the replica does not hold is not installed there.
 The replica that installs or uninstalls refreshes before it answers. A refresh that cannot read the records leaves the
 types as they are and is repeated after 5 and 15 seconds and then every 60 seconds, except at boot, which fails. Refreshes, the removal of retired
 blocks and the withdrawal of a refused type's parts take one gate per replica (`PluginTypeApplyGate`).
