@@ -85,6 +85,9 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         state.Ignored.AddRange(await RewriteInputBindingsAsync(plan, carried, automationIds, now, cancellationToken).ConfigureAwait(false));
         var draftsRewritten = await drafts.RewriteAsync(plan, carried, draftCandidates, cancellationToken).ConfigureAwait(false);
         state.Ignored.AddRange(draftsRewritten.Skipped);
+        var releasedIds = plan.Devices.SelectMany(device => device.RemovedSources).Select(source => source.SourceId).ToList();
+        await CollapseStuckAlerts.NoteSourcesAsync(db, events, db.DeviceSources.Where(source => releasedIds.Contains(source.Id)),
+            cancellationToken, newSourceId).ConfigureAwait(false);
         var retired = new List<Guid>();
         var removed = new List<CollapseRemovedSource>();
         foreach (var devicePlan in plan.Devices)

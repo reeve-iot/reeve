@@ -484,6 +484,8 @@ public sealed class DeviceModelGate(
         if (redescribeJobId is { } jobId)
             await jobs.TryCompleteRedescribeAsync(jobId, DeviceModelJobStates.Applied, null, eventId, cancellationToken).ConfigureAwait(false);
         var deferred = await CollapseWithRehome.QueueAsync(jobs, collapse, sourceId, result.Target.Id, cancellationToken).ConfigureAwait(false);
+        await CollapseStuckAlerts.NoteSourcesAsync(db, events, db.DeviceSources.Where(source => source.Id == sourceId), cancellationToken)
+            .ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await RehomeCarry.ApplyAsync(db, RehomeCarryPlan.For(result.TargetCreated, old.IsRetired), oldDeviceId, result.Target.Id,
             result.Source.PluginInstanceId, now, logger, cancellationToken).ConfigureAwait(false);

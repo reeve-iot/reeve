@@ -19,6 +19,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Alerts.Delivery;
+using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -1075,6 +1076,9 @@ public sealed partial class PluginManagementService(
         }
         else
         {
+            var removedIds = sourcesToRemove.Select(source => source.Id).ToList();
+            await CollapseStuckAlerts.NoteSourcesAsync(dbContext, businessEvents,
+                dbContext.DeviceSources.Where(source => removedIds.Contains(source.Id)), afterTeardown);
             var previousActiveSourceId = logicalDevice.ActiveSourceId;
             foreach (var source in sourcesToRemove.OrderBy(source => source.Id))
             {

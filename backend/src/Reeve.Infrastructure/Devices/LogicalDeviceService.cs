@@ -286,6 +286,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var attachRecorded = false;
         var previousActiveSourceId = target.ActiveSourceId;
         var now = EnsureMonotonicTimestamp(clock.UtcNow, target.UpdatedAtUtc, sourceAggregate.UpdatedAtUtc);
+        await CollapseStuckAlerts.NoteSourcesAsync(dbContext, events,
+            dbContext.DeviceSources.Where(source => EF.Property<Guid>(source, LogicalDeviceIdProperty) == sourceLogicalDeviceId),
+            cancellationToken);
         try
         {
             foreach (var source in sourceAggregate.Sources.OrderBy(s => s.Priority).ToList())
@@ -430,6 +433,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
                 friendlyNameUserSet: aggregate.IsFriendlyNameUserSet);
 
             dbContext.LogicalDevices.Add(newAggregate);
+            await CollapseStuckAlerts.NoteSourcesAsync(dbContext, events,
+                dbContext.DeviceSources.Where(source => source.Id == sourceId), cancellationToken);
             await CopyAccessRestrictionsAsync(logicalDeviceId, newId, now, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -731,6 +736,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             else
             {
                 var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
+                await CollapseStuckAlerts.NoteSourcesAsync(dbContext, events,
+                    dbContext.DeviceSources.Where(source => source.Id == sourceId), cancellationToken);
                 var detached = aggregate.DetachSource(sourceId, now);
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
                 modelRemovalRecorded = true;

@@ -769,6 +769,46 @@ public sealed class WorkflowServiceTests
     }
 
     [Fact]
+    public async Task Publishing_a_version_without_the_removed_device_lifts_the_hold_the_removal_placed()
+    {
+        var db = TestDbContextFactory.Create(nameof(Publishing_a_version_without_the_removed_device_lifts_the_hold_the_removal_placed));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var device = await Devices.ModelFindings.ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
+        var needsDevice = JsonSerializer.Serialize(new
+        {
+            nodes = new[]
+            {
+                new { id = "read", blockTypeId = "GetDeviceNumberProperty", configuration = new { Device = device.ToString(), CanonicalCapabilityKey = "sensor.temperature" } },
+            },
+            edges = Array.Empty<object>(),
+        });
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Door", null, needsDevice, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", null);
+        var events = new RecordedEvents();
+        await db.LogicalDevices.Where(row => row.Id == device).ExecuteDeleteAsync();
+        db.ChangeTracker.Clear();
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSettlement.SettleAsync(db, events, [automationId],
+                HoldSettling.PlaceAndLift, _clock.UtcNow, CancellationToken.None);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        (await db.AutomationHolds.AsNoTracking().SingleAsync(hold => hold.AutomationId == automationId)).Reason
+            .Should().Be(AutomationDisabledReasons.DeviceRemoved);
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db, events),
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+
+        await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
+
+        (await db.AutomationHolds.AsNoTracking().AnyAsync(hold => hold.AutomationId == automationId)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_publish_whose_inputs_break_an_automation_holds_it_and_records_why()
     {
         var db = TestDbContextFactory.Create(nameof(A_publish_whose_inputs_break_an_automation_holds_it_and_records_why));

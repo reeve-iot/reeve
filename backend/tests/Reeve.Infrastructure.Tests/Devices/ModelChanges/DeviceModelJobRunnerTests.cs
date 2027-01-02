@@ -317,11 +317,15 @@ public sealed class DeviceModelJobRunnerTests
     private void WriteThroughStuckAlerts() =>
         stuck.StoreAsync(default!, default, default!, default).ReturnsForAnyArgs(call => call.Arg<Func<Task>>()?.Invoke() ?? Task.CompletedTask);
 
+    private void ClaimThroughStuckAlerts() =>
+        stuck.ClaimAsync(default!, default).ReturnsForAnyArgs(call => call.Arg<Func<Task<DeviceModelJob?>>>()?.Invoke() ?? Task.FromResult<DeviceModelJob?>(null));
+
     private Task DrainAsync() => Runner().DrainAsync(Kinds, CancellationToken.None);
 
     private DeviceModelJobRunner Runner()
     {
         WriteThroughStuckAlerts();
+        ClaimThroughStuckAlerts();
         var services = new ServiceCollection()
             .AddSingleton(store).AddSingleton(revalidator).AddSingleton(redescribe).AddSingleton(collapse).AddSingleton(stuck)
             .BuildServiceProvider();

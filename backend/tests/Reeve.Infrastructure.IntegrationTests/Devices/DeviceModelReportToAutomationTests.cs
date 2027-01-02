@@ -167,6 +167,7 @@ public sealed class DeviceModelReportToAutomationTests
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
+        services.AddSingleton(UnwatchedCollapseJobs.Create());
         await using var provider = services.BuildServiceProvider();
         var runner = new DeviceModelJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance);
 

@@ -682,7 +682,7 @@ The other alerts about objects of the home follow events of the same kind:
 | `automations.sun-triggers-changed` | saving, switching or deleting an automation with a sun trigger while the home has no location | `home.location_missing` |
 | `plugins.type-changed` | installing or removing a plugin; each start | `workflow.script_plugin_missing` |
 | `workflows.facts-changed` | a publish or delete of a workflow that calls another, holds a C# Script block or has a run policy; a change of a policy | `workflow.script_plugin_missing`, `workflow.called_run_policy` |
-| `devices.collapse-job-changed` | rescheduling or ending a collapse row with five or more attempts | `device.collapse_stuck` |
+| `devices.collapse-job-changed` | rescheduling or ending a collapse row with five or more attempts; claiming one whose fifth or later run never finished; removing or moving a physical device such a row names | `device.collapse_stuck` |
 | `objects.renamed`, sent directly | a new name of a device, physical device, helper, scene, shared dashboard, automation or workflow | the open alerts that show it |
 
 ### Model jobs and retention
@@ -691,7 +691,7 @@ The other alerts about objects of the home follow events of the same kind:
   one job at a time each: `device-model-jobs` takes revalidations, settle scans and collapses, `device-redescribe` takes
   redescribes. A step runs at once when a job is queued and when the next retry is due, and ends when no job is due.
 - A job is `running` while its handler works. A job that a stopped replica left `running` is taken again by the next run,
-  so every handler can be repeated.
+  so every handler can be repeated. For a collapse, that claim records the stopped run as a failure.
 - Every claim counts up `attempts`, and a run ends or reschedules its job only while the row still holds the number of
   its own claim. Only a redescribe that was applied ends its job without that check, in the transaction that stores the
   descriptor.

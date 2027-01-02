@@ -154,7 +154,7 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
         var wanted = kinds.ToArray();
         var rows = await db.DeviceModelJobs.FromSql($"""
             WITH candidate AS (
-                SELECT id FROM core.device_model_jobs
+                SELECT id, state FROM core.device_model_jobs
                 WHERE kind = ANY({wanted})
                   AND ((state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
                        OR state = 'running')
@@ -162,7 +162,11 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                 FOR UPDATE SKIP LOCKED LIMIT 1
             )
             UPDATE core.device_model_jobs AS job
-            SET state = 'running', attempts = attempts + 1, updated_at = now()
+            SET state = 'running', attempts = attempts + 1, updated_at = now(),
+                result_reason = CASE
+                    WHEN job.kind <> 'collapse' THEN job.result_reason
+                    WHEN candidate.state = 'running' THEN {CollapseStuckAlerts.Interrupted}
+                END
             FROM candidate WHERE job.id = candidate.id
             RETURNING job.*
             """).AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);

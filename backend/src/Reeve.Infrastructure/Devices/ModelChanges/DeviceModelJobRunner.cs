@@ -26,7 +26,7 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
         var services = scope.ServiceProvider;
         var store = services.GetRequiredService<IDeviceModelJobStore>();
         await store.FailExpiredRedescribeAsync(stop).ConfigureAwait(false);
-        if (await store.TryClaimAsync(kinds, stop).ConfigureAwait(false) is not { } job)
+        if (await ClaimAsync(services, store, kinds, stop).ConfigureAwait(false) is not { } job)
         {
             return false;
         }
@@ -45,6 +45,12 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
         await StoreEndAsync(store, job, modelEventId, stop).ConfigureAwait(false);
         return true;
     }
+
+    private static Task<DeviceModelJob?> ClaimAsync(IServiceProvider services, IDeviceModelJobStore store,
+        IReadOnlyCollection<string> kinds, CancellationToken stop) =>
+        kinds.Contains(DeviceModelJobKinds.Collapse)
+            ? services.GetRequiredService<ICollapseStuckAlerts>().ClaimAsync(() => store.TryClaimAsync(kinds, stop), stop)
+            : store.TryClaimAsync(kinds, stop);
 
     private static async Task<Guid?> HandleAsync(IServiceProvider services, DeviceModelJob job, CancellationToken stop)
     {

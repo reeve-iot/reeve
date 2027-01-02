@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Domain.Entities;
 using Reeve.Application.Devices;
 using Reeve.Application.Utility;
+using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Persistence;
 
@@ -54,6 +55,8 @@ internal static class LogicalDeviceRemoval
         }
 
         var ids = devices.Select(device => device.Id).ToList();
+        await CollapseStuckAlerts.NoteSourcesAsync(dbContext, events,
+            dbContext.DeviceSources.Where(source => ids.Contains(EF.Property<Guid>(source, "LogicalDeviceId"))), cancellationToken);
         var attached = await dbContext.Helpers
             .Where(helper => helper.AttachedToLogicalDeviceId != null && ids.Contains(helper.AttachedToLogicalDeviceId.Value))
             .ToListAsync(cancellationToken);

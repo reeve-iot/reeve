@@ -111,12 +111,14 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
                 .ToList();
 
             previousFriendlyName = aggregate.FriendlyName;
+            var previousSourceName = source.DisplayName;
             aggregate.RecordSourceReportedName(source.Id, ReportedNameOf(request, friendlyName, externalId, source), now);
 
             aggregate.RecordSourceCapabilities(source.Id, domainCapabilities, now);
             RecordHealth(aggregate, source.Id, (DomainSourceHealth)health, now);
 
-            if (!createdLogicalDevice && aggregate.FriendlyName != previousFriendlyName)
+            if (!createdLogicalDevice && (aggregate.FriendlyName != previousFriendlyName
+                || (!createdDeviceSource && source.DisplayName != previousSourceName)))
             {
                 events.Raise(dbContext, new ObjectRenamed(HomeObjectKind.Device, aggregate.Id));
             }

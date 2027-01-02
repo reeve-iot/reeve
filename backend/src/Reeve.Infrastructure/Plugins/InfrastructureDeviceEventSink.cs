@@ -23,6 +23,7 @@ using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions;
@@ -862,6 +863,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
             await gate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, cancellationToken);
             removal.ModelRemovalRecorded = true;
+            await CollapseStuckAlerts.NoteSourcesAsync(dbContext, services.GetRequiredService<IBusinessEvents>(),
+                dbContext.DeviceSources.Where(item => item.Id == source.Id), cancellationToken);
             var previousActiveSourceId = logicalDevice.ActiveSourceId;
             dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, DateTimeOffset.UtcNow));
             removal.ActiveSourceSwitched = ActiveSourceSelection.Switched(previousActiveSourceId, logicalDevice.ActiveSourceId);
