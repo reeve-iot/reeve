@@ -66,6 +66,8 @@ public sealed class AutomationFolderService(
             ? await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false) : null;
         await using var transactionScope = ownTransaction;
 
+        if (await HoldsAnythingAsync(folderId, cancellationToken).ConfigureAwait(false))
+            await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         if (!await AutomationFolderLock.TakeForDeleteAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false))
             throw new AutomationFolderNotFoundException(folderId);
         var folder = await db.AutomationFolders
@@ -100,6 +102,15 @@ public sealed class AutomationFolderService(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (ownTransaction is not null)
             await ownTransaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> HoldsAnythingAsync(Guid folderId, CancellationToken cancellationToken)
+    {
+        var folderKey = folderId.ToString("D");
+        return await db.Automations.AnyAsync(a => a.FolderId == folderId, cancellationToken).ConfigureAwait(false)
+            || await workflowDb.Workflows
+                .AnyAsync(workflow => PostgresJsonFunctions.JsonbObjectFieldText(workflow.HostMetadata!, "folderId") == folderKey, cancellationToken)
+                .ConfigureAwait(false);
     }
 
     private static AutomationFolderResponse MapToResponse(AutomationFolder f) => new(
