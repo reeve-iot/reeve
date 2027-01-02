@@ -109,7 +109,7 @@ public sealed class PluginRepositoryNotOnHostTests
             .Returns(_ => new HttpClient(host, disposeHandler: false) { BaseAddress = new Uri("https://api.github.com/") });
 
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             Substitute.For<IAuthorizationService>(),
             Substitute.For<IAuditWriter>(),
