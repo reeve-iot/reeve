@@ -236,6 +236,9 @@ Changed:
 
 Fixed:
 
+- **A plugin repository that GitHub or GitLab does not find is no longer asked for every five minutes.** The waits
+  between its syncs grow up to six hours, as after every other failure, and a sync by hand says that the host did not find the
+  repository. Its answer is now 422 `repository_not_on_host` in place of 404 `repository_not_found`.
 - **An offline device keeps what it can do.** It can still be picked in automations, scenes, blueprints, widget
   settings and tile settings, and the room widget knows what an offline sensor watches. It still shows as unavailable
   and takes no command ([devices](docs/reference/devices.md)). It no longer shows an invented "Off" or temperature

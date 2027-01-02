@@ -32,7 +32,7 @@ public sealed class FailureStack : IAsyncLifetime
         }
         catch
         {
-            await Compose.WriteLogsAsync(Path.Combine(logDirectory, "setup"));
+            await ComposeStack.WriteLogsAsync(Path.Combine(logDirectory, "setup"));
             await DisposeAsync();
             throw;
         }
@@ -61,7 +61,7 @@ public sealed class FailureStack : IAsyncLifetime
         catch
         {
             report.Report($"FAIL {name}, needs: {needs}");
-            await Compose.WriteLogsAsync(Path.Combine(logDirectory, name));
+            await ComposeStack.WriteLogsAsync(Path.Combine(logDirectory, name));
             throw;
         }
     }
