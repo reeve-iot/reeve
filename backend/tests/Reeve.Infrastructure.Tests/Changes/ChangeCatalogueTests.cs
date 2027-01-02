@@ -77,7 +77,7 @@ public sealed class ChangeCatalogueTests
         { typeof(DeviceSource), "Health", [ChangeKind.DeviceSource, ChangeKind.DeviceHealth] },
         { typeof(DeviceSource), "OfflineByHost", [ChangeKind.DeviceSource, ChangeKind.DeviceHealth] },
         { typeof(DeviceSource), "Priority", [ChangeKind.DeviceSource, ChangeKind.Device] },
-        { typeof(LogicalDevice), "LastActiveSourceId", [ChangeKind.DeviceHealth] },
+        { typeof(LogicalDevice), "LastActiveSourceId", [ChangeKind.Device] },
         { typeof(DeviceCurrentState), "TypedStateJson", [] },
         { typeof(DeviceCurrentState), "CapabilityDescriptorJson", [ChangeKind.DeviceSource] },
         { typeof(Helper), "ValueJson", [] },

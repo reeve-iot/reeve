@@ -38,8 +38,7 @@ internal sealed partial class ChangeCatalogue
                 e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride, e => e.RoomId, e => e.ExcludeFromAverageTemperature,
                 e => e.BasicTilePreferences, e => e.ReplacedByDeviceId)
             .Group(ConfigGroup.BabyMonitor, e => e.RetiredAtUtc)
-            .Own(ChangeKind.Device, e => e.UpdatedAtUtc, e => e.LastActiveSourceId)
-            .WhenUpdated(ChangeKind.DeviceHealth, e => e.LastActiveSourceId)
+            .Own(ChangeKind.Device, e => e.UpdatedAtUtc)
             .WhenRemoved(ChangeKind.LiveDevice),
         For<DeviceSource>()
             .Group(

@@ -72,7 +72,7 @@ public sealed class PluginInstanceOutageTests
     }
 
     [Fact]
-    public async Task Losing_and_regaining_a_source_announces_its_health_and_no_change_of_the_device()
+    public async Task Losing_and_regaining_a_source_names_the_device_only_where_the_active_source_switches()
     {
         await using var db = await SeedAsync();
         var announced = new AnnouncedChanges();
@@ -86,13 +86,14 @@ public sealed class PluginInstanceOutageTests
             new Change(ChangeKind.DeviceSource, aloneSource),
             new Change(ChangeKind.DeviceHealth, _alone),
             new Change(ChangeKind.DeviceHealth, _shared),
-        ]).And.NotContain(change => change.Kind == ChangeKind.Device);
+            new Change(ChangeKind.Device, _shared),
+        ]).And.NotContain(new Change(ChangeKind.Device, _alone));
 
         _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
         await WithOutageAsync(provider, outage => outage.LiftAsync(_instance, CancellationToken.None));
 
-        announced.Take().Should().Contain(new Change(ChangeKind.DeviceHealth, _shared))
-            .And.NotContain(change => change.Kind == ChangeKind.Device);
+        announced.Take().Should().Contain([new Change(ChangeKind.DeviceHealth, _shared), new Change(ChangeKind.Device, _shared)])
+            .And.NotContain(new Change(ChangeKind.Device, _alone));
 
         await ReportAsync(provider, _alone, aloneSource, ContractSourceHealth.Offline);
 

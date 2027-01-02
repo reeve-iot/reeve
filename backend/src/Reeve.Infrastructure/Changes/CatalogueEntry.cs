@@ -100,9 +100,6 @@ internal sealed class EntryOf<TEntity>
     public EntryOf<TEntity> WhenChanged(ChangeKind kind, params Expression<Func<TEntity, object?>>[] columns) =>
         Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Only(columns.Select(NameOf).ToHashSet()));
 
-    public EntryOf<TEntity> WhenUpdated(ChangeKind kind, params Expression<Func<TEntity, object?>>[] columns) =>
-        Kind(kind, new IdSource.OwnKey(), UpdatesOf(columns));
-
     public EntryOf<TEntity> OwnerWhenUpdated(
         ChangeKind kind, Expression<Func<TEntity, object?>> owner, params Expression<Func<TEntity, object?>>[] columns) =>
         Kind(kind, new IdSource.Owner(NameOf(owner)), UpdatesOf(columns));

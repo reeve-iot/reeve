@@ -108,9 +108,10 @@ A connection joins one group per kind it may hear, so the audience is that of th
 | `Preferences`, `Notification` | the user | yes |
 
 `LiveDevice`, `LiveHelper`, `BusinessEvent` and `DeviceHealth` are told to no client. A device that goes offline or
-comes back, or whose active source changes with it, is told as `DeviceSource`, which every screen that shows health
-reads. `DeviceHealth` names those devices for the replicas, whose copy of a device and Matter bridge follow it; it is
-not told as `Device`, so nothing else is read again.
+comes back is told as `DeviceSource`, which every screen that shows health reads. `DeviceHealth` names those devices for
+the replicas, whose copy of a device and Matter bridge follow it; health alone is not told as `Device`, so nothing else
+is read again. A switch of the active source is told as `Device`, because another source can declare other
+capabilities. A device with one source keeps it as its active source on record while it is offline.
 
 A replica tells clients after the configuration groups it reloads for the change have loaded, or failed to; no save
 waits for this. The replica that saved tells every client, and so does each replica that received the

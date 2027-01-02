@@ -170,7 +170,7 @@ public sealed partial class PluginInstanceOutage(
             if (current.Sources.Count > 1 && active != current.LastActiveSourceId)
             {
                 await dbContext.WritingAsync(
-                    ChangeSet.Of(new DataChange(ChangeKind.DeviceHealth, current.DeviceId)),
+                    ChangeSet.Of(new DataChange(ChangeKind.Device, current.DeviceId)),
                     () => dbContext.LogicalDevices.Where(device => device.Id == current.DeviceId)
                         .ExecuteUpdateAsync(set => set.SetProperty(device => device.LastActiveSourceId, active), cancellationToken));
             }
