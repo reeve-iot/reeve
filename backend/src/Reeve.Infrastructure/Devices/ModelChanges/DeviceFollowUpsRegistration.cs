@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices.MissingReferences;
@@ -23,6 +24,7 @@ public static class DeviceFollowUpsRegistration
         services.AddConfigReaction<GeofenceState>(sp => Ask<GeofenceState>(sp));
         services.AddConfigReaction<PluginConfig>(sp =>
             PluginConfigGroup.OnChangeOf(config => config.Types, Ask<PluginConfig>(sp)));
+        services.AddSingleton<DeploymentAlertsAtStart>();
         services.AddSingleton<IHostedService, HomeFollowUpsWorker>();
         return services;
     }

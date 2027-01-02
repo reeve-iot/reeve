@@ -44,7 +44,6 @@ internal static class HomeAlertRegistration
         services.AddFollower<AlertsDomainGrain, WorkflowFactsChanged, CalledRunPolicyAlert>();
         services.AddFollower<AlertsDomainGrain, CollapseJobChanged, CollapseStuckAlerts>();
         services.AddFollower<AlertsDomainGrain, ObjectRenamed, RenamedObjectAlerts>();
-        services.AddSingleton<DeploymentAlertsAtStart>();
         return services;
     }
 }

@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
@@ -8,6 +9,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Devices.MissingReferences;
@@ -17,6 +19,7 @@ using Reeve.Infrastructure.Geofences.Reconciling;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Maintenance;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -62,8 +65,10 @@ public sealed class DeviceFollowUpsRegistrationTests : IAsyncLifetime
             .AddSingleton<IConfigView<GeofenceState>>(geofences)
             .AddSingleton<IConfigView<PluginConfig>>(plugins)
             .AddSingleton(new HomeConfigProvider(home, ManagedFeatureSet.None))
+            .AddSingleton(Substitute.For<IBusinessEvents>())
+            .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(Guid.NewGuid().ToString()))
             .AddDeviceFollowUps()
-            .BuildServiceProvider();
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         hosted = [.. services.GetServices<IHostedService>()];
         foreach (var service in hosted)
         {

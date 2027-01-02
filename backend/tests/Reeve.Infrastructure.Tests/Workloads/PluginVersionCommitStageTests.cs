@@ -5,7 +5,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads;
@@ -26,12 +28,14 @@ public sealed class PluginVersionCommitStageTests : IDisposable
     private readonly ServiceProvider _root;
     private readonly IWorkloadClock _clock = Substitute.For<IWorkloadClock>();
     private readonly IPluginArtifactRetention _retention = Substitute.For<IPluginArtifactRetention>();
+    private readonly IBusinessEvents _events = Substitute.For<IBusinessEvents>();
 
     public PluginVersionCommitStageTests()
     {
         var name = Guid.NewGuid().ToString();
         _root = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(name))
+            .AddSingleton(_events)
             .BuildServiceProvider();
         _clock.UtcNow.Returns(Now);
     }
@@ -79,6 +83,17 @@ public sealed class PluginVersionCommitStageTests : IDisposable
         var operation = await OperationAsync();
         operation.CommittedUtc.Should().Be(Now);
         operation.FinishedUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_committed_install_tells_of_the_plugin_type_once()
+    {
+        var intent = await OpenRolloutAsync(Guid.NewGuid(), "1.1.0");
+
+        await UpAsync(intent, "1.1.0");
+        await UpAsync(intent, "1.1.0");
+
+        _events.Received(1).Raise(Arg.Any<ReeveDbContext>(), Arg.Is<PluginTypeChanged>(happened => happened.TypeId == TypeId));
     }
 
     [Fact]

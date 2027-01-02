@@ -206,7 +206,7 @@ public sealed class AutomationClosureBlockingTests
 
         var placed = await ClearAsync(stage, HoldSettling.PlaceOnly);
         var held = await StoredAsync(stage, chain.OfParent);
-        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(chain.Grandchild, null));
+        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(chain.Grandchild, () => null));
 
         placed.Changes.Should().BeEmpty();
         held.Holds.Should().ContainSingle();
@@ -309,7 +309,7 @@ public sealed class AutomationClosureBlockingTests
         AutomationRun.RunsNow(await StoredAsync(stage, automation)).Should().BeTrue("the error is not in its closure yet");
         var events = new RecordedEvents();
 
-        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(middle, null), () => PublishTextAsync(stage.Db, middle, Calls(grandchild)), events);
+        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(middle, () => null), () => PublishTextAsync(stage.Db, middle, Calls(grandchild)), events);
 
         var stored = await StoredAsync(stage, automation);
         stored.Holds.Select(hold => hold.Reason).Should().Equal(AutomationDisabledReasons.DeviceModel);
@@ -325,7 +325,7 @@ public sealed class AutomationClosureBlockingTests
         await RaiseAsync(stage, chain.Grandchild);
         AutomationRun.RunsNow(await StoredAsync(stage, chain.OfParent)).Should().BeFalse();
 
-        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(chain.Child, null), () => PublishTextAsync(stage.Db, chain.Child, "{}"));
+        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(chain.Child, () => null), () => PublishTextAsync(stage.Db, chain.Child, "{}"));
 
         foreach (var automation in new[] { chain.OfParent, chain.OfChild })
         {
@@ -363,7 +363,7 @@ public sealed class AutomationClosureBlockingTests
         var chain = await ChainAsync(stage);
         var before = (await StoredAsync(stage, chain.Unrelated)).UpdatedAtUtc;
 
-        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(chain.Grandchild, null));
+        await WriteWorkflowAsync(stage.Db, settlements => settlements.Rewrite(chain.Grandchild, () => null));
 
         var stored = await StoredAsync(stage, chain.Unrelated);
         (AutomationRun.RunsNow(stored), stored.UpdatedAtUtc).Should().Be((true, before));
@@ -449,7 +449,7 @@ public sealed class AutomationClosureBlockingTests
 
         await using var applyDb = ModelFindingSaveScanTests.GatedContext(stage.DbName, null);
         var pid = await ModelFindingSaveScanTests.PinnedPidAsync(applyDb);
-        var apply = Task.Run(() => WriteWorkflowAsync(applyDb, settlements => settlements.Rewrite(caller, null)));
+        var apply = Task.Run(() => WriteWorkflowAsync(applyDb, settlements => settlements.Rewrite(caller, () => null)));
         var first = await Task.WhenAny(apply, ModelFindingSaveScanTests.WaitingOnAdvisoryLockAsync(stage.DbName, pid));
         scanGate.Release.TrySetResult();
         await scan;
