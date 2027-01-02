@@ -1164,10 +1164,10 @@ public sealed class DeviceModelGateCollapseTests
         var name = $"collapse-late-draft-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
         var sites = await SeedCriticalSitesAsync(name, rig);
-        using var park = new AdvisoryLockWatch(key => key.Equals(DeviceModelLock.Key));
-        await using var db = TestDbContextFactory.Create(name, false, false, []);
-        var collapse = park.RunAsync(() => Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
-            CancellationToken.None));
+        var park = new ParkOnCommand(ParkOnCommand.LocksAutomationRows);
+        await using var db = TestDbContextFactory.Create(name, false, false, [park]);
+        var collapse = Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
+            CancellationToken.None);
         await park.Parked.WaitAsync(Bound);
         Guid late;
         await using (var other = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))
