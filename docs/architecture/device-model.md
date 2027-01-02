@@ -638,7 +638,8 @@ transaction it was handed. A new writer of several workflow or automation rows m
 
 **The model lock** is one transaction-scoped advisory lock for the whole home. A write that changes findings, holds or
 the references they are judged from takes it, whatever it touches: a scan, a save that places holds, a label edit, a
-merge, a collapse and a renumber. Reports of state and health, unchanged discovery, triggers and run starts do not
+merge, a collapse and a renumber. Deleting a folder that holds automations or workflows takes it too, because it
+locks both kinds of row. Reports of state and health, unchanged discovery, triggers and run starts do not
 take it. Its holder does not take the gate's locks, and nobody takes it after locking a device, object or automation
 row that others can see. Nothing waits for a plugin, a device, another replica or a compilation while it is held.
 
