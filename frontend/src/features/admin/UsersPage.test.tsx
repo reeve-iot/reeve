@@ -138,6 +138,33 @@ describe('UsersPage', () => {
     })
   })
 
+  it('keeps the user and says why when the Matter bridge acts for them', async () => {
+    server.use(
+      http.delete('/api/admin/users/:id', () =>
+        HttpResponse.json(
+          {
+            title: 'Conflict',
+            detail: 'The Matter bridge acts for Sam Observer. Choose another user on the Matter bridge page first.',
+            status: 409,
+            code: 'matter_bridge_identity',
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+    const user = setupUser()
+    renderUsersPage()
+
+    const samRow = (await screen.findByText(/sam observer/i)).closest('tr')!
+    await user.click(within(samRow).getByRole('button', { name: /delete user/i }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The Matter bridge acts for Sam Observer. Choose another user on the Matter bridge page first.',
+    )
+  })
+
   it('shows loading state while users are being fetched', () => {
     server.use(
       http.get('/api/admin/users', async () => {
