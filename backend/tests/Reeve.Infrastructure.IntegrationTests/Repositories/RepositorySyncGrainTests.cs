@@ -191,7 +191,7 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(), scopeFactory: services.GetRequiredService<IServiceScopeFactory>(),
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
         capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: services.GetRequiredService<IRepositorySyncs>(),
-        marketplaceOptions: Options.Create(new BlueprintMarketplaceOptions()), logger: NullLogger<BlueprintRepositoryService>.Instance, expressionNames: null!);
+        marketplaceOptions: Options.Create(new BlueprintMarketplaceOptions()), logger: NullLogger<BlueprintRepositoryService>.Instance);
 
     private WidgetRepositoryService WidgetService(ReeveDbContext context, IServiceProvider services) => new(
         db: context, auditWriter: Substitute.For<IAuditWriter>(), clock: new TestClock(Now), httpClientFactory: Http(),

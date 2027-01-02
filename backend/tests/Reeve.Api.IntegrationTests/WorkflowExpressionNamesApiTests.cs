@@ -2,12 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -46,7 +48,44 @@ public sealed class WorkflowExpressionNamesApiTests(ReeveApiFactory factory) : I
         StoredDefinition(created).Should().Contain($"helper.{helperId:N}").And.NotContain(Named);
         run.EnsureSuccessStatusCode();
         (await run.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("brightness").GetDouble().Should().Be(75);
-        (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("outcome").GetString().Should().Be("Unchanged");
+        var second = await again.Content.ReadFromJsonAsync<JsonElement>();
+        second.GetProperty("outcome").GetString().Should().Be("Unchanged");
+        (await client.GetFromJsonAsync<JsonElement>($"api/workflows/{workflowId}/versions")).GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_name_inside_a_nested_canvas_is_stored_as_an_id()
+    {
+        var helperId = await CreateHelperAsync("brightness", deviceId);
+        var nested = SeededWorkflow.WellFormed(JsonSerializer.Serialize(new
+        {
+            nodes = new object[]
+            {
+                new
+                {
+                    id = "outer",
+                    blockTypeId = "TryCatch",
+                    configuration = new { },
+                    subCanvases = new Dictionary<string, object>
+                    {
+                        ["try"] = new
+                        {
+                            nodes = new object[]
+                            {
+                                new { id = "inner", blockTypeId = "Expression", position = new { x = 0, y = 0 }, configuration = new { Expression = "expr:${helper." + Named + "}" } },
+                            },
+                            edges = Array.Empty<object>(),
+                        },
+                    },
+                },
+            },
+        }));
+
+        var response = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Nested", null, nested, null, null));
+
+        response.EnsureSuccessStatusCode();
+        StoredDefinition(await response.Content.ReadFromJsonAsync<JsonElement>())
+            .Should().Contain($"helper.{helperId:N}").And.NotContain(Named);
     }
 
     [Fact]
@@ -89,10 +128,33 @@ public sealed class WorkflowExpressionNamesApiTests(ReeveApiFactory factory) : I
             await db.SaveChangesAsync();
         }
 
-        var created = await CreateAsync(Definition(Named));
+        var hidden = await CreateAsync(Definition(Named));
+        var unknown = await CreateAsync(Definition("NoSuchDevice.brightness"), "Unknown");
 
-        created.GetProperty("outcome").GetString().Should().Be("DraftDoesNotCompile");
-        StoredDefinition(created).Should().Contain(Named);
+        hidden.GetProperty("outcome").GetString().Should().Be("DraftDoesNotCompile");
+        StoredDefinition(hidden).Should().Contain(Named);
+        Messages(hidden).Should().Equal(Messages(unknown).Select(message => message.Replace("NoSuchDevice", "KitchenLight", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Rolling_back_to_a_version_with_names_says_to_write_the_reference_again()
+    {
+        await CreateHelperAsync("brightness", deviceId);
+        var workflowId = (await CreateAsync(Definition(Named))).GetProperty("workflow").GetProperty("id").GetGuid();
+        await CreateHelperAsync("other", deviceId);
+        (await client.PutAsJsonAsync($"api/workflows/{workflowId}",
+            new UpdateWorkflowRequest("Brightness", null, Definition("KitchenLight.other"), null, Outputs))).EnsureSuccessStatusCode();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            await db.WorkflowVersions.Where(version => version.WorkflowId == workflowId && version.VersionNumber == 1)
+                .ExecuteUpdateAsync(set => set.SetProperty(version => version.DefinitionJson, Definition(Named)));
+        }
+
+        var rolledBack = await client.PostAsync($"api/workflows/{workflowId}/versions/1/rollback", null);
+
+        rolledBack.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await rolledBack.Content.ReadAsStringAsync()).Should().Contain("Write the reference again in the editor and publish.");
     }
 
     [Fact]
@@ -100,11 +162,14 @@ public sealed class WorkflowExpressionNamesApiTests(ReeveApiFactory factory) : I
     {
         var helperId = await CreateHelperAsync("brightness", deviceId);
 
-        var imported = await client.PostAsJsonAsync("api/workflows/import", new WorkflowImportRequest(
-            new WorkflowExportDto("1.0", DateTimeOffset.UnixEpoch, "Imported", null, Definition(Named), null, Outputs, null, null),
-            null, null, null, null));
+        var export = new WorkflowExportDto("1.0", DateTimeOffset.UnixEpoch, "Imported", null, Definition(Named), null, Outputs, null, null);
 
-        imported.EnsureSuccessStatusCode();
+        var preview = await client.PostAsJsonAsync("api/workflows/import/validate", export);
+        var imported = await client.PostAsJsonAsync("api/workflows/import",
+            new WorkflowImportRequest(export, null, null, null, null));
+
+        preview.IsSuccessStatusCode.Should().BeTrue(await preview.Content.ReadAsStringAsync());
+        imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
         StoredDefinition(await imported.Content.ReadFromJsonAsync<JsonElement>()).Should().Contain($"helper.{helperId:N}");
     }
 
@@ -128,10 +193,13 @@ public sealed class WorkflowExpressionNamesApiTests(ReeveApiFactory factory) : I
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private async Task<JsonElement> CreateAsync(string definition)
+    private static string[] Messages(JsonElement saved) =>
+        [.. saved.GetProperty("diagnostics").EnumerateArray().Select(diagnostic => diagnostic.GetProperty("message").GetString()!)];
+
+    private async Task<JsonElement> CreateAsync(string definition, string name = "Brightness")
     {
         var response = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest("Brightness", null, definition, null, Outputs));
+            new CreateWorkflowRequest(name, null, definition, null, Outputs));
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }

@@ -87,7 +87,7 @@ public sealed class RepositoryCredentialAttachWiringTests
         capabilities: DeploymentCapabilities.All, blockRegistry: null!,
         repositorySyncs: syncs ?? Substitute.For<IRepositorySyncs>(),
         marketplaceOptions: Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
-        logger: NullLogger<BlueprintRepositoryService>.Instance, expressionNames: null!);
+        logger: NullLogger<BlueprintRepositoryService>.Instance);
 
     internal static WidgetRepositoryService Widgets(ReeveDbContext db, IRepositorySyncs? syncs = null) => new(
         db: db, auditWriter: Substitute.For<IAuditWriter>(), clock: new FixedClock(), httpClientFactory: null!,

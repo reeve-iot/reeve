@@ -416,18 +416,33 @@ public sealed class WorkflowService(
         string? definitionJson, string? inputParametersJson, string? outputParametersJson,
         CancellationToken cancellationToken = default)
     {
-        var migrated = await MigrateImportAsync(definitionJson, inputParametersJson, outputParametersJson, null, null, cancellationToken)
+        var (migrated, _) = await MigrateImportAsync(
+                expressionNames.CurrentUserId, definitionJson, inputParametersJson, outputParametersJson, null, null, cancellationToken)
             .ConfigureAwait(false);
         return new WorkflowImportValidationResult(
             migrated.MissingBlockTypeIds, migrated.UnmappedDeviceIds, migrated.UnmappedRoomIds, migrated.MissingWorkflowIds);
     }
 
-    internal Task<WorkflowImportMigrated> MigrateImportAsync(
-        string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+    internal async Task<(WorkflowImportMigrated Migrated, WorkflowNamedDefinition Named)> MigrateImportAsync(
+        Guid? userId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
         IReadOnlyDictionary<string, string>? deviceMapping, IReadOnlyDictionary<string, string>? roomMapping,
-        CancellationToken cancellationToken) =>
-        new WorkflowImportMigration(catalog).MigrateAsync(
-            definitionJson, inputParametersJson, outputParametersJson, deviceMapping, roomMapping, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var named = userId is { } author
+            ? await expressionNames.ConvertAsync(author, definitionJson, cancellationToken).ConfigureAwait(false)
+            : new WorkflowNamedDefinition(definitionJson, []);
+        try
+        {
+            var migrated = await new WorkflowImportMigration(catalog).MigrateAsync(
+                named.Json, inputParametersJson, outputParametersJson, deviceMapping, roomMapping, cancellationToken)
+                .ConfigureAwait(false);
+            return (migrated, named);
+        }
+        catch (WorkflowDoesNotCompileException refused) when (named.Faults.Count > 0)
+        {
+            throw new WorkflowDoesNotCompileException(named.Explain(refused.Diagnostics));
+        }
+    }
 
     public static void EnsureImportWellFormed(
         [NotNull] string? definitionJson, string? inputParametersJson, string? outputParametersJson)
@@ -451,8 +466,8 @@ public sealed class WorkflowService(
             .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
 
-        var migrated = await MigrateImportAsync(
-            definition.DefinitionJson, definition.InputParametersJson, definition.OutputParametersJson,
+        var (migrated, named) = await MigrateImportAsync(
+            userId, definition.DefinitionJson, definition.InputParametersJson, definition.OutputParametersJson,
             effectiveDeviceMapping, effectiveRoomMapping, cancellationToken).ConfigureAwait(false);
         if (migrated.MissingBlockTypeIds.Count > 0)
             throw new WorkflowImportMissingBlockTypesException(migrated.MissingBlockTypeIds);
@@ -474,13 +489,12 @@ public sealed class WorkflowService(
             : null;
 
         await ValidateFolderAsync(userId, request.FolderId, cancellationToken).ConfigureAwait(false);
-        var named = await expressionNames.ConvertAsync(userId, migrated.DefinitionJson, cancellationToken).ConfigureAwait(false);
 
         var switched = new SwitchRowOfNewWorkflow(db, workflowDb, !hasUnmappedRefs);
         var result = await WriteAccompaniedAsync(() => editor.CreateAsync(userId, new Editor.CreateWorkflowRequest(
             name,
             definition.Description,
-            named.Json!,
+            migrated.DefinitionJson,
             migrated.InputParametersJson,
             migrated.OutputParametersJson,
             WorkflowFolderMetadata.Of(request.FolderId),
@@ -573,11 +587,7 @@ public sealed class WorkflowService(
     {
         if (!capabilities.IsOn(CapabilitySwitches.CSharpScripting))
         {
-            var target = await workflowDb.WorkflowVersions.AsNoTracking()
-                .Where(v => v.WorkflowId == workflowId && v.VersionNumber == versionNumber
-                    && workflowDb.Workflows.Any(w => w.Id == workflowId && w.CreatedByUserId == userId))
-                .Select(v => v.DefinitionJson)
-                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            var target = await VersionDefinitionAsync(userId, workflowId, versionNumber, cancellationToken).ConfigureAwait(false);
             WorkflowScriptingSwitch.Ensure(capabilities, target, "This version holds a C# script block and cannot be restored.");
         }
 
@@ -587,12 +597,21 @@ public sealed class WorkflowService(
             .Select(w => (int?)w.CurrentVersion!.VersionNumber)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var result = await WriteAccompaniedAsync(() => editor.RollbackAsync(userId, workflowId, versionNumber, cancellationToken),
-            settlements.Promotion(() => workflowId)).ConfigureAwait(false);
+        Editor.WorkflowEditResult result;
+        try
+        {
+            result = await WriteAccompaniedAsync(() => editor.RollbackAsync(userId, workflowId, versionNumber, cancellationToken),
+                settlements.Promotion(() => workflowId)).ConfigureAwait(false);
+        }
+        catch (WorkflowDoesNotCompileException refused)
+        {
+            throw await RestoreRefusedAsync(userId, workflowId, versionNumber, refused.Diagnostics, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!result.VersionPublished)
         {
             await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
-            throw new WorkflowDoesNotCompileException(result.Diagnostics);
+            throw await RestoreRefusedAsync(userId, workflowId, versionNumber, result.Diagnostics, cancellationToken).ConfigureAwait(false);
         }
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.rolledback", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, From = previousVersionNumber, To = versionNumber, NewVersion = result.VersionNumber }), CancellationToken.None).ConfigureAwait(false);
@@ -600,6 +619,21 @@ public sealed class WorkflowService(
 
         return result.Workflow;
     }
+
+    private async Task<WorkflowDoesNotCompileException> RestoreRefusedAsync(
+        Guid userId, Guid workflowId, int versionNumber, IReadOnlyList<CompilationDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
+    {
+        var restored = await VersionDefinitionAsync(userId, workflowId, versionNumber, cancellationToken).ConfigureAwait(false);
+        return new WorkflowDoesNotCompileException(WorkflowRestoredNames.Explain(restored, diagnostics));
+    }
+
+    private Task<string?> VersionDefinitionAsync(Guid userId, Guid workflowId, int versionNumber, CancellationToken cancellationToken) =>
+        workflowDb.WorkflowVersions.AsNoTracking()
+            .Where(v => v.WorkflowId == workflowId && v.VersionNumber == versionNumber
+                && workflowDb.Workflows.Any(w => w.Id == workflowId && w.CreatedByUserId == userId))
+            .Select(v => (string?)v.DefinitionJson)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public Task<WorkflowDiffResponse> DiffVersionsAsync(Guid userId, Guid workflowId, int versionA, int versionB, CancellationToken cancellationToken = default) =>
         catalog.DiffVersionsAsync(userId, workflowId, versionA, versionB, cancellationToken);

@@ -56,7 +56,7 @@ public sealed class BlueprintRepositoryServiceCustomRepositoriesTests : IDisposa
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
         scopeFactory: null!,         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
         capabilities: capabilities,
-        blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(capabilities)), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance, expressionNames: null!);
+        blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(capabilities)), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
     private static async Task AssertSwitchedOffAsync(Func<Task> act) =>
         (await act.Should().ThrowAsync<CapabilitySwitchedOffException>())

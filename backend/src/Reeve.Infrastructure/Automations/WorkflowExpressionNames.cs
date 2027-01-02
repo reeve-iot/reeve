@@ -50,6 +50,47 @@ public sealed record WorkflowNamedDefinition(string? Json, IReadOnlyList<Workflo
     }
 }
 
+internal static class WorkflowRestoredNames
+{
+    internal static IReadOnlyList<CompilationDiagnostic> Explain(
+        string? definitionJson, IReadOnlyList<CompilationDiagnostic> diagnostics)
+    {
+        if (definitionJson is null || WorkflowExpressionSites.Read(definitionJson) is not var (_, sites))
+            return diagnostics;
+
+        var named = sites.SelectMany(NamedIn).ToList();
+        return [.. diagnostics.Select(diagnostic => Explained(diagnostic, named))];
+    }
+
+    private static IEnumerable<(WorkflowExpressionSite Site, string Path)> NamedIn(WorkflowExpressionSite site)
+    {
+        var body = ExpressionSource.Strip(site.Text);
+        return body.Length <= ExpressionLimits.MaxExpressionLength
+            ? HelperExpressionIds.NameUses(body)
+                .OfType<HelperNameUse.OfDeviceHelper>()
+                .Select(use => (site, $"helper.{use.Device}.{use.Helper}"))
+            : [];
+    }
+
+    private static CompilationDiagnostic Explained(
+        CompilationDiagnostic diagnostic, IReadOnlyList<(WorkflowExpressionSite Site, string Path)> named)
+    {
+        var (site, path) = named.FirstOrDefault(found =>
+            diagnostic.RuleId == CompilationRules.ExpressionUnknownNamespace
+            && diagnostic.NodeId == found.Site.NodeId
+            && diagnostic.CanvasPath.SequenceEqual(found.Site.CanvasPath)
+            && diagnostic.Message.Contains($"'{found.Path}'", StringComparison.Ordinal));
+        return site is null
+            ? diagnostic
+            : diagnostic with
+            {
+                PortName = site.Field,
+                Message = $"The expression in '{site.Field}' of this version names '{path}', so the version cannot be restored. "
+                    + "Write the reference again in the editor and publish.",
+            };
+    }
+}
+
 public sealed class WorkflowExpressionNames(
     ReeveDbContext db,
     IAuthorizationService authorizationService,
@@ -58,6 +99,8 @@ public sealed class WorkflowExpressionNames(
     IConfigView<HelperState> helperState)
 {
     private sealed record Named(WorkflowExpressionSite Site, string Body, IReadOnlyList<HelperNameUse> Uses);
+
+    public Guid? CurrentUserId => currentUserAccessor.UserId;
 
     public async Task<WorkflowNamedDefinition> ConvertAsync(
         Guid userId, string? definitionJson, CancellationToken cancellationToken)
