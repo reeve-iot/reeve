@@ -9,6 +9,8 @@ checked against.
 
 Added:
 
+- **What somebody else changes shows at once.** The web application updates names, rooms, scenes, dashboards,
+  automations, permissions, plugin status and the like without a reload.
 - **A new API for custom widgets.** A widget whose manifest names `minSdkVersion` gets `window.reeve`, with live device
   views, commands, history and the theme, and is held to the `capabilities` it declares. Its types and a test mock are
   the npm package `@reeve-iot/widget-sdk`. Widgets without `minSdkVersion` keep the earlier API
@@ -39,9 +41,15 @@ Added:
   deployment asks whether to [restore it](docs/operations/matter-bridge.md#deploying-the-bridge-again-with-its-pairings).
 - **Deleting a scene, a workflow or a geofence shows what stops working.** The dialog lists your automations and
   workflows that use it, also through a workflow they call, and for a scene the dashboards with a tile for it.
+- **An alert when part of Reeve cannot follow up on an operation.** It names the event, the part and the last error, and
+  clears once the event is handled ([alerts](docs/reference/alerts.md)).
 
 Changed:
 
+- **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,
+  `physicalDeviceRemoved`, `logicalDeviceActiveSourceChanged`, `deviceModelFindingsChanged`, `AlertsChanged` and
+  `WorkloadStatusChanged` no longer exist; [`changed`](docs/reference/signalr.md#what-changed) on the device hub replaces
+  them.
 - **Dashboards cost the server less.** A dashboard reads its devices together instead of one by one, and the server
   answers that, and the page of a device, from memory instead of the database.
 - **Custom widgets run on the same foundation as the built-in ones.** Installed widgets work as before. A browser tab
@@ -228,6 +236,10 @@ Changed:
 
 Fixed:
 
+- **An offline device keeps what it can do.** It can still be picked in automations, scenes, blueprints, widget
+  settings and tile settings, and the room widget knows what an offline sensor watches. It still shows as unavailable
+  and takes no command ([devices](docs/reference/devices.md)). It no longer shows an invented "Off" or temperature
+  after a reload, and the room widget's quick actions leave it out.
 - **A plugin with containers no longer pretends to switch its repository.** An update from another repository ran the
   containers of the old one. While a plugin has containers, installing it from another repository, whatever the version,
   is now refused with `container_source_differs`: delete the plugin's instances, uninstall it and install it
@@ -344,6 +356,8 @@ Fixed:
 - **Deleted users and merged devices leave nothing behind.** Deleting a user now deletes their personal dashboards, and
   merging two devices removes the merge suggestions of the device that is merged away. The upgrade removes such
   leftovers that already exist.
+- **Deleting a device is announced only to those who could see it.** The live message with the id of the deleted device
+  also reached signed-in users the device was hidden from.
 - **One device that does not answer no longer holds up the whole Matter bridge.** Commands to other devices, scenes,
   camera pictures and pairing messages waited up to 30 seconds for each such device. Every device now has a queue of its
   own, and a command the controller has already reported as failed no longer runs late. The bridge's "Command timeout"

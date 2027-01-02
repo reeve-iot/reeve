@@ -263,7 +263,7 @@ public sealed class SafetySensorAlertsTests
                 (id, _) => failing.Contains(id)
                     ? Task.FromException<DeviceIngestView?>(new InvalidOperationException("no database"))
                     : Task.FromResult(ViewOf(id)),
-                clock, bus, new DeviceIngestViewPending(), devices);
+                clock, devices);
             Alerts = new SafetySensorAlerts(devices, openAlerts, plugins, views, clock);
             registry.When(x => x.RaiseAsync(Arg.Any<AlertRaiseRequest>(), Arg.Any<int>(), Arg.Any<CancellationToken>()))
                 .Do(call => Record(call.Arg<AlertRaiseRequest>()));
@@ -301,7 +301,7 @@ public sealed class SafetySensorAlertsTests
         public void SetHealth(Guid id, params SourceHealth[] sources)
         {
             health[id] = sources;
-            views.Invalidate([id]);
+            views.Evict([id], []);
         }
 
         public void Change(Guid id, Func<DeviceRow, DeviceRow> change)
@@ -337,7 +337,7 @@ public sealed class SafetySensorAlertsTests
                 failing.Remove(id);
             }
 
-            views.Invalidate([id]);
+            views.Evict([id], []);
         }
 
         public Task PassAsync() => Alerts.RunAsync(registry, CancellationToken.None);
@@ -377,7 +377,7 @@ public sealed class SafetySensorAlertsTests
                 FreshnessTtlSecondsOverride = null,
                 Sources = sources,
                 ActiveSource = active,
-                OutboundActiveDescriptor = null,
+                OutboundDescriptor = null,
             };
         }
 

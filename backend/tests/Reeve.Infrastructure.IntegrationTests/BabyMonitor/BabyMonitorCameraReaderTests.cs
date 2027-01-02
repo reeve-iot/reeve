@@ -102,13 +102,13 @@ public sealed class BabyMonitorCameraReaderTests
         await db.SaveChangesAsync();
         var views = await BabyMonitorViews.LoadAsync(db);
         var cache = new DeviceIngestViewCache(
-            ScopeFactoryForTests.Handing(db), new TestClock(now), new FakeClusterBus(), new DeviceIngestViewPending(), views.Devices);
+            ScopeFactoryForTests.Handing(db), new TestClock(now), views.Devices);
         var reader = new BabyMonitorCameraReader(views.Devices, views.Plugins, cache);
         var before = (await reader.ReadAsync(cameraId, CancellationToken.None)).Route!;
 
         camera.RecordSourceHealth(camera.ActiveSourceId!.Value, SourceHealth.Offline, now);
         await db.SaveChangesAsync();
-        cache.Invalidate([cameraId]);
+        cache.Evict([cameraId], []);
         var after = await reader.ReadAsync(cameraId, CancellationToken.None);
 
         after.Available.Should().BeTrue();

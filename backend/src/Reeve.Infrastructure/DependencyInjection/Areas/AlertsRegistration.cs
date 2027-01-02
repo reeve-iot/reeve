@@ -46,7 +46,6 @@ public static partial class ServiceCollectionExtensions
         services.AddHostedService<Reeve.Infrastructure.Security.EgressAlertClearService>();
         services.AddScoped<Reeve.Infrastructure.Alerts.AlertQueryService>();
         services.AddScoped<Reeve.Application.Alerts.IAlertQuery>(sp => sp.GetRequiredService<Reeve.Infrastructure.Alerts.AlertQueryService>());
-        services.AddScoped<Reeve.Application.Alerts.IAlertAudience>(sp => sp.GetRequiredService<Reeve.Infrastructure.Alerts.AlertQueryService>());
         services.AddScoped<Reeve.Application.Alerts.IAlertSignInStateStore, Reeve.Infrastructure.Alerts.EfAlertSignInStateStore>();
         services.AddScoped<Reeve.Application.Alerts.AlertActionService>();
     }

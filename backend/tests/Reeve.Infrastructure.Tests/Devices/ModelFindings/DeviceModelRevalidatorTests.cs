@@ -26,10 +26,9 @@ public abstract class RevalidatorScenario
         IReadOnlyList<DeviceSourceModel>? sources = null)
     {
         var store = new CapturingStore(descriptors ?? [], sources);
-        var delta = Substitute.For<IDeviceModelFindingDeltaNotifier>();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var revalidator = new DeviceModelRevalidator(store, [new FakeReferenceSource(reference.ObjectType, [reference])], clock, delta, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, alerts ?? Substitute.For<IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(store, [new FakeReferenceSource(reference.ObjectType, [reference])], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, alerts ?? Substitute.For<IDeviceModelAlerts>());
         return (revalidator, store);
     }
 
@@ -46,6 +45,9 @@ public abstract class RevalidatorScenario
         public DeviceRetirement? Retired { get; set; }
 
         public string? DeviceName { get; set; }
+
+        public Task<IAsyncDisposable> HoldDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
+            Task.FromResult<IAsyncDisposable>(new MemoryStream());
 
         public Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<HoldChange>>([]);
@@ -85,8 +87,7 @@ public abstract class RevalidatorScenario
                 .Select(item => (HoldChange)new HoldChange.Stopped(item.Id, item.Name, now, [new AutomationHoldFact(AutomationDisabledReasons.DeviceModel,
                     Findings.Where(finding => finding.ObjectId == item.Id && finding.ClearedAtUtc == null && finding.Severity == FindingSeverity.Error)
                         .Select(finding => finding.Message).FirstOrDefault())])).ToArray();
-            return Task.FromResult(new DeviceModelReconcileResult(Findings
-                .Select(item => (item.ObjectType, item.ObjectId)).Distinct().ToArray(), [.. stopped, .. Changes]));
+            return Task.FromResult(new DeviceModelReconcileResult([.. stopped, .. Changes]));
         }
 
         public Task<IReadOnlyList<Guid>> ReadDeviceIdsForObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken) =>
@@ -221,7 +222,7 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
     }
 
     [Fact]
-    public async Task A_failing_alert_store_leaves_the_notification_done()
+    public async Task A_failing_alert_store_leaves_the_revalidation_done()
     {
         var reference = new DeviceReference("automation", ObjectId, "trigger:key", DeviceId, "light.brightness", null, null, DeviceReferenceKind.StateRead);
         var registry = Substitute.For<IAlertRegistry>();
@@ -230,15 +231,13 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
         var store = new CapturingStore([]);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var delta = Substitute.For<IDeviceModelFindingDeltaNotifier>();
         var alerts = new DeviceModelAlerts(store, registry, Substitute.For<IAuditWriter>(), clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelAlerts>.Instance);
-        var revalidator = new DeviceModelRevalidator(store, [new FakeReferenceSource("automation", [reference])], clock, delta,
+        var revalidator = new DeviceModelRevalidator(store, [new FakeReferenceSource("automation", [reference])], clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, alerts);
 
         await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
 
-        await delta.Received(1).NotifyDeviceModelFindingsChangedAsync(Arg.Any<DeviceModelFindingsChangedEvent>(), Arg.Any<CancellationToken>());
         store.Findings.Should().ContainSingle();
     }
 
@@ -511,7 +510,7 @@ public sealed class ObjectSaveScanTests : RevalidatorScenario
         described.Findings.Add(finding);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var onDescribed = new DeviceModelRevalidator(described, [new FakeReferenceSource("scene", [reference])], clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        var onDescribed = new DeviceModelRevalidator(described, [new FakeReferenceSource("scene", [reference])], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
 
         await onDescribed.RevalidateObjectAsync("scene", ObjectId, [], CancellationToken.None);
         finding.Severity.Should().Be(FindingSeverity.Warning);
@@ -539,11 +538,10 @@ public sealed class ChangedCapabilityModelFindingsTests : RevalidatorScenario
         var changed = new DeviceReference("scene", ObjectId, "action:changed", DeviceId, "light.brightness", null, null, DeviceReferenceKind.Write);
         var untouched = new DeviceReference("scene", ObjectId, "action:untouched", DeviceId, "switch.isOn", null, null, DeviceReferenceKind.Write);
         var store = new CapturingStore([]);
-        var delta = Substitute.For<IDeviceModelFindingDeltaNotifier>();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var source = new FakeReferenceSource("scene", [changed, untouched]);
-        var revalidator = new DeviceModelRevalidator(store, [source], clock, delta, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(store, [source], clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         var existing = new DeviceModelFinding(Guid.NewGuid(), DeviceId, "scene", ObjectId, untouched.Reference,
             "device.capability.missing", "Existing", FindingSeverity.Error, null, Now);
         store.Findings.Add(existing);
@@ -580,7 +578,7 @@ public sealed class DeviceModelFindingsAcceptanceTests : RevalidatorScenario
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var revalidator = new DeviceModelRevalidator(store, refs, clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, alerts);
+        var revalidator = new DeviceModelRevalidator(store, refs, clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelRevalidator>.Instance, alerts);
 
         await revalidator.RevalidateDeviceAsync(deviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
 

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -690,11 +689,7 @@ public sealed class SceneActivationCanonicalCommandTests
         private ReeveDbContext CreateSiblingContext(ReeveDbContext source) => new(SiblingOptions(source));
 
         private DbContextOptions<ReeveDbContext> SiblingOptions(ReeveDbContext source) =>
-            new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseNpgsql(source.Database.GetConnectionString())
-                .UseTimescaleDb()
-                .AddInterceptors(DeviceStatements)
-                .Options;
+            TestContextOptions.Plain(source.Database.GetConnectionString()).AddInterceptors(DeviceStatements).Options;
 
         public CommandCounter DeviceStatements { get; } = new();
 

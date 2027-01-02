@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { guidSchema } from './primitives'
 import {
   alertDeliveryResponseSchema as alertDeliveryResponseWireSchema,
   alertDeliverySettingsSchema as alertDeliverySettingsWireSchema,
@@ -36,11 +35,6 @@ export const deviceModelFindingSchema = deviceModelFindingWireSchema.extend({
   severity: findingSeveritySchema,
 })
 
-export const deviceModelFindingsChangedSchema = z.object({
-  deviceId: guidSchema,
-  objects: z.array(z.object({ objectType: findingObjectTypeSchema, objectId: guidSchema })),
-})
-
 export type AlertSeverity = z.infer<typeof alertSeveritySchema>
 export type AlertBox = z.infer<typeof alertBoxSchema>
 export type AlertState = z.infer<typeof alertStateSchema>
@@ -53,7 +47,6 @@ export type AlertListResponse = z.infer<typeof alertListResponseSchema>
 export type AlertDeliverySettings = z.infer<typeof alertDeliverySettingsSchema>
 export type AlertDeliveryResponse = z.infer<typeof alertDeliveryResponseSchema>
 export type DeviceModelFinding = z.infer<typeof deviceModelFindingSchema>
-export type DeviceModelFindingsChanged = z.infer<typeof deviceModelFindingsChangedSchema>
 
 export interface AlertListFilter {
   box?: AlertBox

@@ -11,6 +11,7 @@ internal static class GateAnnouncementFakes
     public static IServiceCollection AddGateAnnouncementFakes(this IServiceCollection services)
     {
         services.TryAddSingleton(Substitute.For<IDeviceModelAlerts>());
+        services.TryAddSingleton(Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         services.AddSingleton(Substitute.For<IDeviceModelJobSignal>());
         return services;
     }

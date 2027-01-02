@@ -16,7 +16,8 @@ internal static class RealtimeRegistration
         services.AddReeveHubRelay();
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
         services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
-        services.AddSingleton<Reeve.Api.Hubs.AdminConnectionRegistry>();
+        services.AddSingleton<Reeve.Api.Hubs.DeviceConnectionRegistry>();
+        services.AddSingleton<Reeve.Infrastructure.Changes.IClientChangeListener, Reeve.Api.Realtime.SignalRClientChangeNotifier>();
         services.AddSingleton<Reeve.Api.Hubs.SocketAccessRecheckService>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Api.Hubs.SocketAccessRecheckService>());
         services.AddSingleton<Reeve.Application.Authentication.IHubCredentialRevocationNotifier, Reeve.Api.Hubs.HubCredentialRevocationNotifier>();
@@ -29,11 +30,7 @@ internal static class RealtimeRegistration
         services.AddScoped<Reeve.Api.Hubs.HubCredentialRevalidationService>();
         services.AddHostedService<Reeve.Api.Hubs.HubCredentialRevalidationHostedService>();
         services.AddSingleton<IDeviceRealtimeNotifier, SignalRDeviceRealtimeNotifier>();
-        services.AddScoped<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingDeltaNotifier, Reeve.Api.Realtime.DeviceModelFindingDeltaNotifier>();
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, SignalRLogicalDeviceRealtimeNotifier>();
         services.AddSingleton<Reeve.Application.Helpers.IHelperRealtimeNotifier, SignalRHelperRealtimeNotifier>();
-        services.AddSingleton<Reeve.Application.Alerts.IAlertChangeNotifier, Reeve.Api.Realtime.SignalRAlertChangeNotifier>();
-        services.AddSingleton<Reeve.Workloads.Abstractions.IWorkloadStatusRealtimeNotifier, Reeve.Api.Realtime.SignalRWorkloadStatusRealtimeNotifier>();
     }
 
     public static void AddReeveRealtimeNotifiers(this IServiceCollection services)
@@ -50,8 +47,6 @@ internal static class RealtimeRegistration
         app.MapHub<DeviceUpdatesHub>(DeviceUpdatesHub.Route, options => options.Transports = HttpTransportType.WebSockets)
             .DisableRateLimiting();
         app.MapHub<WorkflowExecutionHub>(WorkflowExecutionHub.Route, options => options.Transports = HttpTransportType.WebSockets)
-            .DisableRateLimiting();
-        app.MapHub<AdminUpdatesHub>(AdminUpdatesHub.Route, options => options.Transports = HttpTransportType.WebSockets)
             .DisableRateLimiting();
     }
 

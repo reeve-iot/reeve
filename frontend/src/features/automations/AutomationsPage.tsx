@@ -31,10 +31,8 @@ import { queryKeys } from '../../lib/queryKeys'
 import { usePermissions } from '../auth/authStore'
 import { StatusPill } from '../ui/StatusPill'
 import { AutomationHoldList } from './AutomationHoldList'
-import { useRefreshAutomationsOnAlerts } from './useRefreshAutomationsOnAlerts'
 import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
 import { ModelFindingBadge } from '../alerts/ModelFindingBadge'
-import { useInvalidateOnModelFindings } from '../alerts/useInvalidateOnModelFindings'
 import { AutomationForm } from './AutomationForm'
 import { FolderList } from './FolderList'
 import { ExecutionHistoryTable } from './executions/ExecutionHistoryTable'
@@ -138,14 +136,6 @@ export function AutomationsPage() {
     queryFn: () => apiClient.automations.get(formMode?.kind === 'edit' ? formMode.automation.id : ''),
     enabled: formMode?.kind === 'edit',
   })
-
-  useRefreshAutomationsOnAlerts()
-
-  useInvalidateOnModelFindings(
-    [queryKeys.automations, queryKeys.automation(formMode?.kind === 'edit' ? formMode.automation.id : '')],
-    ['automation', 'workflow'],
-    { enabled: canManage },
-  )
 
   if (!canManage) {
     return (

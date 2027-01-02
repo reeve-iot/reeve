@@ -292,10 +292,9 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
         services.AddLogging();
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            TestContextOptions.Watched(connectionString, sp).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

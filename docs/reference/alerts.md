@@ -28,6 +28,7 @@ Severities are Info, Warning, Error and Critical.
 | `secrets.provider_unhealthy` | secrets | Error | condition | `secrets.bind` | A secret provider failed its health check on one or more replicas. Check the provider and its credentials. |
 | `secrets.references_unresolved` | secrets | Warning | condition | `secrets.bind` | Some stored secret references do not resolve. Find them on the Stored secrets page. |
 | `background.step_failing` | cluster | Warning | condition | `home.manage` | A piece of background work has failed for more than an hour without a success. The message gives its last error; the box Background work on the Cluster tab shows every piece of work with its last success. The alert clears after the next successful run. |
+| `events.not_delivered` | cluster | Error | condition | `home.manage` | A part of the backend (the domain) failed three times to handle an event that an operation raised, so what should follow that operation in the domain has not happened yet. The message names the event, the domain and the last error. The event is stored and tried again at least every 5 minutes, and later events are delivered meanwhile. Remove the cause the error names; the backend log holds its details. There is one alert per event and domain, and it clears once no event of that kind still fails in that domain. |
 | `configuration.invalid` | cluster | Error | condition | `home.manage` | A replica refused a managed configuration change. See [managed configuration](../operations/managed-configuration.md). |
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [declared workload settings](../operations/managed-configuration.md#declared-workload-settings). |
 | `configuration.not_loaded` | cluster | Critical for `Access` and `Plugins`, else Warning | condition | `home.manage` | At least one replica failed twice in a row to load the named group of the configuration it keeps in memory; the message names every such replica. A replica in that state works with the last state it loaded and tries again every 5 seconds. Read the error in its log. The alert is derived from the [replica status reports](#replica-status-reports) and clears once every active replica has answered and none of them has the trouble. |
@@ -491,26 +492,24 @@ The bubble is the pop-up that shows alerts raised since the user's last visit. E
 
 ### Real-time updates
 
-The store pushes `AlertsChanged` with only the alert id after a commit that changed what a viewer sees (state, severity, acknowledgement, suppression, resolution), never for a repeated raise that changes nothing visible.
+A commit that changes what a viewer sees of an alert (state, severity, occurrence count, acknowledgement, suppression, resolution) is told as [`changed`](signalr.md#what-changed) of the kind `Alert`. A repeated raise that only moves the time the alert was last seen tells nothing.
 
-- A kind without a subject goes to the hub group `perm:{view permission}`. A kind with a device, automation or workflow subject goes to the per-user groups `alerts_user:{id}`, and one with a scene subject to `alerts_user_scenes:{id}`, of the users who may see the subject.
-- A connection joins a user group only while it holds the view permission of one of that group's kinds. A personal access token that limits devices joins neither group. A token's connection joins a group only when its claims hold every view permission of the group: `devices.manage` and `automations.manage` for the first, `scenes.manage` for the second. A token missing one gets no pushes of that group and sees those alerts on its next read.
-- The push runs after the commit. A cancelled caller or a failed push neither fails nor un-audits a committed action. A failed push is dropped, and the next read reconciles.
-- Purging an old inactive alert and deleting a plugin instance send no push, because the audience of a removed row cannot be resolved. An open list reconciles on its next read.
+- The message carries no ids and goes to every holder of the view permission of any alert kind. Who may see which alert is decided by the read that follows.
+- Purging an old inactive alert is told like any other removal.
 
 ## Web interface
 
 Alerts appear on the System status page and in the navigation bell.
 
-- Alert lists refetch on `AlertsChanged` and whenever the admin hub reconnects.
+- Alert lists are read again when alerts changed and after a reconnect ([client rules](signalr.md#client-rules)).
 - An alert row offers Acknowledge, Snooze for 1 hour, 1 day or 7 days, and Silence forever when the viewer may act, with Unsnooze and Unsilence while the alert carries that suppression. A failed action is shown on the row. The docs link shows a plugin's `docsUrl` only when it is https.
 - An alert with a repair flow the viewer may act on opens the repair dialog.
-- The finding list for a device or an object (`GET api/devices/{id}/model-findings`) refetches on `deviceModelFindingsChanged`. Each entry reads `<owner name>: <message>` under a heading naming the severity and the owner's kind, and links to the editor of the device, automation, scene, workflow or baby-monitor profile it names. An owner that no longer exists has no name and no link. Both findings endpoints need `devices.view`.
+- The finding list for a device or an object (`GET api/devices/{id}/model-findings`) is read again when findings changed (`changed` of the kind `DeviceFinding`). Each entry reads `<owner name>: <message>` under a heading naming the severity and the owner's kind, and links to the editor of the device, automation, scene, workflow or baby-monitor profile it names. An owner that no longer exists has no name and no link. Both findings endpoints need `devices.view`.
 - A held automation lists every hold.
 
 ### System status page
 
-The page is visible to the holder of any box's view permission. It reads `GET api/system/status` every minute and on `AlertsChanged`. A viewer without a permission of a tab is sent back to the Overview.
+The page is visible to the holder of any box's view permission. It reads `GET api/system/status` every minute and when alerts changed. A viewer without a permission of a tab is sent back to the Overview.
 
 The Overview tab lists the alerts that need attention, worst first, and one line per box.
 

@@ -9,7 +9,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices.Reconciling;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
@@ -180,7 +179,7 @@ public sealed class AutomationHoldsMigrationTests
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "Wf", null, "{}", null, null, true, userId, Updated, null);
         await db.SeedWorkflowAsync(workflow);
         foreach (var row in rows)
-            await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO automation.automations ("Id", "Name", "WorkflowId", "IsEnabled", "IsDebugMode", "CreatedByUserId",
                     "CreatedAtUtc", "UpdatedAtUtc", "DisabledReason", "DisabledDetail", "ModelDisabledAtUtc", "ModelResumeEligible",
@@ -188,7 +187,7 @@ public sealed class AutomationHoldsMigrationTests
                 VALUES ({row.Id}, {row.Name}, {workflow.Id}, {row.IsEnabled}, FALSE, {userId}, {Updated}, {Updated},
                     CAST({row.DisabledReason} AS text), CAST({row.DisabledDetail} AS text),
                     CAST({row.ModelDisabledAtUtc} AS timestamptz), {row.ModelResumeEligible}, CAST({row.InputsBaselineJson} AS text))
-                """, TestContext.Current.CancellationToken));
+                """, TestContext.Current.CancellationToken);
     }
 
     private static Task<List<Switch>> SwitchesAsync(ReeveDbContext db) =>

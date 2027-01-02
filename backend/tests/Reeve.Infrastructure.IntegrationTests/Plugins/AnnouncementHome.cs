@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,7 +12,7 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Onboarding;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.IntegrationTests.Devices.Live;
@@ -104,14 +103,13 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         services.AddDeviceSnapshot(connectionString);
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((provider, options) => options
-            .UseNpgsql(connectionString).UseTimescaleDb()
             .WithIngestViewCaching(provider)
-            .AddConfigChangeInterceptor(provider.GetRequiredService<ConfigChangeInterceptor>()));
+            .UseReeveDatabase(connectionString));
         services.AddSingleton<ISystemClock>(home.Clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
+        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<IOnboardingCorrelationService>(_ => started!.Correlation);
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
@@ -163,11 +161,10 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
             scope.ServiceProvider.GetRequiredService<IDeviceModelGate>(),
             Substitute.For<IDeviceModelJobSignal>(),
             home.Clock,
-            new NoOpLogicalDeviceRealtimeNotifier(),
             NullLogger<LogicalDeviceService>.Instance,
             user,
             authorization,
-            Substitute.For<IDeviceModelAlerts>(),
+            Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
             new FakeLiveDeviceStates(),
@@ -186,13 +183,10 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         other.Bus.Published.Clear();
         foreach (var (channel, payload) in published)
         {
-            if (channel == ClusterChannels.ConfigurationChanged)
+            await Bus.DeliverAsync(channel, payload);
+            if (channel == ClusterChannels.Changes)
             {
                 await ReloadDevicesAsync();
-            }
-            else
-            {
-                await Bus.DeliverAsync(channel, payload);
             }
         }
     }

@@ -67,7 +67,6 @@ import { PLUGIN_OPERATION_RUNNING_TITLE, isPluginOperationOpen, usePluginOperati
 import { PluginUpdateProgressAffordance } from './PluginUpdateProgressAffordance'
 import { PluginVersionsSection } from './PluginVersionsSection'
 import WorkloadUpdateFlowDialog from '../workloads/update/WorkloadUpdateFlowDialog'
-import { useWorkloadRealtimeSync } from '../workloads/useWorkloadRealtimeSync'
 import { DeploymentSection } from '../workloads/deployment/DeploymentBadge'
 import { WorkloadConsentRenewalNotice } from '../workloads/deployment/WorkloadConsentRenewalNotice'
 import { additionalUpdateAsks, mergeUpdateGrant } from './pluginUpdateGrant'
@@ -369,7 +368,6 @@ export function PluginMarketplaceDetailPage() {
   const [uninstallFor, setUninstallFor] = useState<string | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
 
-  useWorkloadRealtimeSync()
 
   const latestPython = useReleasePython(
     { repositoryId, version: detailQuery.data?.latestVersion ?? null },

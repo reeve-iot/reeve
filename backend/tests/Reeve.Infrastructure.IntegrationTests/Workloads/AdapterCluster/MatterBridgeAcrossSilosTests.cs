@@ -147,10 +147,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
     {
         services.AddAdapterSessions();
         services.AddIngestViewCaching();
-        services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(database.Database.GetConnectionString())
-            .WithApplicationServices()
-            .Options));
+        services.AddScoped(_ => new ReeveDbContext(TestContextOptions.Plain(database.Database.GetConnectionString()).Options));
 
         services.AddSingleton(InstalledBridge());
         services.AddSingleton<IWorkloadSessionSink>(provider => new MatterBridgeSessionSink(

@@ -175,9 +175,7 @@ public sealed class HelperServiceTests
 
         public IServiceScope CreateScope()
         {
-            var options = new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseNpgsql(_connectionString)
-                .Options;
+            var options = TestContextOptions.Plain(_connectionString).Options;
             var context = new ReeveDbContext(options);
             return new SingleContextScope(context, HelperContexts.Resolver(this));
         }
@@ -209,9 +207,7 @@ public sealed class HelperServiceTests
             var connectionString = BuildConnectionString(seedContext);
             var userId = Guid.NewGuid();
             await seedContext.SeedUserAsync(userId);
-            var dbOptions = new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseNpgsql(connectionString)
-                .Options;
+            var dbOptions = TestContextOptions.Plain(connectionString).Options;
             return new CycleFixture
             {
                 ConnectionString = connectionString,

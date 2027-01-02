@@ -54,7 +54,7 @@ public sealed class DeviceReportRejectionAlertsStoreTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(At);
         var services = new ServiceCollection();
-        services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connection).Options));
+        services.AddScoped(_ => new ReeveDbContext(TestContextOptions.Plain(connection).Options));
         services.AddLogging();
         services.AddAlertStore();
         services.AddSingleton(clock);

@@ -1,16 +1,15 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Reconciling;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -31,7 +30,6 @@ public sealed class SafetySensorAlertsIntegrationTests
     private static readonly DateTimeOffset T0 = new(2026, 11, 1, 10, 0, 0, TimeSpan.Zero);
 
     private readonly CommandCounter commands = new();
-    private readonly DeviceIngestViewPending pending = new();
     private readonly TestClock clock = new(T0);
     private readonly FakeConfigView<DeviceState> devices = new();
     private readonly FakeConfigView<OpenAlertState> openAlerts = new();
@@ -55,10 +53,10 @@ public sealed class SafetySensorAlertsIntegrationTests
                 await using var context = Counted(name);
                 return await DeviceIngestView.LoadAsync(context, id, ct);
             },
-            clock, new FakeClusterBus(), pending, devices);
+            clock, devices);
         var alerts = new SafetySensorAlerts(devices, openAlerts, plugins, views, clock);
         await using var alertDb = Counted(name);
-        var registry = new EfAlertRegistry(alertDb, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(alertDb);
 
         async Task PassAsync()
         {
@@ -95,7 +93,7 @@ public sealed class SafetySensorAlertsIntegrationTests
             returned.RecordSourceHealth(sourceId, SourceHealth.Online, clock.UtcNow);
             await db.SaveChangesAsync();
         }
-        views.Invalidate([sensor.Id]);
+        views.Evict([sensor.Id], []);
         await PassAsync();
 
         (await seed.AlertRows.AsNoTracking().SingleAsync()).State.Should().Be(Reeve.Domain.Alerts.AlertState.Resolved);
@@ -118,19 +116,18 @@ public sealed class SafetySensorAlertsIntegrationTests
     {
         await using var db = TestDbContextFactory.Create(name, ensureFresh: false, interceptors:
         [
-            new DeviceIngestViewInvalidationInterceptor(
-                pending, () => views, () => new FakeLiveDeviceStates(),
-                NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance),
+            new ChangeInterceptor(() => FollowedBy(views), NullLogger<ChangeInterceptor>.Instance),
         ]);
         var signal = Substitute.For<IDeviceModelJobSignal>();
         var outage = new PluginInstanceOutage(
-            db, GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), clock,
-            Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceRealtimeNotifier>(), views,
-            Options.Create(new AutomationFreshnessOptions()), new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
+            db, GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), clock, Substitute.For<IDeviceRealtimeNotifier>(), new RecordingSourceSwitches(),
             NullLogger<PluginInstanceOutage>.Instance);
         clock.UtcNow = T0.AddMinutes(1);
         (await outage.RecordSessionAbsentAsync(instanceId, clock.UtcNow, CancellationToken.None)).Should().ContainSingle();
     }
+
+    private static ChangeChannel FollowedBy(DeviceIngestViewCache views) => new(
+        [], [new DeviceIngestViewFollower(() => views)], [], [], new FakeClusterBus(), TimeProvider.System, NullLogger<ChangeChannel>.Instance);
 
     private ReeveDbContext Counted(string name) => TestDbContextFactory.Create(name, ensureFresh: false, interceptors: [commands]);
 }

@@ -6,7 +6,7 @@ import { buildUser, roomsFixture, testIds } from '../../../test/fixtures'
 import { server } from '../../../test/server'
 import { http, HttpResponse } from 'msw'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
+import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
@@ -389,27 +389,15 @@ describe('RoomSummaryWidget', () => {
       expect(statusBand().queryByText('All clear')).not.toBeInTheDocument()
     })
 
-    const offlineInTheList = () => leakSensor({ availability: 'Offline', freshness: 'offline', availabilityDescriptor: null, canonicalState: null })
-    const leakDetail = () => ({
-      ...offlineInTheList(),
-      capabilities: [{ capabilityKey: leakKey, displayName: 'Leak', friendlyName: null, isControllable: false, unit: null, allowedValues: null }],
-    }) as TypedDeviceDetail
+    const offlineInTheList = () => leakSensor({ availability: 'Offline', freshness: 'offline', canonicalState: null })
 
-    it('stays in the Safety tile when it is offline as the page loads and the list no longer describes it', async () => {
+    it('stays in the Safety tile when it is offline as the page loads, without a read of its details', async () => {
       vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([offlineInTheList()])
-      const details = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([leakDetail()])
-      render(<RoomSummaryWidget widget={widget} />)
-
-      expect(await screen.findByText('1 sensor unavailable')).toBeInTheDocument()
-      expect(details).toHaveBeenCalledExactlyOnceWith([leakSensor().id])
-    })
-
-    it('reads no details for a room whose sensors are all described', async () => {
-      vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([leakSensor()])
       const details = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk')
       render(<RoomSummaryWidget widget={widget} />)
 
-      expect(await screen.findByText('All clear')).toBeInTheDocument()
+      expect(await screen.findByText('1 sensor unavailable')).toBeInTheDocument()
+      expect(statusBand().queryByText('All clear')).not.toBeInTheDocument()
       expect(details).not.toHaveBeenCalled()
     })
 
@@ -436,21 +424,6 @@ describe('RoomSummaryWidget', () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
       })
       afterEach(() => vi.useRealTimers())
-
-      it('is found in the details once a read of them that failed is repeated', async () => {
-        vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([offlineInTheList()])
-        const details = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockRejectedValue(new Error('unreachable'))
-        render(<RoomSummaryWidget widget={widget} />)
-        expect(await screen.findByText('1 unavailable')).toBeInTheDocument()
-        await waitFor(() => expect(queryClient.getQueryState(queryKeys.typedDevice(leakSensor().id))?.status).toBe('error'))
-        expect(details).toHaveBeenCalledExactlyOnceWith([leakSensor().id])
-        expect(screen.queryByText('1 sensor unavailable')).not.toBeInTheDocument()
-
-        details.mockResolvedValue([leakDetail()])
-        await act(() => vi.advanceTimersByTimeAsync(BASIC_AVAILABILITY_REFETCH_MS + 1_000))
-
-        expect(await screen.findByText('1 sensor unavailable')).toBeInTheDocument()
-      })
 
       it('is shown as unavailable once a periodic re-read of the list says it went silent', async () => {
         const list = vi.spyOn(apiClient.devices, 'getTypedDevices')

@@ -311,7 +311,8 @@ internal sealed class LinkedBuses
             link.DeliverAsync(this, replicaIds, channel, payload);
 
         public IDisposable Subscribe<T>(
-            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null)
+            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null,
+            Func<CancellationToken, Task>? onMessagesLost = null)
         {
             Handlers.Add((channel, json => handler(
                 JsonSerializer.Deserialize<T>(json, JsonSerializerOptionsDefaults.CanonicalWire)!, CancellationToken.None)));

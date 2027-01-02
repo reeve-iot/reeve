@@ -1,10 +1,11 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Devices;
 
@@ -36,7 +37,7 @@ internal static class DeviceCapabilityRows
                 c.IsControllable, c.Unit, DeviceProjection.ParseAllowedValues(c.AllowedValuesJson)));
     }
 
-    public static async Task SyncAsync(ReeveDbContext db, DeviceIngestViewCache views, Guid logicalDeviceId, Guid reportingSourceId,
+    public static async Task SyncAsync(ReeveDbContext db, Guid logicalDeviceId, Guid reportingSourceId,
         IReadOnlyCollection<DeviceCapabilityDefinition> capabilities, CancellationToken cancellationToken)
     {
         var reportingPriority = await db.DeviceSources.AsNoTracking()
@@ -59,9 +60,10 @@ internal static class DeviceCapabilityRows
             .Where(c => c.LogicalDeviceId == logicalDeviceId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var stale = stored.Where(c => !declared.Contains(c.CapabilityKey)).Select(c => c.Id).ToList();
-        if (stale.Count > 0
-            && await db.DeviceCapabilities.Where(c => stale.Contains(c.Id)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false) > 0)
-            views.InvalidateAfterCommit(db, logicalDeviceId);
+        if (stale.Count > 0)
+            await db.WritingAsync(
+                ChangeSet.Of(new Change(ChangeKind.Device, logicalDeviceId)),
+                () => db.DeviceCapabilities.Where(c => stale.Contains(c.Id)).ExecuteDeleteAsync(cancellationToken)).ConfigureAwait(false);
 
         var storedByKey = stored.ToDictionary(c => c.CapabilityKey, StringComparer.Ordinal);
         var changed = resolved
@@ -70,8 +72,7 @@ internal static class DeviceCapabilityRows
             .Where(definition => !storedByKey.TryGetValue(definition.Key, out var row) || !Holds(row, definition))
             .OrderBy(definition => definition.Key, StringComparer.Ordinal)
             .ToList();
-        if (changed.Count > 0 && await UpsertAsync(db, logicalDeviceId, changed, cancellationToken).ConfigureAwait(false) > 0)
-            views.InvalidateAfterCommit(db, logicalDeviceId);
+        if (changed.Count > 0) await UpsertAsync(db, logicalDeviceId, changed, cancellationToken).ConfigureAwait(false);
     }
 
     internal static Task<int> UpsertAsync(ReeveDbContext db, Guid logicalDeviceId, List<DeviceCapabilityDefinition> changed, CancellationToken cancellationToken)
@@ -82,7 +83,7 @@ internal static class DeviceCapabilityRows
         var controllable = changed.Select(c => c.IsControllable).ToArray();
         var units = changed.Select(c => c.Unit).ToArray();
         var allowedValues = changed.Select(c => c.AllowedValues is null ? null : JsonSerializer.Serialize(c.AllowedValues)).ToArray();
-        return db.Database.ExecuteSqlAsync($"""
+        return db.WritingAsync(ChangeSet.Of(new Change(ChangeKind.Device, logicalDeviceId)), () => db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.device_capabilities AS held
                 ("Id", logical_device_id, "CapabilityKey", "DisplayName", "IsControllable", "Unit", "AllowedValuesJson")
             SELECT id, {logicalDeviceId}, key, display_name, controllable, unit, allowed_values::jsonb
@@ -95,7 +96,7 @@ internal static class DeviceCapabilityRows
                 "AllowedValuesJson" = EXCLUDED."AllowedValuesJson"
             WHERE (held."DisplayName", held."IsControllable", held."Unit", held."AllowedValuesJson")
                 IS DISTINCT FROM (EXCLUDED."DisplayName", EXCLUDED."IsControllable", EXCLUDED."Unit", EXCLUDED."AllowedValuesJson")
-            """, cancellationToken);
+            """, cancellationToken));
     }
 
     private static DeviceCapabilityDefinition Bounded(DeviceCapabilityDefinition definition) => definition with
@@ -133,21 +134,17 @@ internal static class DeviceCapabilityRows
 
     private static string? Bound(string? value, int max) => value is { } text && text.Length > max ? text[..max] : value;
 
-    public static async Task MoveAsync(
-        ReeveDbContext db, DeviceIngestViewCache views, Guid fromId, Guid toId, CancellationToken cancellationToken)
+    public static async Task MoveAsync(ReeveDbContext db, Guid fromId, Guid toId, CancellationToken cancellationToken)
     {
-        var moved = await db.DeviceCapabilities
-            .Where(c => c.LogicalDeviceId == fromId
-                && !db.DeviceCapabilities.Any(t => t.LogicalDeviceId == toId && t.CapabilityKey == c.CapabilityKey))
-            .ExecuteUpdateAsync(update => update.SetProperty(c => c.LogicalDeviceId, toId), cancellationToken).ConfigureAwait(false);
-        if (moved > 0)
-        {
-            views.InvalidateAfterCommit(db, fromId);
-            views.InvalidateAfterCommit(db, toId);
-        }
-
-        if (await db.DeviceCapabilities.Where(c => c.LogicalDeviceId == fromId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false) > 0)
-            views.InvalidateAfterCommit(db, fromId);
+        await db.WritingAsync(
+            ChangeSet.Of(new Change(ChangeKind.Device, fromId), new Change(ChangeKind.Device, toId)),
+            () => db.DeviceCapabilities
+                .Where(c => c.LogicalDeviceId == fromId
+                    && !db.DeviceCapabilities.Any(t => t.LogicalDeviceId == toId && t.CapabilityKey == c.CapabilityKey))
+                .ExecuteUpdateAsync(update => update.SetProperty(c => c.LogicalDeviceId, toId), cancellationToken)).ConfigureAwait(false);
+        await db.WritingAsync(
+            ChangeSet.Of(new Change(ChangeKind.Device, fromId)),
+            () => db.DeviceCapabilities.Where(c => c.LogicalDeviceId == fromId).ExecuteDeleteAsync(cancellationToken)).ConfigureAwait(false);
     }
 }
 

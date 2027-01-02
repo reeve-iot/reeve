@@ -49,7 +49,8 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
     public IDisposable Subscribe<T>(
         string channel,
         Func<T, CancellationToken, Task> handler,
-        Func<CancellationToken, Task>? onReconcile = null)
+        Func<CancellationToken, Task>? onReconcile = null,
+        Func<CancellationToken, Task>? onMessagesLost = null)
     {
         var messages = new SerialQueue<string>(
             (json, ended) =>
@@ -58,13 +59,13 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
                 return handler(JsonSerializer.Deserialize<T>(json, JsonOptions)!, ended);
             },
             (_, exception) => LogHandlerFailed(logger, exception, channel));
-        var subscription = new Subscription(this, channel, messages, onReconcile);
+        var subscription = new Subscription(this, channel, messages, onReconcile, onMessagesLost ?? onReconcile);
         lock (gate)
         {
             subscriptions.Add(subscription);
         }
 
-        Reconcile(subscription);
+        Run(subscription, subscription.OnReconcile);
         return subscription;
     }
 
@@ -124,7 +125,7 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
     {
         if (channel == ClusterChannels.MessagesMissed)
         {
-            ReconcileAll();
+            ReconcileAll(lost: true);
             return;
         }
 
@@ -139,11 +140,13 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
     private void OnReplicasChanged()
     {
+        var lost = false;
         lock (gate)
         {
             var others = replicas.OtherSilos.ToHashSet();
             foreach (var left in peers.Keys.Where(silo => !others.Contains(silo)).ToList())
             {
+                lost = true;
                 peers.Remove(left, out var queue);
                 queue!.Dispose();
             }
@@ -156,7 +159,7 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
             }
         }
 
-        ReconcileAll();
+        ReconcileAll(lost);
     }
 
     private SerialQueue<Message> OpenPeer(SiloAddress silo) => new(
@@ -193,7 +196,7 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
         }
     }
 
-    private void ReconcileAll()
+    private void ReconcileAll(bool lost)
     {
         Subscription[] current;
         lock (gate)
@@ -203,13 +206,13 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
         foreach (var subscription in current)
         {
-            Reconcile(subscription);
+            Run(subscription, lost ? subscription.OnMessagesLost : subscription.OnReconcile);
         }
     }
 
-    private void Reconcile(Subscription subscription)
+    private void Run(Subscription subscription, Func<CancellationToken, Task>? callback)
     {
-        if (subscription.OnReconcile is { } reconcile)
+        if (callback is { } reconcile)
         {
             _ = Task.Run(async () =>
             {
@@ -256,13 +259,16 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
     private sealed record Message(string Channel, string Json);
 
     private sealed class Subscription(
-        ClusterBus bus, string channel, SerialQueue<string> messages, Func<CancellationToken, Task>? onReconcile) : IDisposable
+        ClusterBus bus, string channel, SerialQueue<string> messages, Func<CancellationToken, Task>? onReconcile,
+        Func<CancellationToken, Task>? onMessagesLost) : IDisposable
     {
         public string Channel { get; } = channel;
 
         public SerialQueue<string> Messages { get; } = messages;
 
         public Func<CancellationToken, Task>? OnReconcile { get; } = onReconcile;
+
+        public Func<CancellationToken, Task>? OnMessagesLost { get; } = onMessagesLost;
 
         public void Dispose() => bus.End(this);
     }

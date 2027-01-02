@@ -35,6 +35,13 @@ The device remembers its active source with every change of a source's health an
 policy, in the same transaction. Sticky election starts from the remembered source, so a backup stays active when a
 better source returns and is given up only when it fails or is removed. Reading the active source writes nothing.
 
+### The description of a device without an active source
+
+What a device can do does not stop being true when it goes quiet. A logical device with no active source is described
+by the descriptor of the source with the best priority among those that declared one. Its values stay empty, it reads as
+offline, its active source stays unset and commands are refused. A device whose sources never declared anything has no
+descriptor.
+
 ### A switch of the active source
 
 `IActiveSourceSwitches` announces every switch, once and after its commit. A plugin's report, discovery or removal, the

@@ -198,8 +198,9 @@ A rebuild reads nothing from the database while the replica holds what it needs:
 exposure come from the configuration in memory, descriptors and availability from the device views the replica keeps,
 and values from the device grains. Views that were dropped are loaded again with one statement, whatever the number of
 devices.
-The state of the bridge covers the stored descriptors, the rooms and the area labels of the exposed devices, so a
-change of any of them reaches the link on whichever replica it runs, without waiting for the tick. A state report that
+The state of the bridge covers the stored descriptors and the area labels of the exposed devices, and the room name
+comes from the `devices` state, so a change of any of them reaches the link on whichever replica it runs, without
+waiting for the tick. A state report that
 changes neither the descriptor nor the health of its source wakes nothing.
 A replica that drops the view of an exposed device asks its link for a rebuild. Every change of a source's health, of
 the active source or of a channel label drops that view on every replica, so the rebuild always reads what was stored.

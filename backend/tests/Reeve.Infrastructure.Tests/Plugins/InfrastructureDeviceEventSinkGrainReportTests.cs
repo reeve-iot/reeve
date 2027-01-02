@@ -526,10 +526,9 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                     viewLoads.AddOrUpdate(id, 1, (_, count) => count + 1);
                     return Task.FromResult(ViewOf(id));
                 },
-                systemClock, new FakeClusterBus(), new DeviceIngestViewPending(), new FakeDeviceView());
+                systemClock, new FakeDeviceView());
             services.AddSingleton(views);
             TypedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
-            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton<IActiveSourceSwitches>(scoped => new ActiveSourceSwitches(
                 scoped.GetRequiredService<IServiceScopeFactory>(), LiveStates, TypedFeed, new RecordingDefinitionAnnouncer(),
                 new HelperGraphTestState().Graphs,
@@ -562,7 +561,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                     var previousActiveSourceId = device.ActiveSourceId;
                     device.RecordSourceHealth(call.ArgAt<Guid>(1), (SourceHealth)health, T0);
                     await db.SaveChangesAsync();
-                    views.Invalidate([device.Id]);
+                    views.Evict([device.Id], []);
                     return ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId);
                 });
 
@@ -704,7 +703,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 FreshnessTtlSecondsOverride = null,
                 Sources = [.. views],
                 ActiveSource = views[0],
-                OutboundActiveDescriptor = null,
+                OutboundDescriptor = null,
             };
         }
     }

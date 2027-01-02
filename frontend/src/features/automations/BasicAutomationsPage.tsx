@@ -19,7 +19,6 @@ import { queryKeys } from '../../lib/queryKeys'
 import { StatusPill } from '../ui/StatusPill'
 import type { AutomationSummaryResponse } from '../../contracts/automationContracts'
 import { AutomationHoldList } from './AutomationHoldList'
-import { useRefreshAutomationsOnAlerts } from './useRefreshAutomationsOnAlerts'
 
 const PAGE_TITLE = 'Automations'
 const PAGE_SUBTITLE = 'Things your home does on its own.'
@@ -35,8 +34,6 @@ export function BasicAutomationsPage() {
     queryKey: queryKeys.automations,
     queryFn: ({ signal }) => apiClient.automations.list(signal),
   })
-
-  useRefreshAutomationsOnAlerts()
 
   const setEnabledMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>

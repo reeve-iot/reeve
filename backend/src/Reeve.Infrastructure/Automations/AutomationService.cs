@@ -862,7 +862,7 @@ public sealed class AutomationService(
             return;
         }
 
-        var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson);
+        var descriptor = DeviceDescriptors.Of(device);
 
         if (capabilityKey.Contains(".channels[", StringComparison.Ordinal))
         {

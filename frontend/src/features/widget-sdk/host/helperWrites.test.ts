@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient, tearDownSessionState } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
+import { forgetHelperValues, receiveHelperValue } from '../../helpers/helperRealtime'
 import { server } from '../../../test/server'
 import { settleQueries } from '../../../test/settle'
 import { readyValue, signInWith, stopWatching, watchRef } from '../../../test/widgetWatch'
@@ -34,6 +35,7 @@ const backend = {
 }
 
 beforeEach(() => {
+  forgetHelperValues()
   backend.value = '1'
   backend.writes = []
   backend.listRequests = 0
@@ -87,11 +89,7 @@ function failure(promise: Promise<unknown>) {
 }
 
 function push(valueJson: string, version: number) {
-  const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: ReturnType<typeof vi.fn> }
-  const handler = connection.on.mock.calls.find((call) => call[0] === 'HelperValueChanged')![1] as (
-    payload: unknown,
-  ) => void
-  handler({
+  receiveHelperValue(queryClient, {
     id,
     valueJson,
     lastEvaluationStatus: 'Ok',

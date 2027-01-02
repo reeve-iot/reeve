@@ -4,6 +4,8 @@ import { setupUser } from '../../test/userEvent'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { render } from '../../test/render'
 import { server } from '../../test/server'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
 import { answerStepUpCeremony, serveStepUpCeremony } from '../../test/stepUp'
 import { buildUser } from '../../test/fixtures'
 import { SecuritySettingsPage } from './SecuritySettingsPage'
@@ -387,5 +389,22 @@ describe('SecuritySettingsPage', () => {
     expect(screen.getByRole('button', { name: 'Add security key' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Rename Desk key' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Revoke Desk key' })).toBeDisabled()
+  })
+
+  it('keeps the tab the status first chose when the status changes', async () => {
+    server.use(
+      http.get('/api/users/me/2fa/status', () =>
+        HttpResponse.json({ ...mockStatusNotEnrolled, twoFactorEnabled: true, activePasskeys: 1 })),
+    )
+    render(<SecuritySettingsPage />)
+    expect(await screen.findByRole('tab', { name: /security keys/i, selected: true })).toBeInTheDocument()
+
+    server.use(
+      http.get('/api/users/me/2fa/status', () => HttpResponse.json(mockStatusNotEnrolled)),
+    )
+    await queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
+
+    expect(await screen.findByText(/two-factor sign-in is off/i)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /security keys/i, selected: true })).toBeInTheDocument()
   })
 })

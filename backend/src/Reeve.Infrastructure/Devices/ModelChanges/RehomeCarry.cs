@@ -1,12 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Generations;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
@@ -29,11 +29,12 @@ internal static class RehomeCarry
         + "ON CONFLICT (logical_device_id) DO UPDATE SET updated_at_utc = EXCLUDED.updated_at_utc, "
         + "metadata_json = ((COALESCE(d.metadata_json, jsonb_build_object()) - {4}::text) - {5}::text) || EXCLUDED.metadata_json";
 
-    public static async Task ApplyAsync(ReeveDbContext db, DeviceIngestViewCache views, RehomeCarryPlan plan, Guid fromId, Guid toId, Guid owningPluginInstanceId,
+    public static async Task ApplyAsync(ReeveDbContext db, RehomeCarryPlan plan, Guid fromId, Guid toId, Guid owningPluginInstanceId,
         DateTimeOffset now, ILogger logger, CancellationToken cancellationToken)
     {
         if (plan.CopyExposure)
-            await db.WritingConfigAsync(ConfigGroup.Matter, () => db.Database.ExecuteSqlRawAsync(
+            await db.WritingAsync(
+                ChangeSet.Of(ConfigGroup.Matter).With(new Change(ChangeKind.MatterExposure, toId)), () => db.Database.ExecuteSqlRawAsync(
                 CopySql, [fromId, toId, owningPluginInstanceId, now.UtcDateTime, ExposedKey, NameKey], cancellationToken))
                 .ConfigureAwait(false);
 
@@ -41,7 +42,7 @@ internal static class RehomeCarry
         await StripAsync(db, fromId, now, cancellationToken).ConfigureAwait(false);
         await DeleteEmptyAsync(db, fromId, cancellationToken).ConfigureAwait(false);
         await MoveHelpersAsync(db, fromId, toId, now, logger, cancellationToken).ConfigureAwait(false);
-        await DeviceCapabilityRows.MoveAsync(db, views, fromId, toId, cancellationToken).ConfigureAwait(false);
+        await DeviceCapabilityRows.MoveAsync(db, fromId, toId, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<int> StripAsync(ReeveDbContext db, Guid deviceId, DateTimeOffset now, CancellationToken cancellationToken)

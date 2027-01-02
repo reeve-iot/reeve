@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient, tearDownSessionState } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
+import { forgetHelperValues, receiveHelperValue } from '../../helpers/helperRealtime'
 import { server } from '../../../test/server'
 import { settleQueries } from '../../../test/settle'
 import { observerCount, readyValue, signInWith, stopWatching, valueOf, watchRef } from '../../../test/widgetWatch'
@@ -59,6 +60,7 @@ const backend = {
 }
 
 beforeEach(() => {
+  forgetHelperValues()
   backend.helpers = [helper(first), helper(second)]
   backend.failing = false
   backend.listRequests = 0
@@ -90,17 +92,8 @@ const watch = (id: string) => watchRef({ kind: 'helper', id })
 
 const reread = () => queryClient.invalidateQueries({ queryKey: queryKeys.helpers(null), exact: true })
 
-type Connection = { on: ReturnType<typeof vi.fn> }
-
-function connection() {
-  return (globalThis as Record<string, unknown>).__lastSignalRConn as Connection | undefined
-}
-
 function push(id: string, valueJson: string, version: number) {
-  const handler = connection()!.on.mock.calls.find((call) => call[0] === 'HelperValueChanged')![1] as (
-    payload: unknown,
-  ) => void
-  handler({
+  receiveHelperValue(queryClient, {
     id,
     valueJson,
     lastEvaluationStatus: 'Ok',
@@ -110,9 +103,6 @@ function push(id: string, valueJson: string, version: number) {
     version,
   })
 }
-
-const cachedValue = (id: string) =>
-  queryClient.getQueryData<ReturnType<typeof helper>[]>(queryKeys.helpers(null))?.find((entry) => entry.id === id)?.valueJson
 
 describe('watching a helper', () => {
   it('answers with the view of the entry in the list', async () => {
@@ -200,46 +190,6 @@ describe('watching a helper', () => {
     await settleQueries(queryClient)
 
     expect(valueOf(watched.last()).valueJson).toBe('8')
-  })
-
-  it('listens for pushes until the last helper is no longer watched', async () => {
-    const one = watch(first)
-    const other = watch(second)
-    await readyValue(one)
-
-    one.stop()
-    push(second, '3', 11)
-    await vi.waitFor(() => expect(valueOf(other.last()).valueJson).toBe('3'))
-
-    other.stop()
-    push(second, '4', 12)
-    expect(cachedValue(second)).toBe('3')
-  })
-
-  it.each(['helpers.manage', 'dashboards.view'])('listens for pushes with %s', async (permission) => {
-    signInWith(permission)
-    const watched = watch(first)
-    await readyValue(watched)
-
-    push(first, '6', 11)
-
-    await vi.waitFor(() => expect(valueOf(watched.last()).valueJson).toBe('6'))
-  })
-
-  it('starts and stops listening as the permissions change', async () => {
-    const connectionBefore = connection()
-    signInWith()
-    const watched = watch(first)
-    await readyValue(watched)
-    expect(connection()).toBe(connectionBefore)
-
-    signInWith('dashboards.view')
-    push(first, '6', 11)
-    await vi.waitFor(() => expect(valueOf(watched.last()).valueJson).toBe('6'))
-
-    signInWith()
-    push(first, '9', 12)
-    expect(cachedValue(first)).toBe('6')
   })
 
   it('is stale while the connection is lost', async () => {

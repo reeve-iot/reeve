@@ -1,3 +1,4 @@
+import { queryKeys } from '../../../lib/queryKeys'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
@@ -61,7 +62,7 @@ function sameLocation(left: StoredSecretLocation, right: StoredSecretLocation): 
 export function StoredSecretsPage() {
   const queryClient = useQueryClient()
   const revealOn = useIsCapabilityOn('secretReveal')
-  const inventory = useQuery({ queryKey: ['secrets', 'stored-values'], queryFn: ({ signal }) => apiClient.secrets.storedValues(signal) })
+  const inventory = useQuery({ queryKey: queryKeys.secretStoredValues, queryFn: ({ signal }) => apiClient.secrets.storedValues(signal) })
   const [moving, setMoving] = useState<StoredSecretInventoryItem | null>(null)
   const [reference, setReference] = useState('')
   const [revealing, setRevealing] = useState<StoredSecretLocation | null>(null)
@@ -80,7 +81,7 @@ export function StoredSecretsPage() {
       setResult(OUTCOME_TEXT[response.outcome] ?? 'The operation could not be completed.')
       setMoving(null)
       setReference('')
-      await queryClient.invalidateQueries({ queryKey: ['secrets', 'stored-values'] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.secretStoredValues })
     },
     onError: (error: unknown) => {
       const data = error instanceof ApiError && error.data && typeof error.data === 'object'

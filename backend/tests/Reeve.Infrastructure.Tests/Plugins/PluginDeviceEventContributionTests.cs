@@ -56,13 +56,11 @@ public sealed class PluginDeviceEventContributionTests
                         FreshnessTtlSecondsOverride = null,
                         Sources = [],
                         ActiveSource = null,
-                        OutboundActiveDescriptor = null,
+                        OutboundDescriptor = null,
                     }
                     : null);
             },
             new TestClock(DateTimeOffset.UtcNow),
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
 
     private static DeviceEventOccurredEvent Detection(string type = DeviceEventTypeTokens.CameraObjectDetected) =>

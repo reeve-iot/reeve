@@ -306,10 +306,9 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         services.AddLogging();
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            TestContextOptions.Watched(connectionString, sp).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(notifier);
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

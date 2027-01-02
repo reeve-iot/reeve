@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
@@ -17,6 +18,7 @@ public static partial class ServiceCollectionExtensions
         RegisterPoolAlertFacts(services);
         RegisterDeviceIngestViews(services);
         RegisterConfigurationSnapshots(services);
+        services.AddBusinessEvents();
         RegisterAlertSources(services);
         RegisterSecretProviders(services, configuration);
         RegisterKnownSecrets(services, configuration);

@@ -1,8 +1,17 @@
 using System.Collections.Frozen;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Tests.Shared;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -173,11 +182,10 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await WaitUntilAsync(() => recorder.Snapshots >= 2);
     }
 
-    public enum Dropped { ViewOfAnExposedDevice, ViewOfASource, EveryView, ViewOfAnotherDevice }
+    public enum Dropped { ViewOfAnExposedDevice, EveryView, ViewOfAnotherDevice }
 
     [Theory]
     [InlineData(Dropped.ViewOfAnExposedDevice, true)]
-    [InlineData(Dropped.ViewOfASource, true)]
     [InlineData(Dropped.EveryView, true)]
     [InlineData(Dropped.ViewOfAnotherDevice, false)]
     public async Task A_dropped_device_view_asks_for_a_new_picture_when_it_can_be_of_an_exposed_device(Dropped dropped, bool asks)
@@ -191,13 +199,39 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         reader.Outdated += Raise.Event<Action<DeviceIngestViewInvalidation>>(dropped switch
         {
-            Dropped.ViewOfAnExposedDevice => new DeviceIngestViewInvalidation([light.Id], []),
-            Dropped.ViewOfASource => new DeviceIngestViewInvalidation([], [Guid.NewGuid()]),
-            Dropped.EveryView => new DeviceIngestViewInvalidation([], [], All: true),
-            _ => new DeviceIngestViewInvalidation([Guid.NewGuid()], []),
+            Dropped.ViewOfAnExposedDevice => new DeviceIngestViewInvalidation([light.Id]),
+            Dropped.EveryView => new DeviceIngestViewInvalidation([], All: true),
+            _ => new DeviceIngestViewInvalidation([Guid.NewGuid()]),
         });
 
         link.RebuildRequestedForTest.Should().Be(asks);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_source_health_change_asks_for_a_new_picture_only_for_an_exposed_device(bool exposed)
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var views = ExposedLight(light);
+        var changed = exposed ? light.Id : Guid.NewGuid();
+        var source = Guid.NewGuid();
+        var clock = new TestClock(DateTimeOffset.UnixEpoch);
+        using var cache = new DeviceIngestViewCache(
+            (id, _) => Task.FromResult<DeviceIngestView?>(DeviceIngestViewCacheTests.ViewOf(id, source)),
+            clock, new FakeDeviceView());
+        await cache.GetAsync(changed, CancellationToken.None);
+        var reader = new MatterBridgeDeviceReader(
+            Substitute.For<IServiceScopeFactory>(), cache, Substitute.For<ILiveDeviceStates>(), clock,
+            Options.Create(new AutomationFreshnessOptions()));
+        var link = LinkOver(new GatedLightRead(light).Access, views);
+        await using var host = BuildHostFor(link, views, reader: reader);
+        await BoundedAsync(host.StartAsync(CancellationToken.None));
+
+        await new DeviceIngestViewFollower(() => cache).ApplyAsync(
+            [new Change(ChangeKind.Device, changed), new Change(ChangeKind.DeviceSource, source)], CancellationToken.None);
+
+        link.RebuildRequestedForTest.Should().Be(exposed);
     }
 
     public enum Input { Matter, Devices, Access, Grants }
@@ -325,18 +359,26 @@ public sealed partial class MatterBridgeIntegrationHostTests
         rig.Exposures[1].SequenceNumber.Should().BeGreaterThan(rig.Exposures[0].SequenceNumber!.Value);
     }
 
-    [Fact]
-    public async Task A_room_given_to_a_device_reaches_the_bridge_without_waiting_for_the_periodic_send()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_room_and_an_export_saved_together_reach_the_bridge_in_either_order_of_loading(bool devicesFirst)
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         await using var rig = await RunningLightAsync(light);
-
-        await rig.AfterABuildAsync(() => rig.Views.Matter.Publish(new MatterBridgeState(
+        Action devices = () => rig.Views.Devices.Publish(DeviceState.Load(
+            [new DeviceRow(light.Id, light.FriendlyName, light.DeviceType, light.RetiredAtUtc, [], RoomName: "Kitchen")]));
+        Action matter = () => rig.Views.Matter.Publish(new MatterBridgeState(
             LinkOptions(),
-            new[] { light.Id }.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null) { RoomName = "Kitchen" }),
-            FrozenDictionary<Guid, MatterSceneExposure>.Empty)));
+            new[] { light.Id }.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure("Counter", null, null)),
+            FrozenDictionary<Guid, MatterSceneExposure>.Empty));
 
-        rig.Exposures[^1].Devices.Should().ContainSingle().Which.RoomName.Should().Be("Kitchen");
+        await rig.AfterABuildAsync(devicesFirst ? devices : matter);
+        await rig.AfterABuildAsync(devicesFirst ? matter : devices);
+
+        var sent = rig.Exposures[^1].Devices.Should().ContainSingle().Which;
+        sent.RoomName.Should().Be("Kitchen");
+        sent.FriendlyName.Should().Be("Counter");
     }
 
     [Fact]

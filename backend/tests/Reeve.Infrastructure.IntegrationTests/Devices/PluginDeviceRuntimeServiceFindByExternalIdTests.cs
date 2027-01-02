@@ -1,12 +1,10 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
@@ -40,7 +38,7 @@ public sealed class PluginDeviceRuntimeServiceFindByExternalIdTests
         var instanceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "cam-orphan", "Camera", "camera", null, DeviceAvailability.Online, Now, instanceId);
         await db.SaveChangesAsync();
-        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlRawAsync("UPDATE core.device_sources SET \"LogicalDeviceId\" = NULL WHERE \"ExternalId\" = 'cam-orphan'"));
+        await db.Database.ExecuteSqlRawAsync("UPDATE core.device_sources SET \"LogicalDeviceId\" = NULL WHERE \"ExternalId\" = 'cam-orphan'");
 
         var resolved = await CreateRuntime(db).FindByExternalIdAsync(instanceId, "cam-orphan");
 
@@ -50,9 +48,8 @@ public sealed class PluginDeviceRuntimeServiceFindByExternalIdTests
     private static PluginDeviceRuntimeService CreateRuntime(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var clock = new TestClock(Now);
-        return new PluginDeviceRuntimeService(db, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(), new NoOpDeviceRealtimeNotifier(),
+        return new PluginDeviceRuntimeService(db, clock, new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
-            IngestViewCaching.Standalone(clock),
-            new FakeLiveDeviceStates());
+            IngestViewCaching.Standalone(clock));
     }
 }

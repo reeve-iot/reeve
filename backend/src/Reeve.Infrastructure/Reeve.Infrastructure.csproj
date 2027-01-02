@@ -26,6 +26,7 @@
     <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />
     <ProjectReference Include="..\Reeve.PluginHost.Grains\Reeve.PluginHost.Grains.csproj" />
     <PackageReference Include="Reeve.Adapters.Protocol" />
+    <PackageReference Include="Microsoft.Orleans.BroadcastChannel" />
     <PackageReference Include="Microsoft.Orleans.Client" />
     <PackageReference Include="Microsoft.Orleans.Clustering.AdoNet" />
     <PackageReference Include="Microsoft.Orleans.Connections.Security" />

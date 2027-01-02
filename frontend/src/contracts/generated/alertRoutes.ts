@@ -16,6 +16,7 @@ export const alertFixRoutes = {
   'device.rehomed': '/app/devices/{targetDeviceId}',
   'device.safety_sensor_unreachable': '/app/devices/{deviceId}',
   'egress.denied': '/app/admin/egress',
+  'events.not_delivered': '/app/system/cluster',
   'helper.reference_unresolved': '/app/settings/helpers',
   'home.location_missing': '/app/admin/home',
   'plugin.issue': '/app/admin/plugins/{pluginInstanceId}/diagnostics',

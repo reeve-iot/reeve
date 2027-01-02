@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -195,8 +197,10 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         await MoveExposureAsync(oldId, newId, now, state, cancellationToken).ConfigureAwait(false);
 
         if (old.RoomId is { } roomId)
-            await db.LogicalDevices.Where(device => device.Id == newId && device.RoomId == null)
-                .ExecuteUpdateAsync(update => update.SetProperty(device => device.RoomId, roomId), cancellationToken).ConfigureAwait(false);
+            await db.WritingAsync(
+                ChangeSet.Of(new Change(ChangeKind.Device, newId)),
+                () => db.LogicalDevices.Where(device => device.Id == newId && device.RoomId == null)
+                    .ExecuteUpdateAsync(update => update.SetProperty(device => device.RoomId, roomId), cancellationToken)).ConfigureAwait(false);
 
         if (old.CriticalCapabilityKeysJson is { } criticalJson)
             await CarryCriticalKeysAsync(plan, oldId, newId, criticalJson, cancellationToken).ConfigureAwait(false);
@@ -234,9 +238,11 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
             var taken = await db.DeviceChannelLabels.AnyAsync(item => item.LogicalDeviceId == newId && item.CapabilityKey == labelKey
                 && item.ChannelIndex == labelIndex, cancellationToken).ConfigureAwait(false);
             if (taken) continue;
-            await db.DeviceChannelLabels.Where(item => item.Id == label.Id)
-                .ExecuteUpdateAsync(update => update.SetProperty(item => item.LogicalDeviceId, newId)
-                    .SetProperty(item => item.CapabilityKey, labelKey).SetProperty(item => item.ChannelIndex, labelIndex), cancellationToken)
+            await db.WritingAsync(
+                    ChangeSet.Of(new Change(ChangeKind.Device, oldId), new Change(ChangeKind.Device, newId)),
+                    () => db.DeviceChannelLabels.Where(item => item.Id == label.Id)
+                        .ExecuteUpdateAsync(update => update.SetProperty(item => item.LogicalDeviceId, newId)
+                            .SetProperty(item => item.CapabilityKey, labelKey).SetProperty(item => item.ChannelIndex, labelIndex), cancellationToken))
                 .ConfigureAwait(false);
         }
     }
@@ -268,8 +274,11 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
             .Select(device => device.CriticalCapabilityKeysJson).SingleAsync(cancellationToken).ConfigureAwait(false);
         var merged = JsonSerializer.Serialize((current is null ? [] : JsonSerializer.Deserialize<string[]>(current) ?? [])
             .Concat(carried).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
-        await db.LogicalDevices.Where(device => device.Id == newId)
-            .ExecuteUpdateAsync(update => update.SetProperty(device => device.CriticalCapabilityKeysJson, merged), cancellationToken).ConfigureAwait(false);
+        await db.WritingAsync(
+            ChangeSet.Of(new Change(ChangeKind.Device, newId)),
+            () => db.LogicalDevices.Where(device => device.Id == newId)
+                .ExecuteUpdateAsync(update => update.SetProperty(device => device.CriticalCapabilityKeysJson, merged), cancellationToken))
+            .ConfigureAwait(false);
     }
 
     internal static IReadOnlyList<string> CarriedCriticalKeys(string criticalJson, CollapsePlan plan, Guid oldDeviceId)

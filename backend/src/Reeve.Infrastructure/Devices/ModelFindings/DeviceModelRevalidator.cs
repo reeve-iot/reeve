@@ -10,7 +10,6 @@ public sealed class DeviceModelRevalidator(
     IDeviceModelFindingStore store,
     IEnumerable<IDeviceReferenceSource> referenceSources,
     ISystemClock clock,
-    IDeviceModelFindingDeltaNotifier deltaNotifier,
     ILogger<DeviceModelRevalidator> logger,
     IDeviceModelAlerts alerts) : IDeviceModelRevalidator
 {
@@ -36,8 +35,6 @@ public sealed class DeviceModelRevalidator(
                 else if (changedKeys is { Count: 0 }) references.Clear();
                 return EvaluateReferences(input, references, mode, changedKeys is null ? ScanScope.Complete : ScanScope.References);
             }, modelEventId, clock.UtcNow, HoldSettling.PlaceAndLift, cancellationToken);
-        await deltaNotifier.NotifyDeviceModelFindingsChangedAsync(new DeviceModelFindingsChangedEvent(deviceId,
-            result.Affected.Select(item => new DeviceModelFindingObject(item.ObjectType, item.ObjectId)).ToArray()), cancellationToken);
         await PublishAlertsAsync(deviceId, result, cancellationToken);
     }
 
@@ -169,8 +166,6 @@ public sealed class DeviceModelRevalidator(
                 return EvaluateReferences(input, current, RevalidationMode.Structural, ScanScope.ReferencesAndOpenFindings)
                     with { ObjectType = objectType, ObjectId = objectId, KeepExistingSeverity = true };
             }, null, clock.UtcNow, HoldSettling.PlaceOnly, cancellationToken);
-            await deltaNotifier.NotifyDeviceModelFindingsChangedAsync(new DeviceModelFindingsChangedEvent(deviceId,
-                result.Affected.Select(item => new DeviceModelFindingObject(item.ObjectType, item.ObjectId)).ToArray()), cancellationToken);
             await PublishAlertsAsync(deviceId, result, cancellationToken);
         }
     }

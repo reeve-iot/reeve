@@ -40,7 +40,7 @@ internal sealed class MatterBridgeExposureBuilder(
     {
         var matter = config.Bridge;
         var scope = grantedTypes();
-        var exposable = new List<(Guid Id, string FriendlyName, DeviceType Type, MatterDeviceExposure Exposure)>();
+        var exposable = new List<(Guid Id, string FriendlyName, string? RoomName, DeviceType Type, MatterDeviceExposure Exposure)>();
         foreach (var (id, deviceExposure) in matter.ExposedDevices)
         {
             if (config.Devices.TryGetRecord(id, out var record) && record.RetiredAtUtc is null
@@ -48,7 +48,7 @@ internal sealed class MatterBridgeExposureBuilder(
                 && Enum.TryParse<DeviceType>(record.DeviceType, ignoreCase: false, out var type)
                 && MatterBridgeProjection.IsEligibleType(type, options.ExposeCoordinators))
             {
-                exposable.Add((id, record.FriendlyName, type, deviceExposure));
+                exposable.Add((id, record.FriendlyName, record.RoomName, type, deviceExposure));
             }
         }
 
@@ -56,11 +56,11 @@ internal sealed class MatterBridgeExposureBuilder(
             options.BridgeIdentityId!.Value, [.. exposable.Select(device => device.Id)], ct).ConfigureAwait(false);
         var result = new List<MatterBridgeExposeDevice>();
         var exposedVisible = new Dictionary<Guid, DeviceType>();
-        foreach (var (id, friendlyName, type, deviceExposure) in exposable
+        foreach (var (id, friendlyName, roomName, type, deviceExposure) in exposable
             .OrderBy(device => device.FriendlyName, StringComparer.Ordinal).ThenBy(device => device.Id))
         {
             if (!visible.TryGetValue(id, out var content)) continue;
-            result.Add(MatterBridgeProjection.ToExposeDevice(id, friendlyName, type, deviceExposure, content));
+            result.Add(MatterBridgeProjection.ToExposeDevice(id, friendlyName, roomName, type, deviceExposure, content));
             exposedVisible[id] = type;
         }
 

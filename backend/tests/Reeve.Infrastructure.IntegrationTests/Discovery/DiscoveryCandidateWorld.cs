@@ -1,5 +1,4 @@
 using System.Text;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -111,8 +110,7 @@ internal sealed class DiscoveryCandidateWorld : IAsyncDisposable
         IServiceCollection composed, string connectionString, DiscoveryOptions options, IAuditWriter audit, CommandCounter commands,
         Func<string, bool> cannotBeDeleted)
     {
-        composed.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors(commands).Options));
+        composed.AddScoped(_ => new ReeveDbContext(TestContextOptions.Plain(connectionString).AddInterceptors(commands).Options));
         composed.AddKeyedScoped<IObjectStorage>("core:discovery", (provider, _) => TestObjectStorageProviderHelpers.CreateProvider(
             new RefusingDeletes(
                 new DatabaseObjectStorageBackend(

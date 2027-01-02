@@ -17,7 +17,7 @@ public static class DeviceControlRowBuilder
         Func<DeviceCommandValue, Task> send,
         AreaNaming? areas = null)
     {
-        var descriptor = detail.AvailabilityDescriptor;
+        var descriptor = DeviceReachability.ControllableDescriptor(detail);
         if (descriptor is null || descriptor.Capabilities.Count == 0)
         {
             return new Result([], []);

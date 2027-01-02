@@ -772,7 +772,8 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   was held under and the stored version is lower. A refused row, and a row of a removed helper, is told to the grain,
   which ends, and its next caller starts it from the stored row.
 - **Reset** follows the commit of a change of the type, the result type or the config, and of a removal, also by the
-  removal of the device. It cancels the running evaluation, has the writer store what it holds, asks the waiting runs to
+  removal of the device. A writer follower of [the change channel](#configuration-writes) does it, after the replica has
+  reloaded the configuration, and also after a save whose outcome is not known. It cancels the running evaluation, has the writer store what it holds, asks the waiting runs to
   check and ends the grain. A value accepted between the read of the grain that a type change makes and the reset was
   announced, and is then refused with a warning. A change whose reset failed holds once the grain's replica has reloaded
   the configuration. An expression helper whose type changed that way is evaluated at the next call to it.
@@ -986,15 +987,16 @@ Before the silo is active, on a single replica and in a composition without a si
 - **Reconcile.** A subscriber that mirrors other state passes a callback that reads it again. It runs when it subscribes
   whenever a replica joins or leaves the active ones, and when a sender says that a message was missed. The replica that
   left may have saved something and died before it told anyone.
+  A subscriber that has to tell a loss from a replica joining passes a second callback, which runs instead after a
+  missed message and after a replica left.
 
 Publishes are best effort, and each channel has a database-authoritative backstop.
 
 | Hint | Backstop |
 |---|---|
 | Workload reconcile request | The leader's periodic drift pass |
-| Configuration group changed | The reload of every group on a reconcile |
+| Saved changes (`changes`) | On a reconcile every group reloads and every replica follower reconciles. After a loss the clients are told to read again |
 | Hub credential revoked | Periodic authoritative credential revalidation |
-| Device ingest view changed | Each replica drops all its views on a reconcile |
 | Pool membership changed | Each replica drops its copies on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
 | Live update of a hub (`hub_relay`, [only to replicas with clients](#a-live-update-goes-only-to-replicas-with-clients)) | The client's refetch after a reconnect, and the next push |
@@ -1076,9 +1078,14 @@ one immutable state that a replica loads in one read from the primary database a
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
 
+**Parts.** The Matter and access groups are read in parts, each with the entities it depends on. A reload that knows
+which entities changed reads the parts that name them and keeps the rows of the other parts from the last load. It reads
+everything when it does not know what changed, when a changed entity is named by no part, at the start, on a reconcile
+and after a failed load.
+
 **A save.** Once a transaction that wrote configuration has committed, the replica that took it reloads the groups the
-transaction touched, waits for that at most 5 seconds and sends the names of the groups to the other replicas, which reload
-them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
+transaction touched, waits for that at most 5 seconds and sends the other replicas one message that names the groups and
+the entities whose rows changed, and they reload them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
 within moments. Nothing waits for them, so a client that reaches another replica right after a save can still read the
 earlier state. The alerts, deployments, deliveries, upkeep and references groups are the exception: their reload and message run
 beside the writer, which waits for neither.
@@ -1087,6 +1094,13 @@ beside the writer, which waits for neither.
 the recheck of open admin connections, the redaction of new secrets) runs after the reload, on every replica and outside the
 request. Work that fails is repeated after 1, 5 and 15 seconds and then every 60 seconds, until it succeeds or a newer
 state replaces it.
+
+**Clients.** The same change tells web clients what to read again
+([the device hub](../reference/signalr.md#what-changed)). Each replica that saved or received it tells them after its own
+reloads have ended, also the ones no writer waits for, and no save waits for that. The audience of each kind is that of
+the REST read of the same data. A replica with no client of its own and no replica that listens does no more than check
+for that. State of plugin instances that no table holds is told by the replica on which it changes. A replica that lost a
+message, or saw another leave, tells its own clients `changesMissed` after its reconcile.
 
 **When a load fails.** A load ends after 15 seconds. The replica keeps the last state it has and tries again every 5
 seconds. After two failed loads in a row its [status report](#replica-status-and-alerting) lists the group, until the
@@ -1100,7 +1114,7 @@ refused, and background work waits.
 **After a missed message.** A replica that misses a message works with its earlier state until the sender reaches it
 again or leaves the cluster. Two changes are announced by nobody: one made directly in the database, past Reeve, and the
 loss of committed writes in a database failover. A replica reads the database's state after them with the next change of
-the group or at its restart. A replica that is cut off from the database keeps the last rights, plugins and settings it
+the group (of the same part, for a group read in parts) or at its restart. A replica that is cut off from the database keeps the last rights, plugins and settings it
 loaded for as long as the cut lasts. It stays in the load balancer, and its clients are judged by that state. The other
 replicas [declare it dead](#a-silo-cut-off-from-the-database) after 120 to 150 seconds: from then on it takes no part in the
 cluster, and it restarts once it reaches the database again.
@@ -1182,13 +1196,37 @@ it.
 
 ### Saves are announced after they commit
 
-`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ConfigChangeInterceptor`. It learns the groups a
-save or a statement writes from the change tracker, from the LINQ expression or from the call site, and publishes them after the commit, and also after a save that failed or was cancelled, because the database may have committed it
-([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). A workflow write that
-joins a transaction of the primary context is announced by that transaction's commit. A write service marks nothing.
+`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ChangeInterceptor`. It
+learns what a save or a statement writes from the change tracker, from the LINQ expression or from the call site, and
+publishes it after the commit, and also after a save that failed or was cancelled, because the database may have
+committed it ([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). One
+message per commit carries the configuration groups and the changes by kind and id; caches and grains follow the latter.
+A workflow write that joins a transaction of the primary context is announced by that transaction's commit. A write
+service marks nothing.
 
-Writes that change nothing a group reads announce nothing, for example a plugin-reported device state or the health of a
-source.
+Writes that change nothing anybody follows announce nothing, for example a device state a plugin reported without a
+change of its capability descriptor.
+
+## Business events
+
+A business event tells other domains what an operation did ([when to raise one](constraints.md#what-follows-in-another-domain-is-a-business-event)).
+A stored event is a row of `core.business_events`, written in the transaction of the operation.
+`core.business_event_receipts` holds one row per event and domain that has handled it, written in the transaction of
+that domain, so a second delivery writes nothing. Each domain is one grain, which handles one event at a time.
+
+One [home singleton](constraints.md#exactly-one-in-the-home-is-a-home-singleton), the dispatcher, delivers the stored
+events in the order they were raised and deletes an event once every following domain has a receipt. It does not poll.
+It reads the table when it starts, when the replica that committed an event wakes it, when the set of replicas changes
+and when the pause of a failed event ends. A wake that is not accepted is repeated.
+
+An event a domain cannot handle is tried again after 1, 5, 15 and 60 seconds and then every 5 minutes, without end.
+Later events are delivered meanwhile. After the third failure the alert
+[`events.not_delivered`](../reference/alerts.md) names the event, the domain and the error.
+
+When a replica dies, nothing stored is lost. The transaction of a domain that had not committed rolls back with its
+receipt, and the dispatcher, on a remaining replica, delivers the event to the domains still missing. Actions waiting
+for a commit are lost with the replica. A direct event has no row and no receipt; what does not arrive is logged and
+not sent again.
 
 ## Requests between replicas
 

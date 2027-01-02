@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import userEvent from '@testing-library/user-event'
@@ -9,7 +9,7 @@ import { ScenesPage } from './ScenesPage'
 import { buildUser } from '../../test/fixtures'
 import { server } from '../../test/server'
 import { queryClient } from '../../lib/queryClient'
-import { relayDeviceModelFindingsChanged } from '../../lib/deviceFindingsEvents'
+import { changesFrom } from '../../test/changes'
 import { findingEditorRoute } from '../alerts/findingLinks'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 
@@ -224,7 +224,8 @@ describe('ScenesPage', () => {
       expect(await screen.findByText('Device model: 1 error, 2 warnings')).toBeInTheDocument()
 
       counts = { modelFindingCount: 0, modelWarningCount: 0 }
-      act(() => relayDeviceModelFindingsChanged({ deviceId, objects: [{ objectType: 'scene', objectId: sceneId }] }))
+      const tellChanged = changesFrom()
+      tellChanged('DeviceFinding')
 
       await waitFor(() => expect(screen.queryByTestId('model-finding-badge')).not.toBeInTheDocument())
       expect(findingRequests).toBe(0)

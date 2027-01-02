@@ -172,7 +172,7 @@ and the alert id as the entity id, and the initiator — a user id for operator 
 transitions. Acknowledging, snoozing and silencing write the
 `alerts.*` events of the alerts module.
 
-The System status page, its sidebar badge and the bell refetch on the `AlertsChanged` hub push. Plugins that subscribe to `ISystemAlertBus` still receive
+The System status page, its sidebar badge and the bell read again when [alerts changed](signalr.md#what-changed). Plugins that subscribe to `ISystemAlertBus` still receive
 `RepairsIssueRaisedEvent` on every raise that creates or changes an alert.
 
 ## Issues a plugin update raises

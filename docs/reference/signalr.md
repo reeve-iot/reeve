@@ -1,23 +1,13 @@
 # Realtime hubs
 
-The backend exposes five SignalR hubs:
+The backend exposes four SignalR hubs:
 
 | Hub | Path | Carries |
 | --- | --- | --- |
-| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, logical-device lifecycle |
+| `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, device definitions, device events, helper values, automation notifications, [what changed](#what-changed) |
 | `WorkflowExecutionHub` | `/hubs/workflows` | Per-workflow node start and finish events for the editor's live replay |
 | `WorkflowDebugHub` | `/hubs/workflow-debug` | Step-through debugger state and snapshots |
-| `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.view` or `integrations.manage`), recovery updates (`home.manage`), `AlertsChanged` (the view permission of the alert's kind) and `HelperValueChanged` (`dashboards.view` or `helpers.manage`) |
 | `WorkloadLogStreamHub` | `/hubs/workload-logs` | Live log lines of a workload instance (`integrations.manage`); `StreamLogs` follows the log, `StreamReplicaLogs` that of one named replica; the hub polls the provider every 2 seconds and sends only lines that extend what was already sent |
-
-The admin hub has no single admin group. A connection joins one `perm:{code}` group for each realtime permission
-it holds (`integrations.manage`, `home.manage`, `dashboards.view`, `helpers.manage` and the view permission of every alert kind), and one group shared by the
-holders of `integrations.view` or `integrations.manage`, which receives only `WorkloadStatusChanged` (without its state message), so a message reaches
-exactly the holders of the permission that guards the same data over REST. `AlertsChanged` for an alert whose kind is
-filtered by a device, automation or workflow goes to per-user `alerts_user:{id}` groups instead, which a connection joins while it holds the view
-permission of a device, automation or workflow alert kind, because who may see that alert depends on the subject and not on a permission code alone.
-A scene alert goes the same way to `alerts_user_scenes:{id}`, joined while the connection holds `scenes.manage`, so a token without
-that permission keeps its device and automation pushes.
 
 ### Helper values
 
@@ -35,13 +25,13 @@ access time windows. A personal access token joins `helper_reader:{id}` only whe
 owner: no scope, or every permission over all devices. A narrower token gets no messages of attached helpers without
 `helpers.manage`. No message reads the database.
 
-The device hub has no per-device delivery and carries its owner's in-app notifications, so it admits a personal access token only
-when the token stands in for its owner: no scope, or every permission over all devices. Any narrower token is aborted at connect,
-with one warning in the server log, and reads devices over REST instead. An admitted token never joins the baby-monitor group.
+The device hub admits every access token. A personal access token stands in for its owner when it has no scope, or every
+permission over all devices. A narrower token joins only the [change](#what-changed) and helper groups its permissions allow:
+it gets no device values, no device ids and no notifications. No token joins the baby-monitor group.
 
 A connection opened with a personal access token is bounded by the permissions its claims carried at connect: the recheck gives it the intersection of the owner's current permissions and that ceiling, so it can lose a group but never gain one, and the connection of a revoked or expired token is closed.
 
-Admin group membership is rechecked against the replica's access state in memory when it has loaded an access change and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
+Device hub group membership is rechecked against the replica's access state in memory when it has loaded an access change and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
 
 All require the same authorization policy as the REST surface. The app authenticates with an HttpOnly session
 cookie, never a bearer token: the browser sends it with the WebSocket upgrade, so the client has no access-token
@@ -74,21 +64,73 @@ Every hub accepts WebSockets only, so a client cannot fall back to server-sent e
 A replica that stops closes its open sockets.
 
 When a connection closes, the web application's restart loop (`createRestartLoop`) reconnects, normally to another
-replica. The device, admin, workflow and workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
+replica. The device, workflow and workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
 when the browser comes back online, and never gives up.
+
+## What changed
+
+The device hub tells a client which data to read again.
+
+- `changed` carries `{ kind, ids? }`. `kind` is a `ChangeKind` of `Reeve.Api.Contracts/Changes`. Without `ids`, everything
+  of that kind may have changed: something was deleted, a statement changed many rows, more than 50 objects changed
+  within a window, or some holders of the permission may not see every object. For `User`, `Access`, `Token`,
+  `Preferences` and `Notification` an id is the id of the user concerned.
+- `changesMissed` has no content. A replica sends it to its own connections after it lost a message between replicas,
+  or a replica left, and it has read its state again. The client reads everything again. A start and a new replica lose
+  nothing and send none.
+
+A connection joins one group per kind it may hear, so the audience is that of the REST read of the same data:
+
+| Kind | Heard by | Ids |
+| --- | --- | --- |
+| `Home` | every connection | yes |
+| `Widget` | every connection | no |
+| `Room`, `Geofence` | `rooms.view`, `geofences.view` | yes |
+| `Meter`, `Tariff` | `utility.view` | yes |
+| `PluginType`, `PluginInstance`, `PluginPool`, `PluginRepository`, `TrustedKey`, `ResourceIndex`, `Workload` | `integrations.view` or `integrations.manage` | yes |
+| `RepositoryCredential` | `integrations.manage` | yes |
+| `Blueprint` | `blueprints.install` or `blueprints.repositories.manage` | yes |
+| `Egress` | `egress.view` | yes |
+| `Setting` | `integrations.view`, `integrations.manage`, `home.manage` or `cameras.media.view` | no |
+| `ObjectStorage` | `home.manage` | yes |
+| `Device` | each user the ids the user may see; `devices.view` or `devices.control` without ids | yes |
+| `DeviceSource`, `MergeSuggestion` | `devices.view` or `devices.control` | no |
+| `DeviceFinding`, `Dashboard` | `devices.view`, `dashboards.view` | no |
+| `MatterExposure` | `integrations.view` or `integrations.manage` | no |
+| `Scene` | `scenes.manage`, `scenes.control`, `integrations.view` or `integrations.manage` | no |
+| `Helper` | `helpers.manage` or `dashboards.view` | no |
+| `Automation`, `AutomationFolder`, `Workflow` | `automations.manage` | no |
+| `Alert` | the view permission of any alert kind | no |
+| `Onboarding`, `DiscoveredCandidate` | `devices.onboard`, `integrations.manage` | no |
+| `BabyMonitor` | every session, and `babymonitor.manage` | no |
+| `User`, `Token` | the user, and `users.manage` | yes |
+| `Access` | the user, and `users.manage` or `roles.manage` | yes |
+| `Preferences`, `Notification` | the user | yes |
+
+`LiveDevice`, `LiveHelper` and `BusinessEvent` are told to no client.
+
+A replica tells clients after the configuration groups it reloads for the change have loaded, or failed to; no save
+waits for this. The replica that saved tells every client, and so does each replica that received the
+[change message](../architecture/cluster.md#configuration-writes), after its own reloads, so a client can hear one change
+once per replica. Per kind a replica sends the first message at once and then at most one a second, with the ids joined.
+The state of a plugin instance and of a plugin type that no table holds is told as `PluginInstance` and `PluginType` by
+the replica on which it changes.
 
 ## Delivery
 
 The device hub has no subscriptions: every connection receives every event its user may see, and the client
 applies a push only to the devices it holds in its cache. Its one client-callable method is
-`SetDeviceStream(bool enabled)`, which takes the connection out of its user's device group (`false`) or puts it
-back (`true`); the phone mutes a connection it keeps while suspended.
+`SetDeviceStream(bool enabled)`. `false` takes the connection out of the groups of device values, helper values and
+changes; `true` puts it back. Baby monitor messages and notifications still arrive, because the phone mutes a
+connection it keeps while suspended.
 
-Every connection joins its user's group (`user_{userId}`) on connect, and every device notifier delivers through
+A connection of a session, or of a token that stands in for its owner, joins its user's device group
+(`user_{userId}`) on connect, and every device notifier delivers through
 those groups, never to a connection id: a per-connection send reaches only the connections on the replica that
 raised the event, while a group send is relayed to the other replicas.
 
-The notifier asks for the device's viewers in the `access` state the replica holds at that moment. The audience is
+The notifier asks for the device's viewers in the `access` state the replica holds at that moment. For a removal the
+viewers are read before the device's rows are deleted, because the delete takes its access overrides with it. The audience is
 built with the state, not cached on its own, so a change to a role, override or user status filters the next push of
 every replica that has loaded it. Each audience carries its viewers' group-name list, shared by every device with the same viewer set, so an
 event goes out in **one** `Clients.Groups(list)` call and is serialized once, not once per authorized user. The command
@@ -108,9 +150,10 @@ A device's values and its definition are separate messages.
 - `deviceSourceStateChanged` carries the values of one source that is not the active one, named by `deviceSourceId`:
   its canonical and raw state, its capture and last-report times and its freshness. It says nothing about the device.
 - `deviceDefinitionChanged` carries the definition: `deviceType`, the device's `availabilityDescriptor` (the active
-  source's, with channel names and critical flags applied) and `sources`, one entry per source with its
+  source's, or, with no active source, that of the source with the best priority among those that declared one; channel names and
+  critical flags applied) and `sources`, one entry per source with its
   `deviceSourceId`, `deviceType` and own `availabilityDescriptor`. It equals what the REST reads answer, it is complete
-  (a null descriptor means there is none) and it has no capture time.
+  (a null descriptor means that no source ever declared one) and it has no capture time.
 
 `deviceStateChanged` gives the values, the freshness and the silence that a read of the device gives at that moment.
 For a device that can go silent, it is also sent without a report when the device goes silent, when that is taken back,
@@ -127,18 +170,20 @@ that cannot be sent is logged and not repeated; the client gets the definition w
 
 ## Client rules
 
-- **On a reconnect or a restart after a drop, invalidate the device-detail queries currently in the cache at
-  once, one per visible device, and refetch each device list once, at a random moment within five seconds.**
-  Pushes missed during the gap are not replayed, and a list query does not refetch by itself when its stale time
-  expires, so the lists (typed devices, physical devices, the paged logical lists, the scene forms' bulk device
-  read) are read again once, together with every query on screen whose last read failed. The random delay
-  spreads the clients that reconnect together after a backend restart; a list refetch per device or per push is
-  a thundering herd on a large inventory. The first connection refetches no list.
+- **After a reconnect or a restart after a drop, and after `changesMissed`, everything is read again by one rule.**
+  Pushes missed during the gap are not replayed. At a random moment within five seconds the web application reads
+  `me`, marks every query stale and reads what is on screen once. The random delay spreads the clients that
+  reconnect together after a backend restart. The first connection reads only the cached device details and the
+  helpers read before it.
+- **After [`changed`](#what-changed), read what shows that kind.** The web application collects messages for 100 ms,
+  reads the matching queries on screen and marks the others stale. A query that is being read is not cancelled: the
+  read ends, and the query is read once more. A change of `Access` that concerns the signed-in user reads
+  everything, `me` included.
 - **A push is written to the cache again once a fetch of the same entry that was in flight when it landed
   settles.** A command's follow-up read can reach the database just before the device's state frame is ingested
   and still be answered after the push, which would put the older state over the newer one. The push is the newer
-  truth, so no further GET is made; this covers detail entries, lists and the availability, command-status and
-  logical-device patches. A caller that folds a fetched device into the list itself (the Home tile) skips the fold
+  truth, so no further GET is made; this covers detail entries, lists and the availability and command-status
+  patches. A caller that folds a fetched device into the list itself (the Home tile) skips the fold
   when a push was counted during its fetch, and never moves `capturedAtUtc` backwards.
 - **An availability verdict older than the last one applied for that device is dropped.** Its `updatedAtUtc` is
   the device row's change stamp, which never moves backwards (a write whose clock reads earlier keeps the stored
@@ -164,8 +209,8 @@ See [operations: observability](../operations/observability.md) for the full ins
 
 - **Everything its user may see.** A connection takes no per-device or per-room subscription, so a client that
   renders a few devices drops the rest of the pushes itself.
-- **Device events, in-app notifications and baby monitor messages.** Workflow events travel on the two workflow hubs, and
-  scenes and helpers are read over REST.
+- **Device events, helper values, in-app notifications, baby monitor messages and [what changed](#what-changed).**
+  Workflow events travel on the two workflow hubs.
 
 ## Delivery mechanics
 

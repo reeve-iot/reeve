@@ -75,7 +75,7 @@ internal sealed class HostSettingsHarness
         var protection = new WorkloadSecretProtection(Keys, Rules);
         Settings = new ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot>(
             ConfigGroup.Workloads,
-            ct => WorkloadsConfigGroup.LoadAsync(db, ct),
+            (_, ct) => WorkloadsConfigGroup.LoadAsync(db, ct),
             (stored, _) => WorkloadsConfigGroup.Build(stored, protection, this.managed),
             TimeProvider.System,
             NullLogger<ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot>>.Instance);
@@ -122,7 +122,7 @@ internal sealed class HostSettingsHarness
         services.AddSingleton(volumes);
         services.AddSingleton(Consent);
         services.AddSingleton(provider.GetRequiredService<ICompiledProviderCatalog>());
-        services.AddSingleton<IAlertRegistry>(new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()));
+        services.AddSingleton<IAlertRegistry>(new EfAlertRegistry(db));
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         var secrets = Substitute.For<ISecretResolver>();
         secrets.ResolveUncachedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())

@@ -1,11 +1,13 @@
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Contracts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.EntityFrameworkCore;
 using IAuthorizationService = Reeve.Application.Authorization.IAuthorizationService;
@@ -15,7 +17,7 @@ namespace Reeve.Infrastructure.Alerts;
 
 public sealed class AlertQueryService(
     ReeveDbContext db, WorkflowDbContext workflowDb, IAuthorizationService authorization, IPatScopeFilter patScope, ISystemClock clock)
-    : IAlertQuery, IAlertAudience
+    : IAlertQuery
 {
     private const int MaxLimit = 500;
 
@@ -88,11 +90,11 @@ public sealed class AlertQueryService(
         ArgumentNullException.ThrowIfNull(viewer);
         var item = await GetAsync(viewer, alertId, cancellationToken);
         if (item is null) return false;
-        await db.Database.ExecuteSqlAsync($"""
+        await db.WritingAsync(ChangeSet.Of(new Change(ChangeKind.Alert, alertId)), () => db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.alert_user_dismissals (user_id, alert_id, attention_epoch)
             VALUES ({viewer.UserId}, {alertId}, {item.Alert.AttentionEpoch})
             ON CONFLICT (user_id, alert_id, attention_epoch) DO NOTHING
-            """, cancellationToken);
+            """, cancellationToken));
         return true;
     }
 
@@ -101,25 +103,6 @@ public sealed class AlertQueryService(
         ArgumentNullException.ThrowIfNull(viewer);
         var row = await (await VisibleAsync(viewer, cancellationToken)).Where(alert => alert.Id == alertId).SingleOrDefaultAsync(cancellationToken);
         return row is null ? null : (await ToItemsAsync([row], clock.UtcNow, cancellationToken))[0];
-    }
-
-    public async Task<IReadOnlyList<Guid>> UsersWhoMaySeeAsync(Guid alertId, CancellationToken cancellationToken = default)
-    {
-        var kind = await db.AlertRows.AsNoTracking().Where(alert => alert.Id == alertId).Select(alert => alert.Kind).SingleOrDefaultAsync(cancellationToken);
-        if (kind is null || !AlertKindCatalog.All.TryGetValue(kind, out var definition)) return [];
-        var permission = definition.ViewPermission;
-        var candidates = await db.Users.AsNoTracking()
-            .Where(user => user.Status == UserStatus.Active && user.UserRoles.Any(userRole =>
-                userRole.Role.RolePermissions.Any(rolePermission => rolePermission.Permission.Code == permission)))
-            .Select(user => user.Id).ToListAsync(cancellationToken);
-        var held = new HashSet<string>([permission], StringComparer.Ordinal);
-        var audience = new List<Guid>();
-        foreach (var userId in candidates)
-        {
-            if (await GetAsync(new AlertViewer(userId, held), alertId, cancellationToken) is not null) audience.Add(userId);
-        }
-
-        return audience;
     }
 
     private async Task<IQueryable<AlertRow>> VisibleAsync(AlertViewer viewer, CancellationToken cancellationToken)

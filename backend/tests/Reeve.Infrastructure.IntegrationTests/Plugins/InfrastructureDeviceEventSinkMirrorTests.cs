@@ -247,7 +247,7 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.Health, SourceHealth.Offline).SetProperty(p => p.OfflineByHost, true),
                 TestContext.Current.CancellationToken);
-        provider.GetRequiredService<DeviceIngestViewCache>().Invalidate([deviceId]);
+        provider.GetRequiredService<DeviceIngestViewCache>().Evict([deviceId], []);
 
         var pushed = new ConcurrentQueue<DeviceAvailabilityChangedEvent>();
         notifier.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(pushed.Enqueue), Arg.Any<CancellationToken>())
@@ -371,10 +371,9 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
         services.AddLogging();
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            TestContextOptions.Watched(connectionString, sp).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(notifier);
-        services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

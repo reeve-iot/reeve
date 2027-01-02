@@ -58,13 +58,11 @@ public sealed class WorkflowRunWaitAttachmentsTests
             FreshnessTtlSecondsOverride = null,
             Sources = [source, new DeviceSourceFacts(other, Guid.NewGuid(), "other", "Light", SourceHealth.Online, 1, null)],
             ActiveSource = source,
-            OutboundActiveDescriptor = null,
+            OutboundDescriptor = null,
         };
         var views = new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(view),
             Substitute.For<ISystemClock>(),
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
         wait = new WorkflowRunWaitAttachments(
             executionId,

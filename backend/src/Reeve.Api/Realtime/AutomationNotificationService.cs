@@ -34,7 +34,7 @@ public sealed partial class AutomationNotificationService(
         };
         try
         {
-            await hubContext.Clients.User(userId.ToString()).SendAsync("notification", frame, cancellationToken);
+            await hubContext.Clients.Group(Reeve.Api.Hubs.InboxHubGroups.ForUser(userId)).SendAsync("notification", frame, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

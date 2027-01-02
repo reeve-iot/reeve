@@ -157,11 +157,11 @@ const widgetImportRestrictions = [
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: String.raw`^@microsoft/signalr($|/)|(^|/)lib/(hubConnection|adminHub)(\.ts)?$`,
+    regex: String.raw`^@microsoft/signalr($|/)|(^|/)lib/hubConnection(\.ts)?$`,
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: String.raw`(^|/)use[A-Za-z]*RealtimeSync(\.ts)?$`,
+    regex: String.raw`(^|/)realtime/(useDataHub|followChanges)(\.ts)?$`,
     allowTypeImports: true,
     message: WIDGET_READ_MESSAGE,
   },

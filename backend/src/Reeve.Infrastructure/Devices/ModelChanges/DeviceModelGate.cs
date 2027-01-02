@@ -2,17 +2,17 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Generations;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
@@ -24,8 +24,6 @@ public sealed class DeviceModelGate(
     IWorkflowInputDeclarations declarations,
     IDeviceRehomeAnnouncer rehomeAnnouncer,
     IDeviceExposureAnnouncer exposureAnnouncer,
-    DeviceIngestViewPending ingestViewPending,
-    DeviceIngestViewCache ingestViews,
     TimeProvider time,
     ILogger<DeviceModelGate> logger) : IDeviceModelGate
 {
@@ -154,8 +152,6 @@ public sealed class DeviceModelGate(
         var collapsePre = collapse is null ? null : await PreReadCollapseAsync(snapshot.Device, replaced, cancellationToken).ConfigureAwait(false);
         var collapsed = collapse is null ? null
             : await rekey.ApplyAsync(collapse, snapshot.Device, snapshot.Source, matched, cancellationToken).ConfigureAwait(false);
-        if (collapsed is not null)
-            ingestViewPending.Add(db, snapshot.Device);
         if (typeAssigned)
             await AssignDeviceTypeAsync(snapshot, matched, logicalType, cancellationToken).ConfigureAwait(false);
 
@@ -311,14 +307,18 @@ public sealed class DeviceModelGate(
         var typeName = matched.DeviceType.ToString();
         var excluded = LogicalDevice.ExcludedFromAverageTemperatureByDefault(typeName);
         if (logicalType == DeviceType.Unknown)
-            await db.LogicalDevices.Where(device => device.Id == snapshot.Device)
-                .ExecuteUpdateAsync(update => update.SetProperty(device => device.DeviceType, typeName)
-                    .SetProperty(device => device.ExcludeFromAverageTemperature, device => device.ExcludeFromAverageTemperature || excluded),
-                    cancellationToken)
+            await db.WritingAsync(
+                    ChangeSet.Of(new Change(ChangeKind.Device, snapshot.Device)),
+                    () => db.LogicalDevices.Where(device => device.Id == snapshot.Device)
+                        .ExecuteUpdateAsync(update => update.SetProperty(device => device.DeviceType, typeName)
+                            .SetProperty(device => device.ExcludeFromAverageTemperature, device => device.ExcludeFromAverageTemperature || excluded),
+                            cancellationToken))
                 .ConfigureAwait(false);
 
-        await db.DeviceSources.Where(source => source.Id == snapshot.Source && source.DeviceType != typeName)
-            .ExecuteUpdateAsync(update => update.SetProperty(source => source.DeviceType, typeName), cancellationToken)
+        await db.WritingAsync(
+                ChangeSet.Of(new Change(ChangeKind.Device, snapshot.Device), new Change(ChangeKind.DeviceSource, snapshot.Source)),
+                () => db.DeviceSources.Where(source => source.Id == snapshot.Source && source.DeviceType != typeName)
+                    .ExecuteUpdateAsync(update => update.SetProperty(source => source.DeviceType, typeName), cancellationToken))
             .ConfigureAwait(false);
     }
 
@@ -341,7 +341,6 @@ public sealed class DeviceModelGate(
             from state in states.DefaultIfEmpty()
             select state == null ? null : state.CapabilityDescriptorJson).ToListAsync(cancellationToken).ConfigureAwait(false);
         var perSource = others.Select(DeviceProjection.DeserializeAvailabilityDescriptor).Append(applied).ToList();
-        ingestViewPending.Add(db, snapshot.Device);
         return await new ChannelRenumberRewrite(db, drafts, logger).ApplyAsync(snapshot.Device, eventId, renumbered, perSource, now, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -411,8 +410,6 @@ public sealed class DeviceModelGate(
         if (DeviceProjection.DeserializeAvailabilityDescriptor(rawJson) is not { } descriptor) return null;
         var pre = await PreReadCollapseAsync(owner, replaced, cancellationToken).ConfigureAwait(false);
         var collapsed = await rekey.ApplyAsync(collapse, owner, sourceId, descriptor, cancellationToken).ConfigureAwait(false);
-        if (collapsed is not null)
-            ingestViewPending.Add(db, owner);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         var announcement = collapsed is null ? null
             : await CollapseAnnouncementAsync(owner, collapsed, pre, descriptor, null, cancellationToken).ConfigureAwait(false);
@@ -485,9 +482,9 @@ public sealed class DeviceModelGate(
             await jobs.TryCompleteRedescribeAsync(jobId, DeviceModelJobStates.Applied, null, eventId, cancellationToken).ConfigureAwait(false);
         var deferred = await CollapseWithRehome.QueueAsync(jobs, collapse, sourceId, result.Target.Id, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await RehomeCarry.ApplyAsync(db, ingestViews, RehomeCarryPlan.For(result.TargetCreated, old.IsRetired), oldDeviceId, result.Target.Id,
+        await RehomeCarry.ApplyAsync(db, RehomeCarryPlan.For(result.TargetCreated, old.IsRetired), oldDeviceId, result.Target.Id,
             result.Source.PluginInstanceId, now, logger, cancellationToken).ConfigureAwait(false);
-        await DeviceCapabilityRows.SyncAsync(db, ingestViews, result.Target.Id, sourceId, DeviceCapabilityRows.FromDescriptor(descriptor).ToList(),
+        await DeviceCapabilityRows.SyncAsync(db, result.Target.Id, sourceId, DeviceCapabilityRows.FromDescriptor(descriptor).ToList(),
             cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         signal.Pulse();
@@ -545,7 +542,8 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         var json = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
-        await db.WritingConfigAsync(ConfigGroup.Matter, () => db.Database.ExecuteSqlAsync(
+        await db.WritingAsync(
+            ChangeSet.Of(ConfigGroup.Matter).With(new Change(ChangeKind.DeviceSource, sourceId)), () => db.Database.ExecuteSqlAsync(
             $"""
             WITH report AS (
                 INSERT INTO core.device_last_reports (device_source_id, captured_at_utc, last_seen_at_utc, state_version)
@@ -559,7 +557,6 @@ public sealed class DeviceModelGate(
                 capability_descriptor_json = EXCLUDED.capability_descriptor_json
             """,
             cancellationToken)).ConfigureAwait(false);
-        ingestViewPending.AddSource(db, sourceId);
     }
 
     internal static void DiscardUnchangedAggregates(ReeveDbContext db)

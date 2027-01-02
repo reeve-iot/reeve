@@ -102,7 +102,7 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
         {
             if (Mutation is not null && Volatile.Read(ref armed) == 1 && Interlocked.Exchange(ref mutated, 1) == 0)
             {
-                await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+                await using var db = new ReeveDbContext(TestContextOptions.Plain(connectionString).Options);
                 await Mutation(db);
             }
 
@@ -193,10 +193,9 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
             services.AddLogging();
         services.AddIngestViewCaching();
             services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).AddInterceptors(Hook).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            TestContextOptions.Watched(connectionString, sp).AddInterceptors(Hook).Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton(notifier);
-            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());

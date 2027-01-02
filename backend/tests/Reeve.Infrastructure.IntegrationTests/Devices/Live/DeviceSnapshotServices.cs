@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices.Live;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
@@ -19,9 +19,9 @@ internal static class DeviceSnapshotServices
             .Build())
         .AddSingleton(TimeProvider.System)
         .AddSingleton<ConfigurationDatabase>()
-        .AddSingleton<IConfigChanges, ConfigChanges>()
-        .AddSingleton(sp => new ConfigChangeInterceptor(
-            sp.GetRequiredService<IConfigChanges>, sp.GetRequiredService<ILogger<ConfigChangeInterceptor>>()))
+        .AddSingleton<IChangeChannel, ChangeChannel>()
+        .AddSingleton(sp => new ChangeInterceptor(
+            sp.GetRequiredService<IChangeChannel>, sp.GetRequiredService<ILogger<ChangeInterceptor>>()))
         .AddSingleton<DeviceAccessChangeSource>()
         .AddSingleton<MatterBridgeStateSignal>()
         .AddSingleton<PluginDeviceOwnershipIndex>()

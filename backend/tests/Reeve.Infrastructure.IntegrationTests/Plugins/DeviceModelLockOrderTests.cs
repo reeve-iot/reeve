@@ -21,7 +21,6 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Plugins;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -245,7 +244,7 @@ public sealed class DeviceModelLockOrderTests
         var parkAtSave = new ParkOnCommand(text => text.Contains("DELETE FROM core.device_sources"));
         await using var deleteDb = Context(seed, parkAtSave);
         await using var recorderDb = Context(seed);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
 
         var delete = Attempt(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceA, CancellationToken.None));
         await parkAtSave.Parked.WaitAsync(Bound);
@@ -258,42 +257,43 @@ public sealed class DeviceModelLockOrderTests
     }
 
     [Fact]
-    public async Task An_outage_record_that_waits_behind_a_merge_notifies_the_device_that_now_owns_the_source()
+    public async Task An_outage_record_that_waits_behind_a_merge_marks_the_source_on_the_device_that_now_owns_it()
     {
-        var seed = await SeedAsync(nameof(An_outage_record_that_waits_behind_a_merge_notifies_the_device_that_now_owns_the_source),
+        var seed = await SeedAsync(nameof(An_outage_record_that_waits_behind_a_merge_marks_the_source_on_the_device_that_now_owns_it),
             described: true, deviceDSources: 1, otherPluginsSx: true);
         var parkAtSave = new ParkOnCommand(text => text.Contains("DELETE FROM core.logical_devices"));
         await using var mergeDb = Context(seed, parkAtSave);
         await using var recorderDb = Context(seed);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
 
         var merge = Attempt(() => Logical(mergeDb).MergeAsync(seed.DeviceD, seed.DeviceX));
         await parkAtSave.Parked.WaitAsync(Bound);
-        var record = Attempt(() => Outage(recorderDb, notifier).RecordAsync(seed.InstanceA, CancellationToken.None));
+        var record = Attempt(() => Outage(recorderDb).RecordAsync(seed.InstanceA, CancellationToken.None));
         await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
         parkAtSave.Release();
 
         (await Task.WhenAll(merge, record)).Should().NotBeEmpty().And.OnlyContain(error => error == null);
-        await notifier.Received(1).NotifyLogicalDeviceChangedAsync(
-            Arg.Is<Reeve.Contracts.Devices.LogicalDeviceChangedEvent>(change => change.LogicalDeviceId == seed.DeviceD), Arg.Any<CancellationToken>());
+        await using var after = Context(seed);
+        var marked = await after.DeviceSources.AsNoTracking().Where(source => source.PluginInstanceId == seed.InstanceA)
+            .Select(source => new { source.OfflineByHost, DeviceId = EF.Property<Guid>(source, "LogicalDeviceId") })
+            .ToListAsync();
+        marked.Should().NotBeEmpty().And.OnlyContain(source => source.OfflineByHost && source.DeviceId == seed.DeviceD);
     }
 
     private static PluginDeviceRuntimeService Health(ReeveDbContext db)
     {
         var clock = new TestClock(Now.AddMinutes(1));
-        return new PluginDeviceRuntimeService(db, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
+        return new PluginDeviceRuntimeService(db, clock,
             Substitute.For<IDeviceRealtimeNotifier>(), NullLogger<PluginDeviceRuntimeService>.Instance,
-            IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates(), Options.Create(new AutomationFreshnessOptions()));
+            IngestViewCaching.Standalone(clock));
     }
 
-    private static PluginInstanceOutage Outage(ReeveDbContext db, ILogicalDeviceRealtimeNotifier? notifier = null)
+    private static PluginInstanceOutage Outage(ReeveDbContext db, IDeviceRealtimeNotifier? notifier = null)
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var (gate, _) = Gate(db);
         return new PluginInstanceOutage(db, gate, clock,
-            notifier ?? Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceRealtimeNotifier>(),
-            IngestViewCaching.Standalone(clock), Options.Create(new AutomationFreshnessOptions()),
-            new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
+            notifier ?? Substitute.For<IDeviceRealtimeNotifier>(),
+            new RecordingSourceSwitches(),
             NullLogger<PluginInstanceOutage>.Instance);
     }
 
@@ -738,9 +738,9 @@ public sealed class DeviceModelLockOrderTests
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { "devices.view", "devices.control", "devices.manage" }));
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var (gate, signal) = Gate(db);
-        return new LogicalDeviceService(db, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
+        return new LogicalDeviceService(db, gate, signal, clock,
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
 
     private static PluginManagementService PluginManagement(ReeveDbContext db)
@@ -767,7 +767,7 @@ public sealed class DeviceModelLockOrderTests
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null,
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(
-                Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("lock-order-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
+                Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("lock-order-tests")), businessEvents: NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
@@ -841,14 +841,15 @@ public sealed class DeviceModelLockOrderTests
             Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
             services.AddLogging();
             services.AddIngestViewCaching();
-            services.AddScoped(sp => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseNpgsql(connectionString).AddInterceptors(interceptor).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            services.AddScoped(sp => new ReeveDbContext(TestContextOptions.Watched(connectionString, sp)
+                .AddInterceptors(interceptor)
+                .Options));
             services.AddSingleton<ISystemClock>(clock);
-            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton<Reeve.Application.Devices.IDeviceRealtimeNotifier, Reeve.Infrastructure.Devices.NoOpDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+            services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<TelemetryLastValues>();
             return new SinkHost(services.BuildServiceProvider());

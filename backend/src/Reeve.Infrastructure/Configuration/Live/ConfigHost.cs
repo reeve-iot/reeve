@@ -1,11 +1,13 @@
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Configuration.Live;
 
 public sealed class ConfigHost(
     IEnumerable<IConfigSnapshot> snapshots,
+    ChangeChannel channel,
     IClusterBus bus,
     TimeProvider time) : BackgroundService, IHostedLifecycleService
 {
@@ -21,10 +23,8 @@ public sealed class ConfigHost(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var messages = bus.Subscribe<string>(
-            ClusterChannels.ConfigurationChanged,
-            (name, ct) => ReloadAsync(snapshots.Where(snapshot => snapshot.Group.ToString() == name), ct),
-            ct => ReloadAsync(snapshots, ct));
+        using var messages = bus.Subscribe<ChangeMessage>(
+            ClusterChannels.Changes, channel.ReceiveAsync, channel.ReconcileAsync, channel.ReconcileAfterLossAsync);
         await Task.WhenAll(snapshots.Select(snapshot => FollowAsync(snapshot, stoppingToken))).ConfigureAwait(false);
     }
 

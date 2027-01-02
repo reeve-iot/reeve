@@ -11,7 +11,6 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 using Reeve.Tests.Shared;
-using LogicalDeviceChangedEvent = Reeve.Contracts.Devices.LogicalDeviceChangedEvent;
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 
@@ -68,25 +67,19 @@ public sealed class PluginDeviceRuntimeServiceAvailabilityPushTests
     }
 
     [Fact]
-    public async Task A_deferred_push_carries_the_availability_change_with_the_device_change()
+    public async Task A_deferred_push_carries_the_availability_change()
     {
         using var db = CreateDbContext();
         var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Offline);
         var deferred = new List<Func<CancellationToken, Task>>();
-        var logical = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var order = new List<string>();
-        logical.NotifyLogicalDeviceChangedAsync(Arg.Do<LogicalDeviceChangedEvent>(_ => order.Add("device")), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        _availability.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(_ => order.Add("availability")), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        var service = CreateService(db, logical);
+        var service = CreateService(db);
 
         await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online, Start.AddMinutes(1), deferred.Add);
 
         _pushed.Should().BeEmpty("a deferred push is sent by the caller after its commit");
-        deferred.Should().HaveCount(2);
-        foreach (var push in deferred) await push(CancellationToken.None);
-        order.Should().Equal("device", "availability");
+        deferred.Should().ContainSingle();
+        await deferred[0](CancellationToken.None);
+        _pushed.Should().ContainSingle().Which.Availability.Should().Be(nameof(DeviceAvailability.Online));
     }
 
     [Fact]
@@ -189,13 +182,13 @@ public sealed class PluginDeviceRuntimeServiceAvailabilityPushTests
         return (device.Id, source.Id);
     }
 
-    private PluginDeviceRuntimeService CreateService(ReeveDbContext db, ILogicalDeviceRealtimeNotifier? logical = null)
+    private PluginDeviceRuntimeService CreateService(ReeveDbContext db)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Start.AddMinutes(5));
         return new PluginDeviceRuntimeService(
-            db, clock, logical ?? Substitute.For<ILogicalDeviceRealtimeNotifier>(), _availability,
-            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates());
+            db, clock, _availability,
+            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
     }
 
     private static ReeveDbContext CreateDbContext() =>

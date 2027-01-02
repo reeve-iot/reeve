@@ -77,14 +77,10 @@ public sealed class MatterBridgeStateLoaderTests
     }
 
     [Fact]
-    public async Task An_exposed_device_carries_the_name_of_its_room_and_its_own_area_labels()
+    public async Task An_exposed_device_carries_its_own_area_labels()
     {
-        await using var db = await TestDbContextFactory.CreateAsync($"matter_rooms_{Guid.NewGuid():N}");
-        var home = new Home(Guid.NewGuid(), "Home", Now);
-        var kitchen = new Room(Guid.NewGuid(), home.Id, "Kitchen", 0, null, Now);
-        db.Homes.Add(home);
-        db.Rooms.Add(kitchen);
-        var robot = AddDevice(db, """{"isExposed":true}""", kitchen.Id);
+        await using var db = await TestDbContextFactory.CreateAsync($"matter_labels_{Guid.NewGuid():N}");
+        var robot = AddDevice(db, """{"isExposed":true}""");
         var other = AddDevice(db, """{"isExposed":true}""");
         db.DeviceAreaLabels.Add(new DeviceAreaLabel(robot, "7", "Cooking room"));
         db.DeviceAreaLabels.Add(new DeviceAreaLabel(robot, "8", "Lounge"));
@@ -93,18 +89,16 @@ public sealed class MatterBridgeStateLoaderTests
         await using var pass = await SnapshotPass.BeginAsync(db);
         var state = MatterBridgeState.Build(await MatterBridgeStateLoader.LoadAsync(pass.Db, CancellationToken.None));
 
-        state.ExposedDevices[robot].RoomName.Should().Be("Kitchen");
         state.ExposedDevices[robot].AreaLabels.Should().Equal(new Dictionary<string, string> { ["7"] = "Cooking room", ["8"] = "Lounge" });
-        state.ExposedDevices[other].RoomName.Should().BeNull();
         state.ExposedDevices[other].AreaLabels.Should().BeNull();
     }
 
-    private static Guid AddDevice(ReeveDbContext db, string metadataJson, Guid? room = null)
+    private static Guid AddDevice(ReeveDbContext db, string metadataJson)
     {
         var plugin = Guid.NewGuid();
         db.SeedPluginInstance(plugin);
         var source = new DeviceSource(plugin, Guid.NewGuid().ToString("N"), "Light", "test", Now);
-        var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", room, source, Now);
+        var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, source, Now);
         db.LogicalDevices.Add(device);
         db.DeviceCloudExposures.Add(new DeviceCloudExposure(device.Id, plugin, JsonDocument.Parse(metadataJson), Now));
         return device.Id;

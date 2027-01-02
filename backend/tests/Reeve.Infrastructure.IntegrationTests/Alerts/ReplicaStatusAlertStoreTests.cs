@@ -6,7 +6,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using NSubstitute;
 
 namespace Reeve.Infrastructure.IntegrationTests.Alerts;
 
@@ -25,7 +24,7 @@ public sealed class ReplicaStatusAlertStoreTests
     public async Task Open_alerts_of_the_asked_kinds_are_listed_and_resolved_or_other_kinds_are_not()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        var registry = new EfAlertRegistry(db);
         var refused = Raise("configuration.invalid", new() { ["feature"] = "egress", ["replica"] = "reeve-1" }, IssueSeverity.Error);
         var gone = Raise("configuration.invalid", new() { ["feature"] = "egress", ["replica"] = "reeve-2" }, IssueSeverity.Error);
         var other = Raise("workload.volumes_awaiting_decision", new() { ["volumeId"] = "v1" }, IssueSeverity.Warning);

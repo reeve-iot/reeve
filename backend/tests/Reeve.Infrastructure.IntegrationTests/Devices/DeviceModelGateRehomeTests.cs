@@ -12,8 +12,9 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Generations;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices.ModelChanges;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.IntegrationTests.Helpers;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
@@ -674,7 +675,7 @@ public sealed class DeviceModelGateRehomeTests
                     MeasurementKind.CumulativeCounter, null, null, true, null, DateTimeOffset.UtcNow));
             });
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
 
         await using var db = WatchedDbContext.Create(name, changes, ensureFresh: false);
         var signal = Substitute.For<IDeviceModelJobSignal>();
@@ -693,7 +694,7 @@ public sealed class DeviceModelGateRehomeTests
         (await db.ReadExpressionAsync(readerId)).Keys.Should().Equal($"deviceRaw:{targetId:N}");
         (await db.ReadExpressionAsync(readerId)).Body.Should().Contain(targetId.ToString("N")).And.NotContain(deviceId.ToString("N"));
         (await db.UtilityMeters.AsNoTracking().SingleAsync(row => row.Id == meterId)).SourceDeviceId.Should().Be(deviceId);
-        await changes.Received(1).PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
+        await changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Matter)), Arg.Any<CancellationToken>());
         await alerts.Received(1).DeviceRehomedAsync(Arg.Is<DeviceRehomeAnnouncement>(item => item.OldDeviceId == deviceId && item.TargetDeviceId == targetId
             && item.OldDeviceName == "Kitchen" && item.TargetDeviceName == "Kitchen" && item.OldRetired), Arg.Any<CancellationToken>());
     }
@@ -737,7 +738,7 @@ public sealed class DeviceModelGateRehomeTests
             seed.Helpers.Add(new Helper(helperId, HelperType.Boolean, "kettle_on", "Kettle on", "false", "{}", deviceId, await SeedUserAsync(seed), DateTimeOffset.UtcNow));
         });
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
 
         await using var db = WatchedDbContext.Create(name, changes, ensureFresh: false);
         var signal = Substitute.For<IDeviceModelJobSignal>();
@@ -748,7 +749,7 @@ public sealed class DeviceModelGateRehomeTests
         (await ExposureAsync(db, targetId))!.Should().ContainKey("isExposed").And.ContainKey("matterBridgeName").And.NotContainKey("vendorKey");
         (await ExposureAsync(db, deviceId))!.Should().ContainKey("isExposed").And.ContainKey("matterBridgeName").And.ContainKey("vendorKey");
         (await db.Helpers.AsNoTracking().SingleAsync(row => row.Id == helperId)).AttachedToLogicalDeviceId.Should().Be(deviceId);
-        await changes.Received(1).PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
+        await changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Matter)), Arg.Any<CancellationToken>());
         await alerts.Received(1).DeviceRehomedAsync(Arg.Is<DeviceRehomeAnnouncement>(item => item.OldDeviceId == deviceId && !item.OldRetired), Arg.Any<CancellationToken>());
     }
 

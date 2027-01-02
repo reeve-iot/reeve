@@ -135,7 +135,7 @@ public sealed class StorageSwitchStepTests : IDisposable
         using var db = await TestDbContextFactory.CreateAsync(nameof(A_database_that_cannot_be_read_fails_the_run));
         await using var replica = ObjectStorageReplica.Build(db, _fsRoot);
         await using var unreachable = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none").Options);
+            TestContextOptions.Plain("Host=127.0.0.1;Port=1;Database=none;Username=none").Options);
 
         var run = () => new StorageSwitchStep(unreachable, replica.Engine).RunAsync(CancellationToken.None);
 

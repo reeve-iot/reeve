@@ -62,6 +62,10 @@ type ViewMode =
   | { kind: 'list' }
   | { kind: 'history'; workflow: WorkflowSummaryResponse }
 
+function isGone(error: Error | null): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
 function disablingCascadeOf(cascade: CascadeValidationResult | null | undefined): CascadeValidationResult | null {
   return cascade && cascade.disabledAutomations.length > 0 ? cascade : null
 }
@@ -334,7 +338,7 @@ export function WorkflowsPage() {
 
   const openError = editingWorkflowId ? workflowQuery.error ?? blockTypesQuery.error : null
 
-  if (editingWorkflowId && workflowQuery.data && blockTypesQuery.data) {
+  if (editingWorkflowId && workflowQuery.data && blockTypesQuery.data && !isGone(workflowQuery.error)) {
     return (
       <Box sx={{ height: { xs: 'calc(100vh - 64px)', lg: '100vh' }, display: 'flex', flexDirection: 'column' }}>
         {cascadeResult && cascadeResult.disabledAutomations.length > 0 && (

@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Application.Generations;
 using Microsoft.EntityFrameworkCore;
@@ -38,11 +39,11 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         IDeviceModelGate modelGate,
         IDeviceModelJobSignal modelJobSignal,
         ISystemClock clock,
-        ILogicalDeviceRealtimeNotifier notifier,
         ILogger<LogicalDeviceService> logger,
         ICurrentUserAccessor currentUserAccessor,
         IAuthorizationService authorizationService,
         IDeviceModelAlerts deviceAlerts,
+        IBusinessEvents events,
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
         ILiveDeviceStates liveStates,
@@ -59,12 +60,12 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.liveStates = liveStates;
         this.switches = switches;
         this.definitions = definitions;
-        this.notifier = notifier;
         this.logger = logger;
         this.currentUserAccessor = currentUserAccessor;
         this.authorizationService = authorizationService;
         this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
         this.deviceAlerts = deviceAlerts;
+        this.events = events;
         this.sourceRemovals = sourceRemovals;
         this.drafts = drafts;
     }
@@ -77,12 +78,12 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly ILiveDeviceStates liveStates;
     private readonly IActiveSourceSwitches switches;
     private readonly IDeviceDefinitionAnnouncer definitions;
-    private readonly ILogicalDeviceRealtimeNotifier notifier;
     private readonly ILogger<LogicalDeviceService> logger;
     private readonly ICurrentUserAccessor currentUserAccessor;
     private readonly IAuthorizationService authorizationService;
     private readonly AutomationFreshnessOptions freshness;
     private readonly IDeviceModelAlerts deviceAlerts;
+    private readonly IBusinessEvents events;
     private readonly ISourceRemovalNotifier sourceRemovals;
     private readonly IWorkflowDraftRewriter drafts;
 
@@ -327,7 +328,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
             cancellationToken);
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, sourceAggregate, cancellationToken);
+        await LogicalDeviceRemoval.RemoveAsync(dbContext, events, sourceAggregate, cancellationToken);
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -341,9 +342,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         if (attachRecorded) modelJobSignal.Pulse();
         await AnnounceMergedAsync(target, previousActiveSourceId);
 
-        await NotifyChangedAsync(await GetDtoByIdAsync(targetId, cancellationToken), cancellationToken);
-        await NotifyRemovedAsync(sourceLogicalDeviceId, cancellationToken);
-        await deviceAlerts.SyncDevicesAsync([sourceLogicalDeviceId, targetId], cancellationToken);
+        await deviceAlerts.SyncDevicesAsync([targetId], cancellationToken);
 
         return targetId;
     }
@@ -443,8 +442,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             if (modelRemovalRecorded) modelJobSignal.Pulse();
 
             await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
-            await NotifyChangedAsync(aggregate.Id, cancellationToken);
-            await NotifyChangedAsync(newId, cancellationToken);
 
             return new DetachedLogicalDeviceDto(newId, logicalDeviceId);
         }
@@ -484,7 +481,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             aggregate.PromotePrimary(sourceId, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
             await dbContext.SaveChangesAsync(cancellationToken);
             await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
-            await NotifyChangedAsync(aggregate.Id, cancellationToken);
         }
         catch (SourceNotFoundDomainException ex)
         {
@@ -500,7 +496,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         aggregate.SetFailoverPolicy((DomainFailoverPolicy)policy, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
         await dbContext.SaveChangesAsync(cancellationToken);
         await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
-        await NotifyChangedAsync(aggregate.Id, cancellationToken);
     }
 
     internal static string? PresentsAsRefusal(string deviceType, Reeve.Domain.Entities.BasicTilePresentation presentsAs)
@@ -522,7 +517,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var domainPreferences = ToDomainBasicTilePreferences(logicalDeviceId, preferences);
         if (PresentsAsRefusal(aggregate.DeviceType, domainPreferences.PresentsAs) is { } refusal)
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, refusal);
-        var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(aggregate.CurrentState?.CapabilityDescriptorJson);
+        var descriptor = DeviceDescriptors.Of(aggregate);
         var declaredKeys = DeclaredCapabilityKeys(descriptor);
         if (domainPreferences.QuickAction is not ("auto" or "none") && !declaredKeys.Contains(domainPreferences.QuickAction))
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, "Quick action capability is not declared by this device.");
@@ -535,7 +530,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             $"Basic tile preferences updated for device '{aggregate.Id}'.",
             System.Text.Json.JsonSerializer.Serialize(domainPreferences), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await NotifyChangedAsync(aggregate.Id, cancellationToken);
     }
 
     private static BasicTilePreferences ToDomainBasicTilePreferences(Guid logicalDeviceId, BasicTilePreferencesDto preferences)
@@ -588,7 +582,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             $"Device '{aggregate.Id}' {(exclude ? "excluded from" : "included in")} the average temperature.",
             System.Text.Json.JsonSerializer.Serialize(new { exclude }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await NotifyChangedAsync(aggregate.Id, cancellationToken);
     }
 
     public async Task ReorderPrioritiesAsync(Guid logicalDeviceId, IReadOnlyList<Guid> orderedSourceIds, CancellationToken cancellationToken = default)
@@ -601,7 +594,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             aggregate.ReorderPriorities(orderedSourceIds, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
             await dbContext.SaveChangesAsync(cancellationToken);
             await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
-            await NotifyChangedAsync(aggregate.Id, cancellationToken);
         }
         catch (SourceNotFoundDomainException ex)
         {
@@ -619,7 +611,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var aggregate = await GetAggregateAsync(logicalDeviceId, cancellationToken);
         aggregate.Rename(friendlyName, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await NotifyChangedAsync(aggregate.Id, cancellationToken);
     }
 
     public async Task AssignRoomAsync(Guid logicalDeviceId, Guid? roomId, CancellationToken cancellationToken = default)
@@ -634,7 +625,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         aggregate.AssignRoom(roomId, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await NotifyChangedAsync(aggregate.Id, cancellationToken);
     }
 
     public async Task RemoveAsync(Guid logicalDeviceId, CancellationToken cancellationToken = default)
@@ -668,10 +658,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         if (removed is null) throw new InvalidOperationException($"Device {logicalDeviceId} kept gaining sources while its removal was locking.");
 
         sourceRemovals.Notify(removedSources, currentUserAccessor.UserId);
-
-        await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
-
-        await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
     }
 
     private async Task RemoveDeviceRowsAsync(LogicalDevice device, CancellationToken cancellationToken)
@@ -680,7 +666,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         try
         {
-            await LogicalDeviceRemoval.RemoveRowsAsync(dbContext, device, cancellationToken);
+            await LogicalDeviceRemoval.RemoveRowsAsync(dbContext, events, device, cancellationToken);
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23503" })
         {
@@ -705,7 +691,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         bool logicalDeviceRemoved;
         RemovedDeviceSource removedSource;
         var modelRemovalRecorded = false;
-        var activeSourceSwitched = false;
+        LogicalDevice device;
+        Guid? previousActiveSourceId;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -725,6 +712,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
             var target = aggregate.Sources.First(s => s.Id == sourceId);
             removedSource = new RemovedDeviceSource(target.PluginInstanceId, target.ExternalId);
+            device = aggregate;
+            previousActiveSourceId = aggregate.ActiveSourceId;
 
             if (aggregate.Sources.Count <= 1)
             {
@@ -734,9 +723,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             else
             {
                 var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
-                var previousActiveSourceId = aggregate.ActiveSourceId;
                 var detached = aggregate.DetachSource(sourceId, now);
-                activeSourceSwitched = ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId);
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
                 modelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(detached);
@@ -751,22 +738,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         if (logicalDeviceRemoved)
         {
-            await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
-            await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: true, cancellationToken);
-            await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
             return new RemovePhysicalDeviceResponse(sourceId, logicalDeviceId);
         }
 
-        if (activeSourceSwitched) await switches.AnnounceAsync([logicalDeviceId]);
-        await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: false, cancellationToken);
-        try
-        {
-            await NotifyChangedAsync(await GetDtoByIdAsync(logicalDeviceId, cancellationToken), cancellationToken);
-        }
-        catch (LogicalDeviceNotFoundException)
-        {
-        }
-
+        await AnnounceSwitchAsync(device, previousActiveSourceId);
         return new RemovePhysicalDeviceResponse(sourceId, null);
     }
 
@@ -793,8 +768,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             $"Physical device '{sourceId}' renamed.",
             System.Text.Json.JsonSerializer.Serialize(new { sourceId, friendlyName }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
-
-        await NotifyChangedAsync(await GetDtoByIdAsync(logicalDeviceId, cancellationToken), cancellationToken);
     }
 
     public async Task RenameSourceChannelsAsync(Guid sourceId, IReadOnlyDictionary<string, string?> channelNames, CancellationToken cancellationToken = default)
@@ -855,25 +828,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             System.Text.Json.JsonSerializer.Serialize(new { sourceId, channelNames }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
         await definitions.AnnounceAsync([logicalDeviceId], CancellationToken.None);
-
-        await NotifyChangedAsync(await GetDtoByIdAsync(logicalDeviceId, cancellationToken), cancellationToken);
     }
 
     private const int MaxChannelNameLength = 200;
     private const int MaxChannelRenamesPerRequest = 64;
-
-    private async Task NotifyPhysicalRemovedAsync(Guid sourceId, Guid logicalDeviceId, bool logicalDeviceRemoved, CancellationToken ct)
-    {
-        try
-        {
-            await notifier.NotifyPhysicalDeviceRemovedAsync(
-                new PhysicalDeviceRemovedEvent(sourceId, logicalDeviceId, logicalDeviceRemoved), ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to send PhysicalDeviceRemoved notification for {DeviceSourceId}", sourceId);
-        }
-    }
 
     public async Task<Guid?> GetActiveSourceAsync(Guid logicalDeviceId, CancellationToken cancellationToken = default)
     {
@@ -959,51 +917,20 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         return aggregate;
     }
 
-    private async Task NotifyChangedAsync(Guid id, CancellationToken ct)
-    {
-        try
-        {
-            await notifier.NotifyLogicalDeviceChangedAsync(new LogicalDeviceChangedEvent(id, await GetDtoByIdAsync(id, ct)), ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to send LogicalDeviceChanged notification for {LogicalDeviceId}", id);
-        }
-    }
-
-    private async Task NotifyChangedAsync(LogicalDeviceDto dto, CancellationToken ct)
-    {
-        try
-        {
-            await notifier.NotifyLogicalDeviceChangedAsync(new LogicalDeviceChangedEvent(dto.Id, dto), ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to send LogicalDeviceChanged notification for {LogicalDeviceId}", dto.Id);
-        }
-    }
-
-    private async Task NotifyRemovedAsync(Guid id, CancellationToken ct)
-    {
-        try
-        {
-            await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to send LogicalDeviceRemoved notification for {LogicalDeviceId}", id);
-        }
-    }
-
     private Task AnnounceMergedAsync(LogicalDevice target, Guid? previousActiveSourceId) =>
         ActiveSourceSelection.Switched(previousActiveSourceId, target.ActiveSourceId)
             ? switches.AnnounceAsync([target.Id])
             : definitions.AnnounceAsync([target.Id]);
 
-    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId) =>
-        ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId)
-            ? switches.AnnounceAsync([device.Id])
-            : Task.CompletedTask;
+    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId)
+    {
+        if (ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId))
+        {
+            return switches.AnnounceAsync([device.Id]);
+        }
+
+        return device.ActiveSourceId is null ? definitions.AnnounceAsync([device.Id]) : Task.CompletedTask;
+    }
 
     private async Task EnsureCanViewAsync(Guid logicalDeviceId, CancellationToken ct)
     {
@@ -1071,19 +998,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         }
 
         throw new LogicalDeviceForbiddenException(contextId, userId.Value);
-    }
-
-    private async Task<LogicalDeviceDto> GetDtoByIdAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var unwritten = liveStates.Unwritten();
-        var aggregate = await dbContext.LogicalDevices
-            .AsNoTracking()
-            .Include(d => d.Sources)
-                .ThenInclude(s => s.CurrentState)
-            .FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
-
-        if (aggregate == null) throw new LogicalDeviceNotFoundException(id);
-        return aggregate.ToDto(clock.UtcNow, freshness, unwritten);
     }
 
     private static DateTimeOffset EnsureMonotonicTimestamp(DateTimeOffset candidate, params DateTimeOffset[] lowerBounds)

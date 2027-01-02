@@ -18,13 +18,11 @@ public static class ClusterChannels
 
     public const string HubRelay = "hub_relay";
 
-    public const string DeviceIngestViewChanged = "device_ingest_view_changed";
-
     public const string PoolMembershipChanged = "pool_membership_changed";
 
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
-    public const string ConfigurationChanged = "configuration_changed";
+    public const string Changes = "changes";
 
     public const string MessagesMissed = "messages_missed";
 
@@ -35,10 +33,9 @@ public static class ClusterChannels
         WorkloadReconcileRequest,
         HubCredentialRevoked,
         HubRelay,
-        DeviceIngestViewChanged,
         PoolMembershipChanged,
         MatterBridgeButtonPress,
-        ConfigurationChanged,
+        Changes,
         MessagesMissed,
     };
 }
@@ -55,5 +52,6 @@ public interface IClusterBus
     IDisposable Subscribe<T>(
         string channel,
         Func<T, CancellationToken, Task> handler,
-        Func<CancellationToken, Task>? onReconcile = null);
+        Func<CancellationToken, Task>? onReconcile = null,
+        Func<CancellationToken, Task>? onMessagesLost = null);
 }

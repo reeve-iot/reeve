@@ -17,7 +17,7 @@ public sealed class DeviceModelRevalidatorPostSaveTests
         source.ObjectType.Returns("automation");
         source.ReadForObjectAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyList<DeviceReference>>>(_ => throw new InvalidOperationException("scan failed"));
-        var revalidator = new DeviceModelRevalidator(Substitute.For<IDeviceModelFindingStore>(), [source], Substitute.For<ISystemClock>(), Substitute.For<IDeviceModelFindingDeltaNotifier>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        var revalidator = new DeviceModelRevalidator(Substitute.For<IDeviceModelFindingStore>(), [source], Substitute.For<ISystemClock>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelRevalidator>.Instance, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
 
         var act = () => revalidator.RevalidateObjectAsync("automation", Guid.NewGuid(), [], CancellationToken.None);
 

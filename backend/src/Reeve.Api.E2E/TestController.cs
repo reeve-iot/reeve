@@ -3,15 +3,19 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Core.Internal;
+using Reeve.Api.Contracts.Changes;
+using Reeve.Api.Http;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Helpers;
@@ -21,7 +25,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
-using Reeve.Api.Http;
 
 namespace Reeve.Api.E2E;
 
@@ -41,8 +44,8 @@ public sealed class TestController : ControllerBase
     private readonly IMemoryCache _cache;
     private readonly WorkloadsStoreOptions _workloadsStore;
     private readonly WorkloadsDbContext _workloads;
-    private readonly Reeve.Infrastructure.Plugins.DeviceIngestViewCache _ingestViews;
-    private readonly IConfigChanges _configChanges;
+    private readonly IChangeChannel _changes;
+    private readonly IEnumerable<IConfigSnapshot> _snapshots;
     private readonly IPluginInstanceOutageDrain _outageDrain;
     private readonly ILiveDeviceStates _liveStates;
     private readonly ILiveHelperValues _liveHelpers;
@@ -56,8 +59,8 @@ public sealed class TestController : ControllerBase
         IMemoryCache cache,
         WorkloadsStoreOptions workloadsStore,
         WorkloadsDbContext workloads,
-        Reeve.Infrastructure.Plugins.DeviceIngestViewCache ingestViews,
-        IConfigChanges configChanges,
+        IChangeChannel changes,
+        IEnumerable<IConfigSnapshot> snapshots,
         IPluginInstanceOutageDrain outageDrain,
         ILiveDeviceStates liveStates,
         ILiveHelperValues liveHelpers)
@@ -70,8 +73,8 @@ public sealed class TestController : ControllerBase
         _cache = cache;
         _workloadsStore = workloadsStore;
         _workloads = workloads;
-        _ingestViews = ingestViews;
-        _configChanges = configChanges;
+        _changes = changes;
+        _snapshots = snapshots;
         _outageDrain = outageDrain;
         _liveStates = liveStates;
         _liveHelpers = liveHelpers;
@@ -221,7 +224,6 @@ public sealed class TestController : ControllerBase
         {
             memoryCache.Clear();
         }
-        _ingestViews.InvalidateAll();
         await KeepTheOfficialIndexDisabledAsync(cancellationToken);
         await _initializer.InitializeAsync(cancellationToken);
         await ResetDeviceStateAsync(cancellationToken);
@@ -271,10 +273,8 @@ public sealed class TestController : ControllerBase
 
     private async Task ResetDeviceStateAsync(CancellationToken cancellationToken)
     {
-        foreach (var group in Enum.GetValues<ConfigGroup>())
-        {
-            await _configChanges.PublishAsync(group, cancellationToken);
-        }
+        await _changes.PublishAsync(ChangeSet.Of(Enum.GetValues<ConfigGroup>()).With(new Change(ChangeKind.Device)), cancellationToken);
+        await Task.WhenAll(_snapshots.Select(snapshot => snapshot.ReloadAsync(cancellationToken)));
     }
 
     private static readonly ConcurrentQueue<WebhookReceipt> _webhookReceipts = new();

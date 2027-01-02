@@ -14,7 +14,6 @@ import { queryKeys } from '../../../lib/queryKeys'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../../auth/authStore'
 import { CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
 import { workloadQueryKeys } from '../queryKeys'
-import { useWorkloadRealtimeSync } from '../useWorkloadRealtimeSync'
 import { WorkloadAggregateHealth } from './WorkloadAggregateHealth'
 import { WorkloadForgetResultDialog } from './WorkloadForgetResultDialog'
 import { WorkloadInstancePanel } from './WorkloadInstancePanel'
@@ -34,7 +33,6 @@ export function WorkloadDeploymentView({
   onReviewUpdate: OnReviewUpdate
   onForgotten?: () => void
 }) {
-  useWorkloadRealtimeSync()
   const queryClient = useQueryClient()
   const [forgetResult, setForgetResult] = useState<WorkloadForgetResponse | null>(null)
   const permissions = usePermissions()

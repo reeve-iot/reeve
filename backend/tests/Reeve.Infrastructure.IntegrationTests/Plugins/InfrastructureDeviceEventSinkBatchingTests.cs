@@ -198,13 +198,12 @@ public sealed class InfrastructureDeviceEventSinkBatchingTests
             services.AddLogging();
         services.AddIngestViewCaching();
             services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).AddInterceptors(Inserts).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            TestContextOptions.Watched(connectionString, sp).AddInterceptors(Inserts).Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton(metrics);
             services.AddSingleton(Options.Create(new DeviceIngestOptions { BatchWindow = batchWindow }));
             services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
-            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton<TelemetryLastValues>();

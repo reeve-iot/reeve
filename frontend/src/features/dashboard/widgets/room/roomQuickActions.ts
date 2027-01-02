@@ -11,6 +11,7 @@ import {
   getCapability,
   numberValue,
 } from '../../../devices/controls/capabilityRendering'
+import { isUnreachable } from '../../../devices/basic/basicAvailability'
 import { normalizeDeviceCategory, DeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { tileCapabilityEntries } from '../../../home/tileHeadline'
 
@@ -76,7 +77,8 @@ function lightCommand(device: TypedDeviceSummary, on: boolean): RoomCommand | nu
   return { deviceId: device.id, command: { deviceType, values: gangs.map((gang) => canonicalToggle(gang.key, on)) } }
 }
 
-export function buildRoomQuickActions(devices: TypedDeviceSummary[]): RoomQuickAction[] {
+export function buildRoomQuickActions(roomDevices: TypedDeviceSummary[]): RoomQuickAction[] {
+  const devices = roomDevices.filter((device) => !isUnreachable(device.availability))
   const actions: RoomQuickAction[] = []
 
   const lights = devices.filter((d) => presentedCategory(d) === DeviceCategory.Light && d.effectiveAccess?.canControl)

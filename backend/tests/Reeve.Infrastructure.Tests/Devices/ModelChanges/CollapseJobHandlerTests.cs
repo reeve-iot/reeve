@@ -19,17 +19,17 @@ public sealed class CollapseJobHandlerTests
     private static readonly CollapseRequest Request = new(Guid.NewGuid(), "strip", [], ["plug-a", "plug-b"]);
 
     private readonly IDeviceModelGate gate = Substitute.For<IDeviceModelGate>();
-    private readonly IPluginDeviceRuntimeService runtime = Substitute.For<IPluginDeviceRuntimeService>();
 
     private readonly IPluginIssueRegistryFactory registries = Substitute.For<IPluginIssueRegistryFactory>();
     private readonly IPluginIssueRegistry issues = Substitute.For<IPluginIssueRegistry>();
 
     private readonly RecordingDefinitionAnnouncer definitions = new();
+    private readonly RecordingSourceSwitches switches = new();
 
     private CollapseJobHandler Handler()
     {
         registries.Create(Request.PluginInstanceId).Returns(issues);
-        return new CollapseJobHandler(gate, runtime, registries, new RecordingSourceSwitches(), definitions, NullLogger<CollapseJobHandler>.Instance);
+        return new CollapseJobHandler(gate, registries, switches, definitions, NullLogger<CollapseJobHandler>.Instance);
     }
 
     private static DeviceModelJob Job(string? options = null) => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Source, Target,
@@ -49,7 +49,7 @@ public sealed class CollapseJobHandlerTests
         result.Should().Be(eventId);
         await gate.Received(1).ApplyDeferredCollapseAsync(Source, Arg.Is<CollapseRequest>(request => request.ReplacedSourceIds.SequenceEqual(Request.ReplacedSourceIds)),
             Arg.Any<CancellationToken>());
-        await runtime.Received(1).NotifyRehomedAsync(oldDevice, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>());
+        switches.Announced.Should().Equal(oldDevice);
     }
 
     [Fact]
@@ -78,23 +78,6 @@ public sealed class CollapseJobHandlerTests
     }
 
     [Fact]
-    public async Task A_failed_viewer_notification_is_logged_and_neither_stops_the_others_nor_fails_the_job()
-    {
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        var eventId = Guid.NewGuid();
-        gate.ApplyDeferredCollapseAsync(Source, Arg.Any<CollapseRequest>(), Arg.Any<CancellationToken>()).Returns(
-            new DeviceModelCollapseResult(Guid.NewGuid(), eventId, [first, second], [first, second],
-                [new CollapseRemovedSource("plug-a", Guid.NewGuid())], []));
-        runtime.NotifyRehomedAsync(first, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>()).Returns<Task>(_ => throw new InvalidOperationException("hub down"));
-
-        var result = await Handler().HandleAsync(Job(), CancellationToken.None);
-
-        result.Should().Be(eventId, "a retry would find nothing left to collapse, so the committed collapse must complete the job");
-        await runtime.Received(1).NotifyRehomedAsync(second, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task A_job_that_finds_nothing_left_to_replace_changes_and_announces_nothing()
     {
         gate.ApplyDeferredCollapseAsync(Source, Arg.Any<CollapseRequest>(), Arg.Any<CancellationToken>()).Returns((DeviceModelCollapseResult?)null);
@@ -102,7 +85,8 @@ public sealed class CollapseJobHandlerTests
         var result = await Handler().HandleAsync(Job(), CancellationToken.None);
 
         result.Should().BeNull();
-        await runtime.DidNotReceiveWithAnyArgs().NotifyRehomedAsync(default, default, cancellationToken: default);
+        definitions.Announced.Should().BeEmpty();
+        switches.Announced.Should().BeEmpty();
     }
 
     [Fact]

@@ -1,5 +1,5 @@
 import { MutationCache, QueryClient } from '@tanstack/react-query'
-import type { AutomationNotification } from '../features/devices/useDeviceRealtimeSync'
+import type { AutomationNotification } from '../features/realtime/useDataHub'
 import { clearCachedViewMode } from '../features/viewMode/viewMode'
 import { resetViewModeStore } from '../features/viewMode/viewModeStore'
 import { useDashboardStore } from '../features/dashboard/store/dashboardStore'

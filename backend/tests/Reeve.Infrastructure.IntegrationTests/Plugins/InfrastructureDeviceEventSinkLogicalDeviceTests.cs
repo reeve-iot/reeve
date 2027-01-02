@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +7,6 @@ using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
-using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
@@ -27,8 +25,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     {
         var now = new DateTimeOffset(2026, 4, 27, 9, 0, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
 
         var instanceId = Guid.NewGuid();
         using (var seedScope = provider.CreateScope())
@@ -60,11 +57,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         logicalDevice.Sources.Single().Capabilities.Select(c => c.CapabilityKey)
             .Should().BeEquivalentTo(["light.isOn", "light.brightness"]);
 
-        await notifier.Received(1).NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(e =>
-                e.LogicalDeviceId == logicalDevice.Id &&
-                e.Snapshot.Sources.Count == 1),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -72,8 +64,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     {
         var now = new DateTimeOffset(2026, 6, 4, 9, 0, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
 
         var instanceId = Guid.NewGuid();
         using (var seedScope = provider.CreateScope())
@@ -124,8 +115,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     {
         var now = new DateTimeOffset(2026, 4, 27, 9, 20, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
 
         var instanceId = Guid.NewGuid();
         using (var seedScope = provider.CreateScope())
@@ -169,8 +159,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     {
         var now = new DateTimeOffset(2026, 4, 27, 9, 25, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
         var instanceId = Guid.NewGuid();
         const string sourceId = "rehome-source";
         using (var seedScope = provider.CreateScope())
@@ -210,22 +199,17 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         await sink.DeviceStateChangedAsync(sourceId, "{}", CancellationToken.None);
         await processed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await sink.WaitForSinkFlushAsync();
-        await notifier.Received().NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == oldId), Arg.Any<CancellationToken>());
-        await notifier.Received().NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == targetId), Arg.Any<CancellationToken>());
         await WaitUntilAsync(provider, async db =>
             await db.DeviceSources.Where(source => source.Id == sourceRowId)
                 .AnyAsync(source => EF.Property<Guid>(source, "LogicalDeviceId") == targetId));
     }
 
     [Fact]
-    public async Task Capabilities_change_type_change_moves_the_source_and_notifies_both_devices()
+    public async Task Capabilities_change_type_change_moves_the_source_to_a_new_device()
     {
         var now = new DateTimeOffset(2026, 4, 27, 9, 25, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
         var instanceId = Guid.NewGuid();
         const string sourceId = "capabilities-source";
         using (var seedScope = provider.CreateScope())
@@ -241,7 +225,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
             oldId = await db.LogicalDevices.Where(device => device.Sources.Any(source => source.ExternalId == sourceId))
                 .Select(device => device.Id).SingleAsync();
         }
-        notifier.ClearReceivedCalls();
 
         clock.UtcNow = now.AddMinutes(1);
         await sink.DeviceCapabilitiesChangedAsync(sourceId, new CapabilityAvailabilityDescriptor(CanonicalDeviceType.Switch,
@@ -253,19 +236,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         var targetId = await verifyDb.LogicalDevices.Where(device => device.Sources.Any(source => source.ExternalId == sourceId))
             .Select(device => device.Id).SingleAsync();
         targetId.Should().NotBe(oldId);
-        await notifier.Received().NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == oldId), Arg.Any<CancellationToken>());
-        await notifier.Received().NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == targetId), Arg.Any<CancellationToken>());
-        var lastSeen = await verifyDb.DeviceCurrentStates.AsNoTracking()
-            .Where(state => verifyDb.DeviceSources.Any(source => source.Id == state.DeviceSourceId && source.ExternalId == sourceId))
-            .Select(state => state.LastSeenAtUtc)
-            .SingleAsync();
-        notifier.ReceivedCalls()
-            .Select(call => call.GetArguments()[0])
-            .OfType<LogicalDeviceChangedEvent>()
-            .Last(item => item.LogicalDeviceId == targetId)
-            .Snapshot.Sources.Single().LastSeenAtUtc.Should().Be(lastSeen);
     }
 
     [Fact]
@@ -274,7 +244,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         var now = new DateTimeOffset(2026, 4, 27, 9, 25, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
         var onboarding = Substitute.For<Reeve.Application.Onboarding.IOnboardingCorrelationService>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(), onboarding);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, onboarding);
         var instanceId = Guid.NewGuid();
         const string sourceId = "onboarding-source";
         using (var seedScope = provider.CreateScope())
@@ -302,8 +272,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         var initialTime = new DateTimeOffset(2026, 4, 27, 10, 0, 0, TimeSpan.Zero);
         var updatedTime = initialTime.AddMinutes(2);
         var clock = new TestClock(initialTime);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
         var instanceId = Guid.NewGuid();
 
         using (var seedScope = provider.CreateScope())
@@ -321,7 +290,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
                 new DiscoveredToggleFeature("state", "State", true)),
             CancellationToken.None);
 
-        notifier.ClearReceivedCalls();
         clock.UtcNow = updatedTime;
         await sink.DeviceAvailabilityChangedAsync("health_light", false, CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
@@ -334,11 +302,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         source.Health.Should().Be(Reeve.Domain.Entities.SourceHealth.Offline);
         source.LastSeenAtUtc.Should().Be(updatedTime);
 
-        await notifier.Received(1).NotifyLogicalDeviceChangedAsync(
-            Arg.Is<LogicalDeviceChangedEvent>(e =>
-                e.LogicalDeviceId == logicalDevice.Id &&
-                e.Snapshot.Sources.Single().Health == SourceHealth.Offline),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -346,7 +309,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     {
         var reportedAt = new DateTimeOffset(2026, 4, 27, 10, 0, 0, TimeSpan.Zero);
         var clock = new TestClock(reportedAt);
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, Substitute.For<ILogicalDeviceRealtimeNotifier>());
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
         var instanceId = Guid.NewGuid();
         using (var seedScope = provider.CreateScope())
             seedScope.ServiceProvider.GetRequiredService<ReeveDbContext>().SeedPluginInstance(instanceId);
@@ -373,8 +336,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     {
         var reportedAt = new DateTimeOffset(2026, 11, 5, 9, 0, 0, TimeSpan.Zero);
         var clock = new TestClock(reportedAt);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
         var instanceId = Guid.NewGuid();
         using (var seedScope = provider.CreateScope())
             seedScope.ServiceProvider.GetRequiredService<ReeveDbContext>().SeedPluginInstance(instanceId);
@@ -389,11 +351,9 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         {
             var outage = new PluginInstanceOutage(
                 scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
-                scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), clock, notifier,
+                scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), clock,
                 scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>(),
-                scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>(),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions()),
-                new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
+                new RecordingSourceSwitches(),
                 Substitute.For<ILogger<PluginInstanceOutage>>());
             (await outage.RecordSessionAbsentAsync(instanceId, clock.UtcNow, CancellationToken.None)).Should().HaveCount(1);
         }
@@ -433,8 +393,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     {
         var now = new DateTimeOffset(2026, 4, 27, 10, 45, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
-        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, notifier);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
 
         var instanceId = Guid.NewGuid();
         using (var seedScope = provider.CreateScope())
@@ -450,10 +409,9 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         await using var scope = provider.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         (await dbContext.LogicalDevices.CountAsync()).Should().Be(0);
-        await notifier.DidNotReceiveWithAnyArgs().NotifyLogicalDeviceChangedAsync(default!, default);
     }
 
-    private static ServiceProvider CreateProvider(string databaseName, TestClock clock, ILogicalDeviceRealtimeNotifier notifier,
+    private static ServiceProvider CreateProvider(string databaseName, TestClock clock,
         Reeve.Application.Onboarding.IOnboardingCorrelationService? onboarding = null)
     {
         var dbName = $"infra_test_{databaseName.ToLowerInvariant()}";
@@ -488,12 +446,11 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((sp, options) =>
         {
-            options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp);
+            options.WithIngestViewCaching(sp).UseReeveDatabase(connectionString);
         });
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(clock.AsTimeProvider());
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-        services.AddSingleton(notifier);
         if (onboarding is not null) services.AddSingleton(onboarding);
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();

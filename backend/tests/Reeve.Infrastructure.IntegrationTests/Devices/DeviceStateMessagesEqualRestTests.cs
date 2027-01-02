@@ -188,7 +188,6 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
         world.InvalidatingServices(services =>
         {
             services.AddSingleton(notifier);
-            services.AddSingleton<ILogicalDeviceRealtimeNotifier>(new NoOpLogicalDeviceRealtimeNotifier());
             if (sessionLoss is not null)
             {
                 services.AddScoped(_ => sessionLoss);

@@ -70,5 +70,5 @@ internal sealed class BabyMonitorViews
 
     public BabyMonitorCameraReader CameraReader(ReeveDbContext db, ISystemClock clock) => new(
         Devices, Plugins,
-        new DeviceIngestViewCache(ScopeFactoryForTests.Handing(db), clock, new FakeClusterBus(), new DeviceIngestViewPending(), Devices));
+        new DeviceIngestViewCache(ScopeFactoryForTests.Handing(db), clock, Devices));
 }

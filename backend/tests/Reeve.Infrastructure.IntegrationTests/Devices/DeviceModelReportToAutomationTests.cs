@@ -163,7 +163,6 @@ public sealed class DeviceModelReportToAutomationTests
         services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
         services.AddSingleton(clock);
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(Substitute.For<IDeviceModelFindingDeltaNotifier>());
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();

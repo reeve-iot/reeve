@@ -104,8 +104,6 @@ internal static class DeviceRows
                         scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, cancellationToken);
                 },
                 Substitute.For<ISystemClock>(),
-                new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
-                new DeviceIngestViewPending(),
                 new FakeDeviceView());
         });
     }
@@ -211,7 +209,7 @@ internal static class DeviceRows
     private static DeviceSource NewSource() => new(Guid.NewGuid(), Guid.NewGuid().ToString("N"), "Light", null, Start);
 
     private static ReeveDbContext Context(string connectionString) =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().Options);
+        new(TestContextOptions.Plain(connectionString).Options);
 }
 
 internal sealed class WatchedTime : FakeTimeProvider

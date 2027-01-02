@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +23,7 @@ public sealed class S3AdminConfigSplitTests
 
         var services = new ServiceCollection();
         var connectionString = db.Database.GetConnectionString()!;
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString).UseTimescaleDb());
         services.AddSingleton<IDataProtectionProvider>(TestDbContextFactory.DataProtectionProvider);
         services.AddSingleton<KnownSecretRegistry>();
         services.AddSingleton<IKnownSecretRegistry>(sp => sp.GetRequiredService<KnownSecretRegistry>());

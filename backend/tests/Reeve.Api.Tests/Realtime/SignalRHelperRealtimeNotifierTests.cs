@@ -8,7 +8,6 @@ using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
-using Reeve.Domain.Permissions;
 
 namespace Reeve.Api.Tests.Realtime;
 
@@ -34,7 +33,7 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
             sent.Writer.TryWrite((HelperValueChangedEvent)call.Arg<object?[]>()[0]!);
             return Task.CompletedTask;
         });
-        var hubContext = Substitute.For<IHubContext<AdminUpdatesHub>>();
+        var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
         hubContext.Clients.Returns(clients);
         notifier = new SignalRHelperRealtimeNotifier(
             hubContext, viewers, time, NullLogger<SignalRHelperRealtimeNotifier>.Instance);
@@ -141,7 +140,7 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
         notifier.ValueChanged(null, Change(1));
         await NextAsync();
 
-        clients.Received(1).Group(AdminHubGroups.HelperReaders);
+        clients.Received(1).Groups(Arg.Is<IReadOnlyList<string>>(groups => groups.SequenceEqual(new[] { HelperHubGroups.Readers })));
     }
 
     [Fact]
@@ -156,7 +155,7 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
 
         clients.Received(1).Groups(Arg.Is<IReadOnlyList<string>>(groups => groups.SequenceEqual(new[]
         {
-            AdminHubGroups.Permission(PermissionCodes.HelpersManage), AdminHubGroups.HelperReader(allowed),
+            HelperHubGroups.Managers, HelperHubGroups.Reader(allowed),
         })));
         clients.DidNotReceive().Group(Arg.Any<string>());
     }

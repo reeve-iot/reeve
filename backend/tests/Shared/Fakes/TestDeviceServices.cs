@@ -22,7 +22,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Tests.Shared.Fakes;
 using DeviceService = Reeve.Infrastructure.Devices.DeviceService;
 
@@ -62,8 +61,7 @@ internal static partial class TestDeviceServices
         var reads = StoredRowsOf(db) ?? new ServiceCollection().AddSingleton(db).BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>();
         deviceState ??= new ComputedConfigView<DeviceState>(() => ReadDeviceState(reads));
-        ingestViews ??= new DeviceIngestViewCache(
-            reads, clock, new FakeClusterBus(), new DeviceIngestViewPending(), deviceState);
+        ingestViews ??= new DeviceIngestViewCache(reads, clock, deviceState);
         var details = new DeviceDetails(
             deviceState, access, pluginConfig, ingestViews, liveStates, sessionLoss, accessContexts, clock);
         return new DeviceService(
@@ -109,8 +107,7 @@ internal static partial class TestDeviceServices
 
         var connectionString = db.Database.GetConnectionString();
         return new ServiceCollection()
-            .AddScoped(_ => new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().Options))
+            .AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString).UseTimescaleDb())
             .BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>();
     }

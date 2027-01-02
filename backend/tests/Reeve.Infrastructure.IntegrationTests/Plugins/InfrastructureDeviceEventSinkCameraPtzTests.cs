@@ -272,12 +272,12 @@ public sealed class InfrastructureDeviceEventSinkCameraPtzTests
             services.AddLogging();
             services.AddIngestViewCaching();
             services.AddScoped(sp => new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+                TestContextOptions.Watched(connectionString, sp).Options));
             services.AddSingleton<ISystemClock>(Clock);
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
-            services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+            services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<ICameraPtzQuietWindow>(window);
@@ -304,7 +304,7 @@ public sealed class InfrastructureDeviceEventSinkCameraPtzTests
 
         public async Task<double?> StoredPanAsync()
         {
-            await using var other = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(db.Database.GetConnectionString()!).Options);
+            await using var other = new ReeveDbContext(TestContextOptions.Plain(db.Database.GetConnectionString()!).Options);
             var json = await other.Database.SqlQueryRaw<string>(
                 "SELECT typed_state_json::text AS \"Value\" FROM core.device_current_states").ToListAsync();
             return json.Select(j => JsonElement.Parse(j))

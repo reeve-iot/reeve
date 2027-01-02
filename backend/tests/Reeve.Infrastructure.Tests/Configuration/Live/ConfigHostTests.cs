@@ -1,6 +1,8 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -23,7 +25,9 @@ public sealed class ConfigHostTests : IAsyncLifetime
     {
         accessSnapshot = access.Snapshot(ConfigGroup.Access, time);
         helperSnapshot = helpers.Snapshot(ConfigGroup.Helpers, time);
-        host = new ConfigHost([accessSnapshot, helperSnapshot], bus, time);
+        IConfigSnapshot[] snapshots = [accessSnapshot, helperSnapshot];
+        var channel = new ChangeChannel(snapshots, [], [], [], bus, time, NullLogger<ChangeChannel>.Instance);
+        host = new ConfigHost(snapshots, channel, bus, time);
     }
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -69,10 +73,12 @@ public sealed class ConfigHostTests : IAsyncLifetime
     {
         await StartAsync();
 
-        var delivery = bus.DeliverAsync(ClusterChannels.ConfigurationChanged, "Helpers");
+        var loaded = ChangeOf(helperSnapshot);
+
+        await bus.DeliverAsync(ClusterChannels.Changes, Naming("Helpers")).Guarded();
         (await helpers.NextAsync()).SetResult([3]);
-        await delivery.Guarded();
-        await bus.DeliverAsync(ClusterChannels.ConfigurationChanged, "AGroupOfAnotherRelease").Guarded();
+        await loaded.Guarded();
+        await bus.DeliverAsync(ClusterChannels.Changes, Naming("AGroupOfAnotherRelease")).Guarded();
 
         helperSnapshot.Current.Values.Should().Equal(3);
         access.Started.Should().Be(1);
@@ -83,7 +89,7 @@ public sealed class ConfigHostTests : IAsyncLifetime
     {
         await StartAsync();
 
-        var reconcile = bus.TriggerReconcileAsync(ClusterChannels.ConfigurationChanged);
+        var reconcile = bus.TriggerReconcileAsync(ClusterChannels.Changes);
         (await access.NextAsync()).SetResult([3]);
         (await helpers.NextAsync()).SetResult([4]);
         await reconcile.Guarded();
@@ -99,8 +105,10 @@ public sealed class ConfigHostTests : IAsyncLifetime
 
         await host.StopAsync(CancellationToken.None).Guarded();
 
-        bus.HandlerCount(ClusterChannels.ConfigurationChanged).Should().Be(0);
+        bus.HandlerCount(ClusterChannels.Changes).Should().Be(0);
     }
+
+    private static ChangeMessage Naming(string group) => new([new ChangedGroup(group, null)], []);
 
     private static Task ChangeOf(ConfigSnapshot<int[], Numbers> snapshot)
     {

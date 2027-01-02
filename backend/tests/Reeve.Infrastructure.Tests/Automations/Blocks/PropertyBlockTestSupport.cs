@@ -117,8 +117,6 @@ internal static class PropertyBlockTestSupport
         new(
             (id, cancellationToken) => DeviceIngestView.LoadAsync(db, id, cancellationToken),
             new TestClock(Now),
-            new FakeClusterBus(),
-            new DeviceIngestViewPending(),
             new FakeDeviceView());
 
     public static IAuthorizationService OwnerAccess(params Guid[] hiddenFromOwner)

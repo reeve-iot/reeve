@@ -15,6 +15,7 @@ using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -28,7 +29,7 @@ using Reeve.PluginAbstractions.Views;
 using Reeve.Workloads.Testing;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;
-using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Changes;
 using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -68,11 +69,11 @@ public sealed class PluginManagementServiceTests
         IEnumerable<Reeve.Application.Secrets.ISecretProvider>? secretProviders = null,
         IAuditWriter? audit = null,
         Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? enforcer = null,
-        IConfigChanges? changes = null,
+        IChangeChannel? changes = null,
         Func<ReeveDbContext, IAuditWriter>? auditOn = null,
         Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory? issueRegistries = null)
     {
-        var dbContext = WatchedDbContext.Create(testName, changes ?? Substitute.For<IConfigChanges>(), freshDatabase);
+        var dbContext = WatchedDbContext.Create(testName, changes ?? Substitute.For<IChangeChannel>(), freshDatabase);
         var registry = new PluginRegistry(
             factories ?? new Dictionary<string, IPluginFactory>(),
             new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: instancelessPluginTypeIds);
@@ -102,7 +103,7 @@ public sealed class PluginManagementServiceTests
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: new ActivePluginUpdates(Reeve.Workloads.Testing.HostModuleStore.Context(dbContext), activeIntents),
             consentEnforcer: enforcer,
-            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
+            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), businessEvents: NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(pluginInstanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(issueRegistries));
         return (service, dbContext);
@@ -1108,7 +1109,7 @@ public sealed class PluginManagementServiceTests
         pluginInstanceManager.WhenStartedAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
-                await using var observer = WatchedDbContext.Create(testName, Substitute.For<IConfigChanges>(), ensureFresh: false);
+                await using var observer = WatchedDbContext.Create(testName, Substitute.For<IChangeChannel>(), ensureFresh: false);
                 var instanceId = call.Arg<Guid>();
                 storedAtStart.AddRange(await observer.OAuthClientTokens
                     .Where(token => token.PluginInstanceId == instanceId)
@@ -1171,7 +1172,7 @@ public sealed class PluginManagementServiceTests
         pluginInstanceManager.WhenStartedAsync(instanceId, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(async _ =>
             {
-                await using var observer = WatchedDbContext.Create(testName, Substitute.For<IConfigChanges>(), ensureFresh: false);
+                await using var observer = WatchedDbContext.Create(testName, Substitute.For<IChangeChannel>(), ensureFresh: false);
                 atStart = (
                     await observer.OAuthClientTokens.Where(token => token.PluginInstanceId == instanceId)
                         .Select(token => token.ScopeSpaceSeparated).SingleOrDefaultAsync(),
@@ -1459,7 +1460,7 @@ public sealed class PluginManagementServiceTests
     public async Task SetEnabledAsync_true_on_an_enabled_row_announces_the_plugins_and_restarts_nothing()
     {
         var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
-        var changes = Substitute.For<IConfigChanges>();
+        var changes = Substitute.For<IChangeChannel>();
         var (service, dbContext) = CreateService(
             nameof(SetEnabledAsync_true_on_an_enabled_row_announces_the_plugins_and_restarts_nothing), factories, changes: changes);
         var instanceId = Guid.NewGuid();
@@ -1469,7 +1470,7 @@ public sealed class PluginManagementServiceTests
 
         await service.SetEnabledAsync(actorUserId, instanceId, true, CancellationToken.None);
 
-        await changes.Received(1).PublishAsync(ConfigGroup.Plugins, Arg.Any<CancellationToken>());
+        await changes.Received(1).PublishAsync(Arg.Is<ChangeSet>(set => set.Groups.Contains(ConfigGroup.Plugins)), Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }

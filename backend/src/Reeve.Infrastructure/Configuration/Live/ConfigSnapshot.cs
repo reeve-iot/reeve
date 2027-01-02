@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Configuration.Live;
 
 public sealed partial class ConfigSnapshot<TRows, TState>(
     ConfigGroup group,
-    Func<CancellationToken, Task<TRows>> load,
+    Func<IReadOnlySet<Type>?, CancellationToken, Task<TRows>> load,
     Func<TRows, TState?, TState> build,
     TimeProvider time,
     ILogger<ConfigSnapshot<TRows, TState>> logger) : IConfigView<TState>, IConfigSnapshot
@@ -20,6 +20,7 @@ public sealed partial class ConfigSnapshot<TRows, TState>(
     private readonly Lock gate = new();
     private Task latest = Task.CompletedTask;
     private Task? waiting;
+    private HashSet<Type>? waitingChanges;
     private byte[]? hash;
     private volatile TState? state;
     private volatile ConfigSnapshotStatus status = new(false, 0, null, null);
@@ -34,14 +35,25 @@ public sealed partial class ConfigSnapshot<TRows, TState>(
 
     public TState? TryGet() => state;
 
-    public Task ReloadAsync(CancellationToken cancellationToken)
+    public Task ReloadAsync(CancellationToken cancellationToken) => ReloadAsync(null, cancellationToken);
+
+    public Task ReloadAsync(IReadOnlySet<Type>? changed, CancellationToken cancellationToken)
     {
         lock (gate)
         {
             if (waiting is null)
             {
                 var before = latest;
+                waitingChanges = changed is null ? null : [.. changed];
                 waiting = UnflowedStart.Run(() => LoadAfterAsync(before));
+            }
+            else if (changed is null)
+            {
+                waitingChanges = null;
+            }
+            else
+            {
+                waitingChanges?.UnionWith(changed);
             }
 
             return waiting.WaitAsync(cancellationToken);
@@ -51,24 +63,26 @@ public sealed partial class ConfigSnapshot<TRows, TState>(
     private async Task LoadAfterAsync(Task before)
     {
         await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        HashSet<Type>? changed;
         lock (gate)
         {
             latest = waiting!;
             waiting = null;
+            changed = waitingChanges;
         }
 
-        if (await LoadAsync().ConfigureAwait(false))
+        if (await LoadAsync(state is null || status.FailedLoads > 0 ? null : changed).ConfigureAwait(false))
         {
             RaiseChanged();
         }
     }
 
-    private async Task<bool> LoadAsync()
+    private async Task<bool> LoadAsync(IReadOnlySet<Type>? changedEntities)
     {
         try
         {
             using var limit = new CancellationTokenSource(LoadLimit, time);
-            var rows = await load(limit.Token).ConfigureAwait(false);
+            var rows = await load(changedEntities, limit.Token).ConfigureAwait(false);
             var loaded = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows, HashedRows));
             var changed = false;
             if (!loaded.AsSpan().SequenceEqual(hash))

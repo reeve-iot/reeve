@@ -1,10 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Api.Hubs;
 using Reeve.Application.Alerts;
 using Reeve.Contracts;
 using Reeve.Domain.Alerts;
@@ -44,16 +41,6 @@ public sealed class AlertsApiTests : IDisposable
         TestAuthHandler.UserId = id;
         TestAuthHandler.ExcludedPermissions.Clear();
         foreach (var code in withoutPermissions) TestAuthHandler.ExcludedPermissions.Add(code);
-        return id;
-    }
-
-    private async Task<Guid> SeedLiveTokenAsync(Guid userId)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var id = Guid.NewGuid();
-        db.PersonalAccessTokens.Add(PersonalAccessToken.Create(id, userId, "alerts-bystander", new string('f', 64), "12345678", factory.Clock.UtcNow, null));
-        await db.SaveChangesAsync();
         return id;
     }
 
@@ -216,78 +203,5 @@ public sealed class AlertsApiTests : IDisposable
 
         (await client.GetFromJsonAsync<AlertListResponse>("/api/alerts/bubble"))!.Items.Should().BeEmpty();
         (await client.PostAsync($"/api/alerts/{alert}/bubble-dismiss", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
-    }
-
-    [Fact]
-    public async Task AlertsChanged_reaches_the_group_of_the_view_permission_and_no_other_connection()
-    {
-        await SignInAsAdminAsync("alerts-push-holder");
-        await using var holder = await ConnectAsync();
-        var bystanderUser = await SignInAsAdminAsync("alerts-push-bystander", PermissionCodes.EgressView);
-        TestAuthHandler.PersonalAccessTokenId = await SeedLiveTokenAsync(bystanderUser);
-        TestAuthHandler.AsPersonalAccessToken = true;
-        await using var bystander = await ConnectAsync();
-        TestAuthHandler.AsPersonalAccessToken = false;
-        var heardByHolder = Listen(holder);
-        var heardByBystander = Listen(bystander);
-        await WaitUntilJoinedAsync(holder, AdminHubGroups.Permission(PermissionCodes.EgressView));
-
-        var alert = await RaiseEgressAsync();
-
-        (await Task.WhenAny(heardByHolder.Task, Task.Delay(TimeSpan.FromSeconds(5)))).Should().Be(heardByHolder.Task);
-        (await heardByHolder.Task).Should().Be(alert);
-        (await Task.WhenAny(heardByBystander.Task, Task.Delay(TimeSpan.FromSeconds(2)))).Should().NotBe(heardByBystander.Task);
-    }
-
-    [Fact]
-    public async Task AlertsChanged_for_a_device_is_not_pushed_to_a_user_who_may_not_see_the_device()
-    {
-        var device = await factory.CreateDeviceAsync("alerts/device-push", "Lamp", null, controllable: false);
-        var viewer = await SignInAsAdminAsync("alerts-device-push-viewer");
-        await using var viewerConnection = await ConnectAsync();
-        var hidden = await SignInAsAdminAsync("alerts-device-push-hidden");
-        await HideDeviceAsync(hidden, device);
-        await using var hiddenConnection = await ConnectAsync();
-        var heardByViewer = Listen(viewerConnection);
-        var heardByHidden = Listen(hiddenConnection);
-        await WaitUntilJoinedAsync(viewerConnection, AdminHubGroups.User(viewer));
-
-        var alert = await RaiseDeviceAlertAsync(device);
-
-        (await Task.WhenAny(heardByViewer.Task, Task.Delay(TimeSpan.FromSeconds(5)))).Should().Be(heardByViewer.Task);
-        (await heardByViewer.Task).Should().Be(alert);
-        (await Task.WhenAny(heardByHidden.Task, Task.Delay(TimeSpan.FromSeconds(2)))).Should().NotBe(heardByHidden.Task);
-    }
-
-    private async Task<HubConnection> ConnectAsync()
-    {
-        var connection = new HubConnectionBuilder()
-            .WithUrl("http://localhost/hubs/admin", options => options.UseTestServer(factory.Server))
-            .Build();
-        await connection.StartAsync();
-        return connection;
-    }
-
-    private static TaskCompletionSource<Guid> Listen(HubConnection connection)
-    {
-        var heard = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
-        connection.On<AlertsChangedEvent>(AdminUpdatesHub.AlertsChangedMethod, payload => heard.TrySetResult(payload.AlertId));
-        return heard;
-    }
-
-    private async Task WaitUntilJoinedAsync(HubConnection connection, string group)
-    {
-        const string probe = "AlertsGroupJoinProbe";
-        var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var subscription = connection.On(probe, () => joined.TrySetResult());
-        var hub = factory.Services.GetRequiredService<IHubContext<AdminUpdatesHub>>();
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(15);
-        while (!joined.Task.IsCompleted && DateTimeOffset.UtcNow < deadline)
-        {
-            await hub.Clients.Group(group).SendAsync(probe);
-            await Task.WhenAny(joined.Task, Task.Delay(25));
-        }
-
-        joined.Task.IsCompleted.Should().BeTrue("a connection that never joined its group would decide the test on the join race");
     }
 }

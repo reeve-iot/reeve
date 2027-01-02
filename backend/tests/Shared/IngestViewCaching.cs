@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
@@ -39,12 +40,13 @@ internal static partial class IngestViewCaching
         services.TryAddSingleton<IConfigView<UtilityMeterState>>(sp => sp.GetRequiredService<SettableConfigView<UtilityMeterState>>());
         services.TryAddSingleton<DeltaUsageMeterIndex>();
         services.AddSingleton<IngestViewReads>();
-        services.AddSingleton<DeviceIngestViewPending>();
+        services.AddLogging();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(sp =>
         {
             var reads = sp.GetRequiredService<IngestViewReads>();
             var scopes = sp.GetRequiredService<IServiceScopeFactory>();
-            return new DeviceIngestViewCache(
+            var cache = new DeviceIngestViewCache(
                 async (id, ct) =>
                 {
                     reads.Add(id);
@@ -53,8 +55,6 @@ internal static partial class IngestViewCaching
                         scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, ct);
                 },
                 sp.GetRequiredService<ISystemClock>(),
-                sp.GetRequiredService<IClusterBus>(),
-                sp.GetRequiredService<DeviceIngestViewPending>(),
                 sp.GetRequiredService<IConfigView<DeviceState>>(),
                 async (ids, ct) =>
                 {
@@ -62,16 +62,25 @@ internal static partial class IngestViewCaching
                     return await DeviceCapabilityRows.ReadAsync(
                         scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), ids, ct);
                 });
+            if (sp.GetRequiredService<IChangeChannel>() is ChangeChannel channel)
+            {
+                sp.GetRequiredService<IClusterBus>()
+                    .Subscribe<ChangeMessage>(ClusterChannels.Changes, channel.ReceiveAsync, channel.ReconcileAsync);
+            }
+
+            return cache;
         });
+        services.AddSingleton<IReplicaChangeFollower>(sp =>
+            new DeviceIngestViewFollower(sp.GetRequiredService<DeviceIngestViewCache>));
+        services.AddSingleton<IWriterChangeFollower>(sp =>
+            new DeviceGrainResetFollower(sp.GetRequiredService<ILiveDeviceStates>));
+        services.TryAddSingleton<IChangeChannel, ChangeChannel>();
+        services.TryAddSingleton(sp => new ChangeInterceptor(
+            sp.GetRequiredService<IChangeChannel>, NullLogger<ChangeInterceptor>.Instance));
         services.AddHeldHistory();
         AddLiveDeviceStates(services);
         services.TryAddSingleton(_ => new FakeLiveDeviceStates());
         services.TryAddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<FakeLiveDeviceStates>());
-        services.AddSingleton(sp => new DeviceIngestViewInvalidationInterceptor(
-            sp.GetRequiredService<DeviceIngestViewPending>(),
-            () => sp.GetRequiredService<DeviceIngestViewCache>(),
-            () => sp.GetRequiredService<ILiveDeviceStates>(),
-            NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance));
         return services;
     }
 
@@ -91,15 +100,14 @@ internal static partial class IngestViewCaching
 
     public static DbContextOptionsBuilder<ReeveDbContext> WithIngestViewCaching(
         this DbContextOptionsBuilder<ReeveDbContext> options, IServiceProvider services) =>
-        options.AddInterceptors(services.GetRequiredService<DeviceIngestViewInvalidationInterceptor>());
+        options.AddChangeInterceptor(services.GetRequiredService<ChangeInterceptor>());
 
     public static DbContextOptionsBuilder WithIngestViewCaching(
         this DbContextOptionsBuilder options, IServiceProvider services) =>
-        options.AddInterceptors(services.GetRequiredService<DeviceIngestViewInvalidationInterceptor>());
+        options.AddChangeInterceptor(services.GetRequiredService<ChangeInterceptor>());
 
     public static DeviceIngestViewCache Standalone(ISystemClock clock) => new(
-        (_, _) => Task.FromResult<DeviceIngestView?>(null), clock, new FakeClusterBus(), new DeviceIngestViewPending(),
-        new FakeDeviceView());
+        (_, _) => Task.FromResult<DeviceIngestView?>(null), clock, new FakeDeviceView());
 
     public static IServiceScopeFactory SinkScopeFactory(ISystemClock clock)
     {

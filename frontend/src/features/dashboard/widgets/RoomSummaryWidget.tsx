@@ -18,7 +18,7 @@ import { RoomStatusBand } from './room/RoomStatusBand'
 import { RoomQuickActions } from './room/RoomQuickActions'
 import { RoomDeviceCard } from './room/RoomDeviceCard'
 import { describeSceneActivation } from '../../scenes/sceneActivationNotice'
-import type { AutomationNotification } from '../../devices/useDeviceRealtimeSync'
+import type { AutomationNotification } from '../../realtime/useDataHub'
 import { useAct } from '../../widget-sdk/react/useAct'
 import { useWatch } from '../../widget-sdk/react/useWatch'
 
@@ -95,10 +95,7 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
   }
 
   const devices = roomDevices.value.map((view) => view.model)
-  const declaredKeys = new Map(
-    roomDevices.value.flatMap((view) => (view.declaredKeys ? [[view.id, view.declaredKeys] as const] : [])),
-  )
-  const status = computeRoomStatus(devices, declaredKeys)
+  const status = computeRoomStatus(devices)
   const groups = groupRoomDevices(devices)
   const quickActions = buildRoomQuickActions(devices)
   const roomDeviceIds = new Set(devices.map((d) => d.id))
