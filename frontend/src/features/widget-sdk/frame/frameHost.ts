@@ -114,8 +114,14 @@ function mapReady<T, V>(snapshot: Snapshot<T>, map: (value: T) => V): Snapshot<V
 }
 
 function publicSnapshot(snapshot: Snapshot<HostDeviceView>): Snapshot<DeviceView> {
-  if (snapshot.status === 'ready' && !snapshot.value.silenceKnown) return { status: 'loading' }
   return mapReady(snapshot, frameView)
+}
+
+function legacySnapshot(snapshot: Snapshot<HostDeviceView>, key: string): Snapshot<unknown> {
+  if (snapshot.status !== 'ready') return snapshot
+  const { canonicalState, details } = snapshot.value.model
+  if (!details) return { status: 'loading' }
+  return { ...snapshot, value: legacyValue({ canonicalState, state: details.state }, key) }
 }
 
 function onChange<T>(listener: (next: T) => void): (next: T) => void {
@@ -135,7 +141,7 @@ export function frameHostOf(viewer: ViewerHost): FrameHost {
     },
     watchValue: (id, key, listener) =>
       viewer.watch({ kind: 'device', id }, (snapshot) =>
-        listener(mapReady(snapshot, (view) => legacyValue(view.model, key))),
+        listener(legacySnapshot(snapshot, key)),
       ),
     query: (question) => viewer.query(question),
     act: (action) => viewer.act(action),

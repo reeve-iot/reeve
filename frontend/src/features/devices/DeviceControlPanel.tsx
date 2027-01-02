@@ -9,7 +9,6 @@ import type {
   TypedClimateDevice,
   TypedCoverDevice,
   TypedDeviceDetail,
-  TypedDeviceSummary,
   TypedFanDevice,
   TypedHumidifierDevice,
   TypedLightDevice,
@@ -64,9 +63,10 @@ import { CameraDeviceControl } from './controls/CameraDeviceControl'
 import { UnmappedPropertiesPanel } from './controls/UnmappedPropertiesPanel'
 import { PresenceDeviceMap } from './controls/PresenceDeviceMap'
 import { useAuthStore, useCanSeeHouseholdLocations } from '../auth/authStore'
+import type { Device } from './deviceStore'
 
 interface DeviceControlPanelProps {
-  device: TypedDeviceSummary | TypedDeviceDetail
+  device: Device & Partial<Pick<TypedDeviceDetail, 'unmappedProperties'>>
   canControl?: boolean
   compact?: boolean
   showExtraInfo?: boolean

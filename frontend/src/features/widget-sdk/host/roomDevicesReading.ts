@@ -1,5 +1,6 @@
-import { QueryObserver, type QueryClient } from '@tanstack/react-query'
-import { basicTypedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
+import type { QueryClient } from '@tanstack/react-query'
+import { observeDevices } from '../../devices/deviceTable'
+import { basicDeviceListQueryOptions } from '../../devices/typedDevicesQuery'
 import type { RoomDevicesRef, RoomDeviceView } from '../contract/refs'
 import { roomDeviceView } from './deviceView'
 import { keepById, observe, type Reading } from './reading'
@@ -10,7 +11,7 @@ export function openRoomDevicesReading(
   { roomId }: RoomDevicesRef,
 ): Reading<RoomDeviceView[]> {
   let value: RoomDeviceView[] = []
-  const list = observe(() => new QueryObserver(client, basicTypedDevicesQueryOptions), changed)
+  const list = observe(() => observeDevices(client, basicDeviceListQueryOptions), changed)
 
   return {
     snapshot: (stale) => {

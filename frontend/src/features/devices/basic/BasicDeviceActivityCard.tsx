@@ -9,7 +9,6 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import type { DeviceStateEventResponse } from '../../../contracts/generated/devices'
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { CapabilityKind, type CapabilityAvailability } from '../../../contracts/capabilityAvailability'
 import { apiClient } from '../../../lib/api'
 import type { AreaLabels } from '../../../lib/fallbackNames'
@@ -23,6 +22,7 @@ import { areaTextFor, isAreaKey, offeredAreasOf } from '../areaNames'
 import { useDeviceAreaLabels } from '../useDeviceAreaLabels'
 import { OFF_LABEL, ON_LABEL } from './deviceStateWords'
 import { Timestamp } from '../../../lib/Timestamp'
+import type { Device } from '../deviceStore'
 
 const CARD_TITLE = 'Recent activity'
 const ERROR_COPY = 'Recent changes could not be loaded.'
@@ -38,7 +38,7 @@ const unnamedCopy = (count: number) =>
     : `${count} more changes were reported that this device does not name.`
 
 export interface BasicDeviceActivityCardProps {
-  device: TypedDeviceSummary
+  device: Device
 }
 
 export function BasicDeviceActivityCard({ device }: BasicDeviceActivityCardProps) {

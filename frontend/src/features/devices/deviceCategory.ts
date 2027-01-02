@@ -27,7 +27,7 @@ import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined'
 import EvStationOutlinedIcon from '@mui/icons-material/EvStationOutlined'
 import KitchenOutlinedIcon from '@mui/icons-material/KitchenOutlined'
 import type { DeviceCapabilityResponse } from '../../contracts/generated/devices'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
+import type { Device } from './deviceStore'
 
 export const DeviceCategory = {
   Unknown: 'Unknown',
@@ -73,7 +73,7 @@ export function normalizeDeviceCategory(value: string | null | undefined): Devic
 }
 
 export function presentedCategory(
-  device: Pick<TypedDeviceSummary, 'deviceType' | 'basicTilePreferences'>,
+  device: Pick<Device, 'deviceType' | 'basicTilePreferences'>,
 ): DeviceCategoryKey | null {
   const category = normalizeDeviceCategory(device.deviceType)
   const presentsAs = device.basicTilePreferences?.presentsAs

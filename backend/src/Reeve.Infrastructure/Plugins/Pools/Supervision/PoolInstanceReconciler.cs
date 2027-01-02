@@ -103,7 +103,8 @@ internal sealed partial class PoolInstanceReconciler(
                 tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
                 changed ??= signal.WaitAsync(stoppingToken);
                 settle ??= Settling ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
-                var first = await Task.WhenAny(settle is null ? [tick, changed, connection] : [tick, changed, connection, settle]).ConfigureAwait(false);
+                Task[] waits = settle is null ? [tick, changed, connection] : [tick, changed, connection, settle];
+                var first = await Task.WhenAny(waits).ConfigureAwait(false);
                 await first.ConfigureAwait(false);
                 if (first == settle)
                 {

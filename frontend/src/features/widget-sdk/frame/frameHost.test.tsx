@@ -351,9 +351,6 @@ describe('the views a watch of a version 2 frame receives', () => {
   const stops: (() => void)[] = []
   const backend = {
     devices: [detail] as unknown[],
-    list: [] as unknown[],
-    listStatus: 200,
-    listHeld: Promise.resolve(),
   }
 
   beforeEach(() => {
@@ -369,14 +366,9 @@ describe('the views a watch of a version 2 frame receives', () => {
       onHeight: () => {},
       onTheme: () => {},
     })
-    Object.assign(backend, { devices: [detail], list: [], listStatus: 200, listHeld: Promise.resolve() })
+    Object.assign(backend, { devices: [detail] })
     server.use(
       http.get('/api/devices/bulk', () => HttpResponse.json(backend.devices as never)),
-      http.get('/api/devices', async () => {
-        await backend.listHeld
-        if (backend.listStatus !== 200) return new HttpResponse(null, { status: backend.listStatus })
-        return HttpResponse.json(backend.list as never)
-      }),
     )
   })
 
@@ -445,53 +437,5 @@ describe('the views a watch of a version 2 frame receives', () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(lamp) })
 
     await vi.waitFor(() => expect(watched.last()).toEqual(first))
-  })
-
-  const listed = (silent: boolean, deviceType: string) => ({
-    id: lamp,
-    sourceId: 'source',
-    deviceType,
-    friendlyName: 'Listed',
-    availability: 'Online',
-    freshness: 'fresh',
-    effectiveAccess: detail.effectiveAccess,
-    isControllable: false,
-    capabilities: [],
-    unmappedProperties: [],
-    silent,
-  })
-
-  it.each([
-    ['a healthy sensor', 'Sensor', false],
-    ['a silent smoke detector', 'SmokeCoDetector', true],
-  ])('stay loading until the device list says how %s is', async (_name, deviceType, silent) => {
-    let release: () => void = () => {}
-    backend.listHeld = new Promise((resolve) => {
-      release = resolve
-    })
-    backend.devices = [{ ...detail, deviceType }]
-    backend.list = [listed(silent, deviceType)]
-    const watched = watch()
-    await vi.waitFor(() => expect(watched.values.at(-1)).toMatchObject({ status: 'ready' }))
-
-    expect(watched.views).toEqual([{ status: 'loading' }])
-    release()
-
-    await ready(watched)
-    expect(watched.views.map((view) => view.status)).toEqual(['loading', 'ready'])
-    expect(watched.last()).toMatchObject({ value: { silent } })
-  })
-
-  it.each([
-    ['Sensor', true],
-    ['SmokeCoDetector', false],
-  ])('show a %s when the device list cannot be read', async (deviceType, silent) => {
-    backend.devices = [{ ...detail, deviceType }]
-    backend.listStatus = 500
-    const watched = watch()
-
-    await vi.waitFor(() => expect(watched.last()).toMatchObject({ status: 'ready', value: { silent } }), {
-      timeout: 5000,
-    })
   })
 })

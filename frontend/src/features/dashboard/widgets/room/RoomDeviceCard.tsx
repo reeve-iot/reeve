@@ -6,25 +6,18 @@ import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Collapse from '@mui/material/Collapse'
 import ExpandMoreOutlinedIcon from '@mui/icons-material/ExpandMoreOutlined'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
 import { DeviceCategory, getCategoryIcon, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { DevicePanel } from '../../../widget-sdk/react/DevicePanel'
 import { useWatch } from '../../../widget-sdk/react/useWatch'
+import type { Device } from '../../../devices/deviceStore'
 
-export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
+export function RoomDeviceCard({ device }: { device: Device }) {
   const [expanded, setExpanded] = useState(false)
   const canControl = device.effectiveAccess.canControl
   const fresh = device.freshness.trim().toLowerCase()
   const showFreshness = fresh !== 'fresh'
-  const detail = useWatch(expanded ? { kind: 'device', id: device.id } : null, { reportRemoved: false })
-  const [lastRead, setLastRead] = useState<Pick<TypedDeviceDetail, 'id' | 'unmappedProperties'> | null>(null)
-  if (detail.status === 'ready' && lastRead?.unmappedProperties !== detail.value.model.unmappedProperties) {
-    setLastRead(detail.value.model)
-  }
-  const kept = lastRead?.id === device.id ? lastRead : null
-  const read = detail.status === 'ready' ? detail.value.model : kept
+  useWatch(expanded ? { kind: 'device', id: device.id } : null, { reportRemoved: false })
   const cameraOpen = expanded && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Camera
-  const expandedDevice = read ? { ...device, unmappedProperties: read.unmappedProperties } : device
 
   const dim = { opacity: showFreshness ? 0.7 : 1 }
   const hasValues = device.canonicalState != null
@@ -64,7 +57,7 @@ export function RoomDeviceCard({ device }: { device: TypedDeviceSummary }) {
 
       <Collapse in={expanded} unmountOnExit>
         <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider', ...dim }}>
-          <DevicePanel view={{ model: expandedDevice, canControl }} showExtraInfo liveOnDemand showOfflineBadge={hasValues} />
+          <DevicePanel view={{ model: device, canControl }} showExtraInfo liveOnDemand showOfflineBadge={hasValues} />
         </Box>
       </Collapse>
     </Paper>

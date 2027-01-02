@@ -1,5 +1,5 @@
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import type { DeviceRef, DeviceValue } from './frame'
+import type { Device } from '../../devices/deviceStore'
 
 export type { DeviceRef }
 export type RoomDevicesRef = { kind: 'roomDevices'; roomId: string }
@@ -17,21 +17,20 @@ export interface DeviceView {
   roomId: string | null
   roomName: string | null
   type: string
-  availability: TypedDeviceSummary['availability']
-  freshness: TypedDeviceSummary['freshness']
+  availability: Device['availability']
+  freshness: Device['freshness']
   silent: boolean
   canControl: boolean
-  descriptor: NonNullable<TypedDeviceSummary['availabilityDescriptor']> | null
+  descriptor: NonNullable<Device['availabilityDescriptor']> | null
   values: Readonly<Record<string, DeviceValue>>
 }
 
 export interface HostDeviceView extends DeviceView {
-  silenceKnown: boolean
-  model: TypedDeviceDetail & { silent: boolean }
+  model: Device & { silent: boolean }
 }
 
 export interface RoomDeviceView extends DeviceView {
-  model: TypedDeviceSummary
+  model: Device
 }
 
 export interface HelperView {

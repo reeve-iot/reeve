@@ -60,6 +60,8 @@ Changed:
   converts the stored expressions. A name that fits no device or several devices is not converted: Reeve raises an alert,
   and you edit the expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow expression that
   names `${helper.<device>.<helper>}` no longer resolves; read the helper by its id.
+- **A device shows one state everywhere.** The web application keeps one copy of each device, so a tile, a list, a widget
+  and the device page cannot disagree.
 - **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,
   `physicalDeviceRemoved`, `logicalDeviceActiveSourceChanged`, `deviceModelFindingsChanged`, `AlertsChanged` and
   `WorkloadStatusChanged` no longer exist; [`changed`](docs/reference/signalr.md#what-changed) on the device hub replaces
@@ -252,6 +254,9 @@ Fixed:
 
 - **The hidden placeholder of a secret is no longer stored as the secret.** Adding a trigger that still holds the
   placeholder is refused; enter the secret again.
+- **A plugin repository that GitHub or GitLab does not find is no longer asked for every five minutes.** The waits
+  between its syncs grow up to six hours, as after every other failure, and a sync by hand says that the host did not find the
+  repository. Its answer is now 422 `repository_not_on_host` in place of 404 `repository_not_found`.
 - **An offline device keeps what it can do.** It can still be picked in automations, scenes, blueprints, widget
   settings and tile settings, and the room widget knows what an offline sensor watches. It still shows as unavailable
   and takes no command ([devices](docs/reference/devices.md)). It no longer shows an invented "Off" or temperature

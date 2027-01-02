@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 
 import type { HomeElectricityCount } from '../../contracts/generated/dashboards'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { namedDevicesGivingDraw, type MainMeters } from './energyOverviewModel'
+import type { Device } from '../devices/deviceStore'
 
 const REFETCH_INTERVAL_MS = 60_000
 const REFETCH_SPACING_MS = 5_000
@@ -21,7 +21,7 @@ export interface MainMetersAnswer {
 }
 
 export function useMainMeters(
-  devices: readonly TypedDeviceSummary[],
+  devices: readonly Device[],
   unavailableDeviceIds: ReadonlySet<string>,
 ): MainMetersAnswer {
   const query = useQuery({

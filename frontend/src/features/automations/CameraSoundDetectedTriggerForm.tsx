@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
@@ -8,7 +7,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { validateCooldownSeconds } from './cameraTriggerConfig'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { useStableEmit } from './useStableEmit'
 
 interface CameraSoundDetectedConfig {
@@ -50,7 +49,7 @@ export function CameraSoundDetectedTriggerForm({
   onChange,
   disabled,
 }: CameraSoundDetectedTriggerFormProps) {
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const [config, setConfig] = useState<CameraSoundDetectedConfig>(() => parseConfig(configurationJson))
 

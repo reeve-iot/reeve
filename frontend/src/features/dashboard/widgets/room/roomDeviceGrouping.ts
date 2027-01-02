@@ -1,10 +1,10 @@
-import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
 import { presentedCategory } from '../../../devices/deviceCategory'
+import type { Device } from '../../../devices/deviceStore'
 
 export interface RoomDeviceGroup {
   key: string
   label: string
-  devices: TypedDeviceSummary[]
+  devices: Device[]
 }
 
 const GROUPS: { key: string; label: string; categories: string[] }[] = [
@@ -17,14 +17,14 @@ const GROUPS: { key: string; label: string; categories: string[] }[] = [
   { key: 'other', label: 'Other', categories: ['Lock', 'MediaPlayer', 'Vacuum', 'SceneController', 'Coordinator', 'Chime', 'Appliance', 'Unknown'] },
 ]
 
-function groupKeyFor(device: TypedDeviceSummary): string {
+function groupKeyFor(device: Device): string {
   const normalized = presentedCategory(device)
   const match = GROUPS.find((g) => normalized != null && g.categories.includes(normalized))
   return match?.key ?? 'other'
 }
 
-export function groupRoomDevices(devices: TypedDeviceSummary[]): RoomDeviceGroup[] {
-  const byKey = new Map<string, TypedDeviceSummary[]>()
+export function groupRoomDevices(devices: Device[]): RoomDeviceGroup[] {
+  const byKey = new Map<string, Device[]>()
   for (const device of devices) {
     const key = groupKeyFor(device)
     const list = byKey.get(key) ?? []

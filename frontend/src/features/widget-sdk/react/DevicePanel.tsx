@@ -1,11 +1,11 @@
 import { useMemo } from 'react'
 import { resolveDeviceCommandTarget, type DeviceCommandTarget } from '../../devices/commandTarget'
 import { DeviceControlPanel } from '../../devices/DeviceControlPanel'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { useWidgetHost } from './WidgetHostContext'
+import type { Device } from '../../devices/deviceStore'
 
 interface DevicePanelProps {
-  view: { model: TypedDeviceSummary | TypedDeviceDetail; canControl: boolean }
+  view: { model: Device; canControl: boolean }
   compact?: boolean
   showExtraInfo?: boolean
   collapsiblePreview?: boolean
@@ -29,7 +29,7 @@ export function DevicePanel({ view, compact, showExtraInfo, collapsiblePreview, 
   )
   return (
     <DeviceControlPanel
-      device={view.model}
+      device={{ ...view.model, unmappedProperties: view.model.details?.unmappedProperties }}
       canControl={view.canControl}
       compact={compact}
       showExtraInfo={showExtraInfo}

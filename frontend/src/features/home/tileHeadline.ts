@@ -1,4 +1,3 @@
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { CapabilityKind } from '../../contracts/capabilityAvailability'
 import { DeviceCategory, type DeviceCategoryKey } from '../devices/deviceCategory'
 import {
@@ -10,6 +9,7 @@ import {
 } from '../devices/controls/capabilityRendering'
 import { isDiagnosticCapability } from '../devices/capabilityRole'
 import { GROUP_ORDER, SENSOR_TREATMENTS, getTreatment } from '../devices/controls/sensorCapabilityTreatments'
+import type { Device } from '../devices/deviceStore'
 
 export type QuickAction =
   | { control: 'toggle'; entry: CapabilityModelEntry }
@@ -166,7 +166,7 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
   [DeviceCategory.Unknown]: NO_HEADLINE,
 }
 
-export type BasicTilePreferences = NonNullable<TypedDeviceSummary['basicTilePreferences']>
+export type BasicTilePreferences = NonNullable<Device['basicTilePreferences']>
 
 export interface TileHeadline {
   quickActionKey: string | null
@@ -178,7 +178,7 @@ export interface TileHeadline {
 }
 
 export function tileCapabilityEntries(
-  device: Pick<TypedDeviceSummary, 'availabilityDescriptor' | 'canonicalState'>,
+  device: Pick<Device, 'availabilityDescriptor' | 'canonicalState'>,
 ): CapabilityModelEntry[] {
   const expanded = expandChannelCapabilities(device.availabilityDescriptor?.capabilities ?? [])
   const model = buildCapabilityModel({
