@@ -44,7 +44,7 @@ export interface BasicDeviceActivityCardProps {
 export function BasicDeviceActivityCard({ device }: BasicDeviceActivityCardProps) {
   const historyQuery = useQuery({
     queryKey: queryKeys.deviceHistory(device.id),
-    queryFn: ({ signal }) => apiClient.devices.getHistory(device.id, undefined, undefined, signal),
+    queryFn: ({ signal }) => apiClient.devices.getHistory(device.id, undefined, { includeTelemetry: false }, signal),
   })
 
   const declaredCapabilities = useMemo(() => {

@@ -156,7 +156,7 @@ function useLogicalDevicePage() {
   const typedQuery = useQuery({ ...deviceQueryOptions(id ?? ''), enabled: Boolean(id) })
   const historyQuery = useQuery({
     queryKey: queryKeys.deviceHistory(id ?? ''),
-    queryFn: ({ signal }) => apiClient.devices.getHistory(id ?? '', undefined, undefined, signal),
+    queryFn: ({ signal }) => apiClient.devices.getHistory(id ?? '', undefined, { includeTelemetry: false }, signal),
     enabled: Boolean(id),
   })
   useHistoryFollowsDeviceState(typedQuery.data?.id, typedQuery.data?.canonicalState)
