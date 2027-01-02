@@ -94,7 +94,7 @@ public sealed class PluginDeviceRuntimeServiceSuggestionTransactionTests
     {
         var clock = new TestClock(Now);
         return new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, new NoOpDeviceRealtimeNotifier(),
-                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock))
+                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock), new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>())
             .SyncDiscoveredDeviceAsync(
                 new PluginDeviceRuntimeDiscoveryRequest(instanceId, externalId, externalId, "Light", "Lamp", null),
                 Array.Empty<DeviceCapabilityDto>(),

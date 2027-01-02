@@ -39,6 +39,8 @@ internal static class TelemetryIngestHarness
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
+        services.AddSingleton<Reeve.Application.Generations.IConfigView<Reeve.Application.Alerts.OpenAlertState>>(
+            new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>());
         services.AddSingleton<TelemetryLastValues>();
         configure?.Invoke(services);
         return services.BuildServiceProvider();

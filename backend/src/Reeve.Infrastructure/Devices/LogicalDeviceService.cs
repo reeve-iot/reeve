@@ -280,6 +280,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             throw new LogicalDeviceMergeRejectedException(targetId, sourceLogicalDeviceId, "Retired devices cannot be merged.");
 
         var reparentedSourceIds = new HashSet<Guid>();
+        var targetWasUnreachable = target.Sources.All(source => source.Health == Reeve.Domain.Entities.SourceHealth.Offline);
         var previousActiveSourceId = target.ActiveSourceId;
         var now = EnsureMonotonicTimestamp(clock.UtcNow, target.UpdatedAtUtc, sourceAggregate.UpdatedAtUtc);
         await CollapseStuckAlerts.NoteSourcesAsync(dbContext, events,
@@ -321,6 +322,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         {
             stateEntry.State = EntityState.Detached;
         }
+
+        if (targetWasUnreachable && target.Sources.Any(source => source.Health != Reeve.Domain.Entities.SourceHealth.Offline))
+            events.Raise(dbContext, new KeptDeviceChanged(targetId));
 
         var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
             cancellationToken);

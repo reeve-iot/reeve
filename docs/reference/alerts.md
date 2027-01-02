@@ -183,10 +183,10 @@ A Warning event for the device a source left. It is raised after a re-home or a 
 
 ### `device.kept_for_meters`
 
-A Warning condition. A plugin reported the last source of a device as removed while a utility meter reads from it. The host keeps the device and the source, records the source offline and raises: "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}." The meter names are those at the removal.
+A Warning condition. A plugin reported the last source of a device as removed while a utility meter reads from it. The host keeps the device and the source, records the source offline and raises: "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}." The meter names are those at the time the alert is raised.
 
 - The fix is to point the meters at another device or delete them, then delete the device.
-- The health check, every 30 seconds, clears the alert once the device is gone or one of its sources is back online, which a new report from its plugin causes.
+- The alert follows the change that ends its cause: it clears once the device is gone, once its plugin reports it again, or once a device with a working source is merged into it.
 - Re-pointing or deleting the meters does not clear it, because the device still has to be deleted.
 
 ### `device.safety_sensor_unreachable`
@@ -408,7 +408,6 @@ the checks after it still run.
 | [Replica status reports](#replica-status-reports) | 30 s |
 | [Cluster and workload conditions](#cluster-and-workload-conditions) | 30 s |
 | Failed workloads | 30 s |
-| Devices kept for meters | 30 s |
 | [Unreachable safety sensors](#devicesafety_sensor_unreachable) | 30 s |
 | Expired snoozes | 1 min |
 | Old alerts | 1 h |
@@ -418,9 +417,8 @@ A snooze therefore ends up to a minute after its time.
 
 The checks take open alerts, workload rows, retained volumes and pools from
 [the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do, or only
-alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership, the read of a
-safety sensor whose sources changed since the last pass and, while a `device.kept_for_meters` alert is open, the read of
-the kept devices.
+alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and the read of a
+safety sensor whose sources changed since the last pass.
 
 ## Cluster and workload conditions
 

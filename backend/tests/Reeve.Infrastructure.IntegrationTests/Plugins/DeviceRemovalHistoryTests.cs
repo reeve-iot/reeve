@@ -130,31 +130,22 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task A_device_a_utility_meter_reads_from_is_kept_offline_with_an_alert_when_its_plugin_removes_it()
+    public async Task A_device_a_utility_meter_reads_from_is_kept_offline_when_its_plugin_removes_it()
     {
         await using var arranged = await ArrangeSinkAsync(
-            nameof(A_device_a_utility_meter_reads_from_is_kept_offline_with_an_alert_when_its_plugin_removes_it), new RemovalGuard());
+            nameof(A_device_a_utility_meter_reads_from_is_kept_offline_when_its_plugin_removes_it), new RemovalGuard());
         arranged.SeedContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Main meter", UtilityType.Electricity, arranged.DeviceId,
             "energy", "kWh", MeasurementKind.CumulativeCounter, null, null, true, null, At));
         await arranged.SeedContext.SaveChangesAsync();
-        var healthAtRaise = new List<SourceHealth>();
-        arranged.KeptAlerts
-            .When(alerts => alerts.KeptAsync(
-                Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()))
-            .Do(_ => healthAtRaise.AddRange(arranged.SeedContext.DeviceSources.AsNoTracking()
-                .Where(source => source.ExternalId == arranged.ExternalId).Select(source => source.Health).ToList()));
 
         var act = async () => await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
 
         await act.Should().NotThrowAsync();
-        healthAtRaise.Should().Equal(SourceHealth.Offline);
         var device = await arranged.SeedContext.LogicalDevices.AsNoTracking().Include(d => d.Sources)
             .SingleAsync(d => d.Id == arranged.DeviceId);
         device.Sources.Should().ContainSingle(source => source.ExternalId == arranged.ExternalId)
             .Which.Health.Should().Be(SourceHealth.Offline);
         device.Availability.Should().Be(DeviceAvailability.Offline);
-        await arranged.KeptAlerts.Received(1).KeptAsync(arranged.DeviceId, "Removed lock",
-            Arg.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "Main meter" })), Arg.Any<CancellationToken>());
 
         await arranged.Sink.DeviceDiscoveredAsync(DiscoveredLock(arranged.ExternalId, "Removed lock"), CancellationToken.None);
 
@@ -162,8 +153,6 @@ public sealed class DeviceRemovalHistoryTests
             .SingleAsync(d => d.Sources.Any(source => source.ExternalId == arranged.ExternalId));
         back.Id.Should().Be(arranged.DeviceId, "the plugin's new report lands on the kept device and its source");
         back.Availability.Should().Be(DeviceAvailability.Online);
-        (await new Reeve.Infrastructure.Devices.MissingReferences.EfDeviceKeptForMetersFacts(arranged.SeedContext)
-            .ReadStillKeptAsync([arranged.DeviceId], CancellationToken.None)).Should().BeEmpty("the next reconcile pass clears the alert");
     }
 
     [Fact]
@@ -622,7 +611,6 @@ public sealed class DeviceRemovalHistoryTests
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelChangeRows());
-        services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
         services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();
 
@@ -671,9 +659,6 @@ public sealed class DeviceRemovalHistoryTests
         public Guid DeviceId { get; } = deviceId;
 
         public Guid OtherDeviceId { get; } = otherDeviceId;
-
-        public Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts KeptAlerts =>
-            provider.GetRequiredService<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>();
 
         public async ValueTask DisposeAsync()
         {

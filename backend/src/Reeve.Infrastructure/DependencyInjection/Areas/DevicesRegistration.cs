@@ -123,10 +123,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory, Reeve.Infrastructure.Plugins.Repairs.PluginIssueRegistryFactory>();
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.ICollapseStuckFacts, Reeve.Infrastructure.Devices.ModelChanges.EfCollapseStuckFacts>();
         services.AddScoped<Reeve.Application.Dependents.IDependentsReader, Reeve.Infrastructure.Devices.MissingReferences.DependentsReader>();
-        services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersFacts,
-            Reeve.Infrastructure.Devices.MissingReferences.EfDeviceKeptForMetersFacts>();
-        services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts,
-            Reeve.Infrastructure.Devices.MissingReferences.DeviceKeptForMetersAlerts>();
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
         services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService, Reeve.Infrastructure.Alerts.Following.DeploymentAlertsAtStart>();

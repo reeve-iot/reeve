@@ -1,5 +1,8 @@
+using Reeve.Application.Alerts;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Alerts.Following;
+using Reeve.Infrastructure.Devices.MissingReferences;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -31,6 +34,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     private readonly ILogger<PluginDeviceRuntimeService> logger;
     private readonly Plugins.DeviceIngestViewCache ingestViews;
     private readonly IBusinessEvents events;
+    private readonly IConfigView<OpenAlertState> openAlerts;
 
     public PluginDeviceRuntimeService(
         ReeveDbContext dbContext,
@@ -38,8 +42,10 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         ISystemClock clock,
         IDeviceRealtimeNotifier availabilityNotifier,
         ILogger<PluginDeviceRuntimeService> logger,
-        Plugins.DeviceIngestViewCache ingestViews)
+        Plugins.DeviceIngestViewCache ingestViews,
+        IConfigView<OpenAlertState> openAlerts)
     {
+        this.openAlerts = openAlerts;
         this.events = events;
         this.ingestViews = ingestViews;
         this.dbContext = dbContext;
@@ -485,10 +491,14 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
 
     private void RecordHealth(LogicalDevice aggregate, Guid sourceId, DomainSourceHealth health, DateTimeOffset now)
     {
-        var held = aggregate.Sources.FirstOrDefault(s => s.Id == sourceId && s.OfflineByHost);
+        var source = aggregate.Sources.FirstOrDefault(s => s.Id == sourceId);
+        var heldByHost = source is { OfflineByHost: true };
+        var returns = source is { Health: DomainSourceHealth.Offline } && health != DomainSourceHealth.Offline;
         aggregate.RecordSourceHealth(sourceId, health, now);
-        if (held is not null)
-            dbContext.Entry(held).Property(s => s.Health).IsModified = true;
+        if (heldByHost)
+            dbContext.Entry(source!).Property(s => s.Health).IsModified = true;
+        if (returns && DeviceKeptForMetersAlerts.IsOpenFor(openAlerts.TryGet(), aggregate.Id))
+            events.Raise(dbContext, new KeptDeviceChanged(aggregate.Id));
     }
 
     private static DateTimeOffset EnsureMonotonicTimestamp(DateTimeOffset candidate, DateTimeOffset lowerBound)

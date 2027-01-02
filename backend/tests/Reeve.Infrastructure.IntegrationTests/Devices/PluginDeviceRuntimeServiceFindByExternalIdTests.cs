@@ -50,6 +50,6 @@ public sealed class PluginDeviceRuntimeServiceFindByExternalIdTests
         var clock = new TestClock(Now);
         return new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
-            IngestViewCaching.Standalone(clock));
+            IngestViewCaching.Standalone(clock), new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>());
     }
 }

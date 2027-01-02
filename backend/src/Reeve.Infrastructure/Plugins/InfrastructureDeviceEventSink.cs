@@ -855,7 +855,12 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
             removal.KeptForMeters = await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext,
                 dbContext.LogicalDevices.Where(item => item.Id == ownerId).Select(item => item.Id), cancellationToken);
-            if (removal.KeptForMeters.Count > 0) return;
+            if (removal.KeptForMeters.Count > 0)
+            {
+                await KeepOfflineAsync(services, dbContext, logicalDevice, deviceSourceId, removal, cancellationToken);
+                return;
+            }
+
             await LogicalDeviceRemoval.RemoveAsync(
                 dbContext, services.GetRequiredService<IBusinessEvents>(), logicalDevice, cancellationToken);
         }
@@ -871,6 +876,15 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await gate.SettleChannelLabelsAsync(cancellationToken);
+    }
+
+    private async Task KeepOfflineAsync(IServiceProvider services, ReeveDbContext dbContext, LogicalDevice kept,
+        string deviceSourceId, SourceRemoval removal, CancellationToken cancellationToken)
+    {
+        services.GetRequiredService<IBusinessEvents>().Raise(dbContext, new KeptDeviceChanged(kept.Id));
+        removal.ActiveSourceSwitched = await RecordAvailabilityLockedAsync(
+            services, deviceSourceId, online: false, removal.Pushes.Add, cancellationToken) is not null;
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private async Task FinishSourceRemovalAsync(IServiceProvider services, ReeveDbContext dbContext, string deviceSourceId,
@@ -897,9 +911,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             logger.LogWarning(
                 "Plugin instance {InstanceId}: source {SourceId} was reported removed, but utility meters read from logical device {LogicalDeviceId}; the device is kept and marked offline.",
                 instanceId, deviceSourceId, logicalDevice.Id);
-            await RecordAvailabilityLockedAsync(services, deviceSourceId, online: false, cancellationToken);
-            await services.GetRequiredService<IDeviceKeptForMetersAlerts>()
-                .KeptAsync(logicalDevice.Id, logicalDevice.FriendlyName, removal.KeptForMeters, cancellationToken);
+            removal.Pushes.ForEach(DeferLogicalDevicePush);
             return;
         }
 
@@ -920,8 +932,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         public IReadOnlyList<string> KeptForMeters { get; set; } = [];
 
-
         public bool ActiveSourceSwitched { get; set; }
+
+        public List<Func<CancellationToken, Task>> Pushes { get; } = [];
     }
 
     private void QueueSwitches(IReadOnlyCollection<Guid> logicalDeviceIds) =>
@@ -1395,7 +1408,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         await deviceLock.WaitAsync(cancellationToken);
         try
         {
-            await RecordAvailabilityLockedAsync(scope.ServiceProvider, deviceSourceId, online, cancellationToken);
+            if (await RecordAvailabilityLockedAsync(
+                    scope.ServiceProvider, deviceSourceId, online, DeferLogicalDevicePush, cancellationToken) is { } switched)
+            {
+                QueueSwitches([switched]);
+            }
         }
         finally
         {
@@ -1403,7 +1420,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
     }
 
-    private async Task RecordAvailabilityLockedAsync(IServiceProvider services, string deviceSourceId, bool online, CancellationToken cancellationToken)
+    private async Task<Guid?> RecordAvailabilityLockedAsync(IServiceProvider services, string deviceSourceId, bool online,
+        Action<Func<CancellationToken, Task>> deferPush, CancellationToken cancellationToken)
     {
         var runtimeService = services.GetRequiredService<IPluginDeviceRuntimeService>();
         var now = services.GetRequiredService<ISystemClock>().UtcNow;
@@ -1417,7 +1435,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (logicalResolution == null)
         {
             _health.ForgetOffline(_sources.CanonicalSourceKey(deviceSourceId));
-            return;
+            return null;
         }
 
         await RequireAnsweringGrainAsync(services.GetRequiredService<ILiveDeviceStates>(), logicalResolution, cancellationToken);
@@ -1433,13 +1451,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             logicalResolution,
             online ? ContractSourceHealth.Online : ContractSourceHealth.Offline,
             now,
-            DeferLogicalDevicePush,
+            deferPush,
             cancellationToken);
 
-        if (healthResult.ActiveSourceSwitched)
-        {
-            QueueSwitches([logicalResolution.LogicalDeviceId]);
-        }
+        return healthResult.ActiveSourceSwitched ? logicalResolution.LogicalDeviceId : null;
     }
 
     private static Task RequireAnsweringGrainAsync(

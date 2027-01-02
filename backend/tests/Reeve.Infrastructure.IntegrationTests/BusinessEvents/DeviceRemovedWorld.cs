@@ -15,6 +15,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
@@ -60,6 +61,8 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
     public ISystemAlertBus Bus { get; } = Substitute.For<ISystemAlertBus>();
 
     public FailingAlertWrite Faults { get; } = new();
+
+    public SettableConfigView<OpenAlertState> OpenAlerts { get; } = new();
 
     public IServiceProvider Main => Cluster.Silos[0].Main;
 
@@ -233,6 +236,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         GateTestKit.AddGate(services);
         services.AddLogging();
         services.AddSingleton<IClientChangeListener>(Changes);
+        services.AddSingleton<IConfigView<OpenAlertState>>(OpenAlerts);
         services.AddAlertStore();
         services.AddSingleton<IOpenAlertReader, EfOpenAlertReader>();
         services.AddSingleton<IClusterBus>(new FakeClusterBus());
@@ -248,7 +252,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
-        services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
         services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(removed.Writer);
         services.AddBusinessEvents();

@@ -131,7 +131,7 @@ public sealed class LogicalDeviceNameFollowingTests
         new PluginDeviceRuntimeService(
                 dbContext,
                 NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), _clock, new NoOpDeviceRealtimeNotifier(),
-                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock))
+                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock), new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>())
             .SyncDiscoveredDeviceAsync(
                 new PluginDeviceRuntimeDiscoveryRequest(_pluginInstanceId, externalId, sourceKey ?? externalId, "Light", reportedName, null)
                 {

@@ -284,7 +284,7 @@ public sealed class DeviceModelLockOrderTests
         var clock = new TestClock(Now.AddMinutes(1));
         return new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock,
             Substitute.For<IDeviceRealtimeNotifier>(), NullLogger<PluginDeviceRuntimeService>.Instance,
-            IngestViewCaching.Standalone(clock));
+            IngestViewCaching.Standalone(clock), new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>());
     }
 
     private static PluginInstanceOutage Outage(ReeveDbContext db, IDeviceRealtimeNotifier? notifier = null)

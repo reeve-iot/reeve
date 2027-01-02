@@ -221,7 +221,7 @@ A delta-usage series (a utility meter's consumption) stores an equal reading onl
 
 ### Removal
 
-When a plugin reports a device gone but a utility meter reads from it, Reeve keeps the device and its last source, records the source Offline and raises the warning alert `device.kept_for_meters`. The plugin's call returns normally. Re-pointing or deleting the meter, then deleting the device, clears the alert.
+When a plugin reports a device gone but a utility meter reads from it, Reeve keeps the device and its last source, records the source Offline and raises the warning alert `device.kept_for_meters`. The plugin's call returns normally. Re-pointing or deleting the meter, then deleting the device, clears the alert. It also clears when the plugin reports the device again.
 
 ### Camera motion
 
