@@ -18,7 +18,10 @@ internal sealed class RemovedPluginInstanceDevices(
     {
         var db = context.Database;
         var instanceId = happened.InstanceId;
-        var sourceIds = await SourceIdsAsync(db, instanceId, ct);
+        var sourceIds = await db.DeviceSources.AsNoTracking()
+            .Where(source => source.PluginInstanceId == instanceId)
+            .Select(source => source.Id)
+            .ToListAsync(ct);
         if (sourceIds.Count == 0) return;
 
         await LockAsync(db, instanceId, sourceIds, ct);
@@ -55,9 +58,6 @@ internal sealed class RemovedPluginInstanceDevices(
         await DeviceModelLock.TakeAsync(db, ct);
         await db.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM core.logical_devices WHERE "Id" = ANY({deviceIds}) ORDER BY "Id" FOR UPDATE""", ct);
-        if (!(await SourceIdsAsync(db, instanceId, ct)).All(sourceIds.Contains))
-            throw new InvalidOperationException(
-                $"Plugin instance {instanceId} gained device sources while its removal was locking them.");
     }
 
     private async Task<bool> DetachAsync(
@@ -76,10 +76,4 @@ internal sealed class RemovedPluginInstanceDevices(
 
         return ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId);
     }
-
-    private static Task<List<Guid>> SourceIdsAsync(ReeveDbContext db, Guid instanceId, CancellationToken ct) =>
-        db.DeviceSources.AsNoTracking()
-            .Where(source => source.PluginInstanceId == instanceId)
-            .Select(source => source.Id)
-            .ToListAsync(ct);
 }

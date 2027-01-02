@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Utility;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility;
@@ -16,6 +17,7 @@ internal sealed class PluginDeletionMeterSourceGuard(ReeveDbContext dbContext) :
     {
         await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, async () =>
         {
+            await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
             await RefuseWhileEveryFeedingInstanceIsDeletedAsync(sourceDeviceId, cancellationToken);
             await write();
         }, cancellationToken);

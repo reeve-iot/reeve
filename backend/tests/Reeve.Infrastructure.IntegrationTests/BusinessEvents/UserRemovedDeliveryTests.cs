@@ -179,7 +179,8 @@ public sealed class UserRemovedDeliveryTests : IAsyncLifetime
             .SingleAsync();
     }
 
-    private sealed record Belongings(Guid Folder, Guid Device, Guid Geofence, Guid OtherUser, Guid OtherGeofence);
+    private sealed record Belongings(
+        Guid Folder, Guid Device, Guid Geofence, Guid OtherUser, Guid OtherGeofence, Guid OtherAutomation, Guid OtherWorkflow);
 
     private async Task<Belongings> SeedBelongingsAsync()
     {
@@ -193,6 +194,11 @@ public sealed class UserRemovedDeliveryTests : IAsyncLifetime
         var school = new Geofence(Guid.NewGuid(), "School", 52.0, 21.0, 100, memberId);
         var office = new Geofence(Guid.NewGuid(), "Office", 52.1, 21.1, 100, other);
         db.AutomationFolders.Add(folder);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Theirs", null, "{}", null, null, true, other, DeviceRemovedWorld.Now, folder.Id);
+        await db.SeedWorkflowAsync(workflow);
+        var automation = new Automation(
+            Guid.NewGuid(), "Theirs", null, workflow.Id, null, true, false, other, DeviceRemovedWorld.Now, folder.Id);
+        db.Automations.Add(automation);
         db.Geofences.AddRange(school, office);
         db.UserPresenceDevices.Add(new UserPresenceDevice(phone.Id, memberId, Reeve.Contracts.DeviceKind.Phone, null));
         db.UserPresenceDevices.Add(new UserPresenceDevice(otherPhone.Id, other, Reeve.Contracts.DeviceKind.Phone, null));
@@ -201,13 +207,17 @@ public sealed class UserRemovedDeliveryTests : IAsyncLifetime
             new UserGeofenceSignal(memberId, office.Id, true, DeviceRemovedWorld.Now),
             new UserGeofenceSignal(other, office.Id, true, DeviceRemovedWorld.Now));
         await db.SaveChangesAsync();
-        return new Belongings(folder.Id, phone.Id, school.Id, other, office.Id);
+        return new Belongings(folder.Id, phone.Id, school.Id, other, office.Id, automation.Id, workflow.Id);
     }
 
     private async Task NothingOfTheUserIsLeftAsync(Belongings owned)
     {
         await using var db = world.Open();
         (await db.AutomationFolders.AnyAsync(folder => folder.Id == owned.Folder)).Should().BeFalse();
+        (await db.Automations.AsNoTracking().SingleAsync(automation => automation.Id == owned.OtherAutomation))
+            .FolderId.Should().BeNull();
+        (await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(workflow => workflow.Id == owned.OtherWorkflow))
+            .HostMetadata.Should().BeNull();
         (await db.LogicalDevices.AnyAsync(device => device.Id == owned.Device)).Should().BeFalse();
         (await db.UserPresenceDevices.Select(row => row.UserId).ToListAsync()).Should().Equal(owned.OtherUser);
         (await SignalsAsync()).Should().ContainSingle()

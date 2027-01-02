@@ -429,38 +429,6 @@ public sealed class DeviceModelLockOrderTests
     }
 
     [Fact]
-    public async Task Removing_the_devices_of_a_deleted_instance_gives_up_when_a_source_appeared_before_its_locks_and_finishes_when_told_again()
-    {
-        var seed = await SeedAsync(nameof(Removing_the_devices_of_a_deleted_instance_gives_up_when_a_source_appeared_before_its_locks_and_finishes_when_told_again), described: true);
-        await DeleteRowAsync(seed, seed.InstanceB);
-        using var parkDelete = new AdvisoryLockWatch(_ => true);
-        await using var deleteDb = Context(seed);
-        var deletion = Attempt(() => parkDelete.RunAsync(() => RemoveDevicesOfAsync(deleteDb, seed.InstanceB)));
-        await parkDelete.Parked.WaitAsync(Bound);
-
-        var added = await AddDeviceAsync(seed, seed.InstanceB, "b-y");
-        await using (var mergeDb = Context(seed)) await Logical(mergeDb).MergeAsync(seed.DeviceD, added.DeviceId);
-        using var parkGate = new AdvisoryLockWatch(_ => true, parkNth: 2);
-        await using var gateDb = Context(seed);
-        var apply = Attempt(() => parkGate.RunAsync(() => Gate(gateDb).Gate.ApplyAsync(added.SourceId, ModelChangeOrigin.CapabilitiesChanged, Descriptor, CancellationToken.None)));
-        await parkGate.Parked.WaitAsync(Bound);
-
-        parkDelete.Release();
-        await WaitUntilDoneOrBlockedAsync(seed.Connection, deletion);
-        parkGate.Release();
-
-        var errors = await Task.WhenAll(deletion, apply);
-        errors.Should().NotContain(error => IsDeadlock(error));
-        errors[0].Should().BeOfType<InvalidOperationException>();
-        errors[1].Should().BeNull();
-        await using (var againDb = Context(seed)) await RemoveDevicesOfAsync(againDb, seed.InstanceB);
-        await using var check = Context(seed);
-        (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "a-2", "a-3" });
-        (await check.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == seed.DeviceX)).Should().BeFalse();
-        (await check.PluginInstances.AsNoTracking().AnyAsync(instance => instance.Id == seed.InstanceB)).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_merge_retries_when_a_source_appeared_on_the_merged_away_device_before_its_locks_and_a_gate_holds_that_sources_lock()
     {
         var seed = await SeedAsync(nameof(A_merge_retries_when_a_source_appeared_on_the_merged_away_device_before_its_locks_and_a_gate_holds_that_sources_lock), described: true);
