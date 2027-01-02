@@ -15,6 +15,10 @@ using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Expressions;
+using Reeve.Application.Alerts;
+using Reeve.Domain.Alerts;
+using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.PluginAbstractions.Alerts;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 
@@ -96,6 +100,90 @@ public sealed class ReplaceModelScanJobsWithEventsMigrationTests
         (await db.AutomationHolds.AsNoTracking().CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_alerts_of_held_automations_are_right_in_either_order_of_the_upgrade_events(bool causesFirst)
+    {
+        await using var db = await PreviousAsync($"{nameof(The_alerts_of_held_automations_are_right_in_either_order_of_the_upgrade_events)}-{causesFirst}");
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, Created, null);
+        await db.SeedWorkflowAsync(workflow);
+        var off = new Automation(Guid.NewGuid(), "Off", null, workflow.Id, null, false, false, userId, Created, null);
+        var on = new Automation(Guid.NewGuid(), "On", null, workflow.Id, null, true, false, userId, Created, null);
+        var unheld = new Automation(Guid.NewGuid(), "Unheld", null, workflow.Id, null, true, false, userId, Created, null);
+        db.Automations.AddRange(off, on, unheld);
+        foreach (var held in new[] { off, on })
+        {
+            db.AutomationHolds.Add(new AutomationHold(held.Id, AutomationDisabledReasons.DeviceModel, "Missing.", Created));
+            db.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), await SeedDeviceAsync(db), "automation", held.Id, "trigger:one",
+                "device.capability.missing", "Missing.", FindingSeverity.Error, null, Created));
+        }
+
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var kind = AlertKindCatalog.All["automation.disabled"];
+        await using (var raise = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken))
+        {
+            await new EfAlertRegistry(db).SettleWithinAsync(
+                [.. new[] { off, on, unheld }.Select(automation => new AlertRaiseRequest(
+                    AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = automation.Id.ToString("D") }),
+                    IssueSeverity.Error,
+                    new AlertPayload($"'{automation.Name}' was disabled.", null, null, kind.DocumentationPath, null), Created))],
+                [], Created, TestContext.Current.CancellationToken);
+            await raise.CommitAsync(TestContext.Current.CancellationToken);
+        }
+
+        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        db.ChangeTracker.Clear();
+        var rows = await db.Set<BusinessEventRow>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+        var causes = BusinessEventRegistry.Read<AutomationHoldCausesChanged>(
+            rows.Single(row => row.Type == "automations.hold-causes-changed").Payload);
+        var changed = BusinessEventRegistry.Read<AutomationHoldsChanged>(
+            rows.Single(row => row.Type == "automations.holds-changed").Payload);
+        changed.AutomationIds.Should().BeEquivalentTo([off.Id, on.Id, unheld.Id]);
+        changed.Resumed.Should().BeEmpty();
+
+        var clock = new TestClock(Created);
+        async Task CausesAsync()
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            await new HeldAutomationCauses(new IgnoredEvents(), clock)
+                .HandleAsync(causes, new DeliveredIn(db), TestContext.Current.CancellationToken);
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        }
+
+        async Task AlertsAsync()
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            await new DisabledAutomationAlerts(db, new EfAlertRegistry(db), clock)
+                .SettleAsync(changed.AutomationIds, changed.Resumed, TestContext.Current.CancellationToken);
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        }
+
+        Func<Task>[] deliveries = [CausesAsync, AlertsAsync];
+        foreach (var deliver in (causesFirst ? deliveries : deliveries.Reverse()).Concat(deliveries))
+        {
+            await deliver();
+            db.ChangeTracker.Clear();
+        }
+
+        var open = await db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == kind.Code)
+            .Select(row => row.Message).ToListAsync(TestContext.Current.CancellationToken);
+        open.Should().ContainSingle().Which.Should().Contain("'On'").And.NotContain("was disabled");
+    }
+
+    private static async Task<Guid> SeedDeviceAsync(ReeveDbContext db)
+    {
+        var instanceId = Guid.NewGuid();
+        db.SeedPluginInstance(instanceId);
+        var source = new DeviceSource(instanceId, Guid.NewGuid().ToString("N"), "Light", null, Created);
+        var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, source, Created);
+        db.LogicalDevices.Add(device);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return device.Id;
+    }
+
     [Fact]
     public async Task An_upgraded_home_with_nothing_to_judge_stores_no_event()
     {
@@ -114,7 +202,7 @@ public sealed class ReplaceModelScanJobsWithEventsMigrationTests
         await using var registrations = services.BuildServiceProvider();
         var names = registrations.GetServices<BusinessEventType>().ToDictionary(type => type.Payload, type => type.Name);
         var rows = await db.Set<BusinessEventRow>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
-        rows.Should().HaveCount(3);
+        rows.Should().HaveCount(4);
         var clock = new TestClock(Created);
         var events = new IgnoredEvents();
         var context = new DeliveredIn(db);
@@ -132,6 +220,11 @@ public sealed class ReplaceModelScanJobsWithEventsMigrationTests
         await new MissingReferenceAlerts(db, workflowDb, registry, clock)
             .SettleAsync(HomeObjectKind.Automation,
                 references.Single(happened => happened.Kind == HomeObjectKind.Automation).Ids, TestContext.Current.CancellationToken);
+
+        var holds = rows.Single(row => row.Type == "automations.holds-changed");
+        var heldBefore = BusinessEventRegistry.Read<AutomationHoldsChanged>(holds.Payload);
+        var disabled = new DisabledAutomationAlerts(db, registry, clock);
+        await disabled.SettleAsync(heldBefore.AutomationIds, heldBefore.Resumed, TestContext.Current.CancellationToken);
 
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();

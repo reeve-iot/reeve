@@ -556,8 +556,8 @@ has judged the whole change. A settlement that follows an event is delivered aga
 
 The automations domain follows `devices.removed`: in one transaction it settles the holds of the automations that name
 the removed devices and stores `references.missing-changed` for those whose missing-reference alert now differs.
-It also follows `automations.hold-causes-changed`, which an upgrade stores for the held automations, and settles their
-holds, so a hold whose cause has ended is lifted.
+It also follows `automations.hold-causes-changed`, which a merge stores for the automations it points at the kept device
+and an upgrade for the held automations, and settles their holds, so a hold whose cause has ended is lifted.
 
 Removing a device, helper, scene, called workflow or geofence deletes nothing that refers to it. A reference is missing
 when its target has no row (a retired device is still a row). One batched reader computes this on read for scene actions,

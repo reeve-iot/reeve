@@ -42,6 +42,14 @@ public partial class _20270102063336_ReplaceModelScanJobsWithEvents : Migration
                 jsonb_build_object('automationIds', jsonb_agg(DISTINCT automation_id)), now(), 0, '{}'
             FROM automation.automation_holds
             HAVING count(*) > 0);
+
+            INSERT INTO core.business_events (id, type, payload, raised_at_utc, attempts, failing_domains)
+            (SELECT gen_random_uuid(), 'automations.holds-changed',
+                jsonb_build_object('automationIds', jsonb_agg(automation_id), 'resumed', '[]'::jsonb, 'atUtc', now()), now(), 0, '{}'
+            FROM (SELECT automation_id FROM automation.automation_holds
+                UNION SELECT subject_automation_id::uuid FROM core.alerts
+                WHERE kind = 'automation.disabled' AND active AND subject_automation_id IS NOT NULL) AS judged
+            HAVING count(*) > 0);
             """);
 
         migrationBuilder.DropIndex(

@@ -92,7 +92,7 @@ public sealed class DeviceModelGate(
         changes.Raise(current.Id, new ModelChangeCause.Structural(eventId));
     }
 
-    public async Task<bool> RecordSourceAttachedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken)
+    public async Task RecordSourceAttachedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Source attach events must share the attach transaction.");
@@ -101,13 +101,12 @@ public sealed class DeviceModelGate(
         await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         var json = await db.DeviceCurrentStates.AsNoTracking().Where(state => state.DeviceSourceId == sourceId)
             .Select(state => state.CapabilityDescriptorJson).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (DeviceProjection.DeserializeAvailabilityDescriptor(json) is not { } descriptor) return false;
+        if (DeviceProjection.DeserializeAvailabilityDescriptor(json) is not { } descriptor) return;
         var eventId = Guid.NewGuid();
         var newJson = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, deviceId, sourceId, "source-attached", "Additive",
             null, newJson, "[]", time.GetUtcNow()));
         changes.Raise(deviceId, new ModelChangeCause.Structural(eventId));
-        return true;
     }
 
     public async Task<DeviceModelGateResult> ApplyAsync(Guid sourceId, ModelChangeOrigin origin,

@@ -1,3 +1,6 @@
+using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Contracts.Devices.Canonical;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -205,6 +208,81 @@ public sealed class RemovedDeviceHoldDeliveryTests : IAsyncLifetime
         again.Holds.Should().ContainSingle().Which.Detail.Should().Be(held.Holds.Single().Detail);
         (await DisabledAuditsAsync()).Should().Be(1);
         (await AlertsAsync()).Should().Equal(Disabled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_merge_lifts_the_hold_the_absorbed_device_caused_however_often_it_is_heard(bool modelChangeFirst)
+    {
+        var absorbed = await world.AddDeviceAsync();
+        var target = await world.AddDeviceAsync();
+        await DeclareAsync(target.Id, "light.isOn");
+        var automation = await AddAutomationAsync("{}");
+        await using (var db = world.Open())
+        {
+            db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation, BuiltInTriggerTypes.StateChange,
+                $$"""{"deviceId":"{{absorbed.Id}}","canonicalCapabilityKey":"light.isOn"}""", true, Earlier));
+            db.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), absorbed.Id, "automation", automation, "trigger:one",
+                "device.capability.missing", "Missing feature.", FindingSeverity.Error, null, Earlier));
+            db.AutomationHolds.Add(new AutomationHold(automation, AutomationDisabledReasons.DeviceModel, "Missing feature.", Earlier));
+            await db.SaveChangesAsync();
+        }
+
+        await RaiseAsync(new AutomationHoldsChanged([automation], [], Earlier));
+        (await OpenAlertsAsync()).Should().Equal(Disabled);
+
+        await using (var scope = world.Main.CreateAsyncScope())
+        {
+            await world.LogicalDevices(scope.ServiceProvider).MergeAsync(target.Id, absorbed.Id);
+        }
+
+        await world.AllDeliveredAsync();
+        (await StoredAsync(automation)).Holds.Should().BeEmpty();
+        (await OpenAlertsAsync()).Should().BeEmpty();
+
+        Func<Task>[] heardAgain =
+        [
+            () => RaiseAsync(new DeviceModelChanged(target.Id, new ModelChangeCause.Settle())),
+            () => RaiseAsync(new AutomationHoldCausesChanged([automation])),
+        ];
+        foreach (var hear in modelChangeFirst ? heardAgain : heardAgain.Reverse())
+        {
+            await hear();
+        }
+
+        (await StoredAsync(automation)).Holds.Should().BeEmpty();
+        (await OpenAlertsAsync()).Should().BeEmpty();
+    }
+
+    private async Task RaiseAsync<TEvent>(TEvent happened)
+        where TEvent : class
+    {
+        await using (var scope = world.Main.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            scope.ServiceProvider.GetRequiredService<IBusinessEvents>().Raise(db, happened);
+            await db.SaveChangesAsync();
+        }
+
+        await world.AllDeliveredAsync();
+    }
+
+    private async Task DeclareAsync(Guid deviceId, string capabilityKey)
+    {
+        var source = await SourceAsync(deviceId);
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light,
+            [new CapabilityAvailability(capabilityKey, CapabilityKind.Toggle, true, "On")]);
+        await using var db = world.Open();
+        db.DeviceCurrentStates.Add(new DeviceCurrentState(source.Id, null, Earlier, Earlier,
+            capabilityDescriptorJson: JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options)));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<IReadOnlyList<string>> OpenAlertsAsync()
+    {
+        await using var db = world.Open();
+        return await db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == Disabled).Select(row => row.Kind).ToListAsync();
     }
 
     [Theory]

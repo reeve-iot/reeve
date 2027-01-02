@@ -7,7 +7,6 @@ public sealed class HomeConfigProvider
 {
     private readonly TaskCompletionSource installedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock gate = new();
-    private TaskCompletionSource changedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile HomeConfig? installed;
 
     public HomeConfigProvider(IConfigView<HomeConfig> stored, IManagedFeatures managed)
@@ -21,32 +20,10 @@ public sealed class HomeConfigProvider
 
     public Task Installed => installedSignal.Task;
 
-    public Task Changed
-    {
-        get
-        {
-            lock (gate)
-            {
-                return changedSignal.Task;
-            }
-        }
-    }
-
     internal void Install(HomeConfig config)
     {
-        TaskCompletionSource? changed = null;
-        lock (gate)
-        {
-            if (!Equals(installed, config))
-            {
-                installed = config;
-                changed = changedSignal;
-                changedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            }
-        }
-
+        installed = config;
         installedSignal.TrySetResult();
-        changed?.TrySetResult();
     }
 
     private void InstallStored(IConfigView<HomeConfig> stored)

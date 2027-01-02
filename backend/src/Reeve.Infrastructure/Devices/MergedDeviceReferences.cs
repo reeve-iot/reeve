@@ -15,7 +15,7 @@ internal sealed record MergeReferenceMap(Guid AbsorbedId, Guid TargetId) : IDevi
 }
 
 internal sealed record MergedReferenceOutcome(IReadOnlyList<string> SkippedDrafts, IReadOnlyList<DroppedSceneAction> DroppedSceneActions,
-    IReadOnlyList<CollapseHelperRef> StayingHelpers);
+    IReadOnlyList<CollapseHelperRef> StayingHelpers, IReadOnlyList<Guid> RewiredAutomations);
 
 internal static class MergedDeviceReferences
 {
@@ -39,7 +39,7 @@ internal static class MergedDeviceReferences
                 $"Meter '{sharedMeter.AbsorbedName}' ({sharedMeter.AbsorbedId}) of the merged-away device and meter '{sharedMeter.TargetName}' "
                 + $"({sharedMeter.TargetId}) of the target both read '{sharedMeter.SourceProperty}'. Remove one of the two meters before merging.");
 
-        await AutomationDeviceRewire.ApplyAsync(db, absorbedId, targetId, now, cancellationToken);
+        var rewired = await AutomationDeviceRewire.ApplyAsync(db, absorbedId, targetId, now, cancellationToken);
         var skipped = (await drafts.RewriteAsync(new MergeReferenceMap(absorbedId, targetId), [absorbedId], lockedWorkflowIds, cancellationToken)).Skipped;
         var droppedActions = await DeviceReferenceMoves.MoveSceneActionsAsync(db, absorbedId, targetId, key => key, cancellationToken);
         await DeviceReferenceMoves.RewriteDashboardsAsync(db, absorbedId, json => AutomationDeviceRewire.Rewrite(json, absorbedId, targetId), now,
@@ -57,7 +57,7 @@ internal static class MergedDeviceReferences
 
         foreach (var meter in await db.UtilityMeters.Where(meter => meter.SourceDeviceId == absorbedId).ToListAsync(cancellationToken))
             meter.ReadFrom(targetId, now);
-        return new MergedReferenceOutcome(skipped, droppedActions, stayingHelpers);
+        return new MergedReferenceOutcome(skipped, droppedActions, stayingHelpers, rewired);
     }
 
     private static bool IsAttachedHelperNameClash(Exception ex) =>

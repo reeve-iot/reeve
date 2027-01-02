@@ -16,7 +16,7 @@ public interface IDeviceModelGate
     Task LockForModelChangeAsync(IReadOnlyCollection<Guid> sourceIds, IReadOnlyCollection<Guid> deviceIds,
         CancellationToken cancellationToken);
     Task SettleChannelLabelsAsync(CancellationToken cancellationToken);
-    Task<bool> RecordSourceAttachedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken);
+    Task RecordSourceAttachedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken);
     Task RecordSourceRemovedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken);
 }
 

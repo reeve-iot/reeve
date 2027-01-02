@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -304,17 +305,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             throw new LogicalDeviceMergeRejectedException(targetId, sourceLogicalDeviceId, ex.Message, ex);
         }
 
-        var sourceLabels = sourceAggregate.ChannelLabels.ToList();
-        foreach (var row in sourceLabels)
-        {
-            var targetAlreadyCarries = target.ChannelLabels.Any(t =>
-                string.Equals(t.CapabilityKey, row.CapabilityKey, StringComparison.Ordinal)
-                && t.ChannelIndex == row.ChannelIndex);
-            if (targetAlreadyCarries) continue;
-
-            dbContext.DeviceChannelLabels.Add(
-                new DeviceChannelLabel(Guid.NewGuid(), targetId, row.CapabilityKey, row.ChannelIndex, row.FriendlyName));
-        }
+        CarryChannelLabels(sourceAggregate, target);
 
         foreach (var stateEntry in dbContext.ChangeTracker.Entries<DeviceCurrentState>()
                      .Where(e => reparentedSourceIds.Contains(e.Entity.DeviceSourceId))
@@ -323,11 +314,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             stateEntry.State = EntityState.Detached;
         }
 
-        if (targetWasUnreachable && target.Sources.Any(source => source.Health != Reeve.Domain.Entities.SourceHealth.Offline))
-            events.Raise(dbContext, new KeptDeviceChanged(targetId));
-
         var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
             cancellationToken);
+        NoteMerged(target, targetWasUnreachable, repointed.RewiredAutomations);
         await LogicalDeviceRemoval.RemoveAsync(dbContext, events, sourceAggregate, cancellationToken);
         try
         {
@@ -343,6 +332,28 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         await AnnounceMergedAsync(target, previousActiveSourceId);
 
         return targetId;
+    }
+
+    private void CarryChannelLabels(LogicalDevice absorbed, LogicalDevice target)
+    {
+        foreach (var row in absorbed.ChannelLabels.ToList())
+        {
+            var targetAlreadyCarries = target.ChannelLabels.Any(t =>
+                string.Equals(t.CapabilityKey, row.CapabilityKey, StringComparison.Ordinal)
+                && t.ChannelIndex == row.ChannelIndex);
+            if (targetAlreadyCarries) continue;
+
+            dbContext.DeviceChannelLabels.Add(
+                new DeviceChannelLabel(Guid.NewGuid(), target.Id, row.CapabilityKey, row.ChannelIndex, row.FriendlyName));
+        }
+    }
+
+    private void NoteMerged(LogicalDevice target, bool targetWasUnreachable, IReadOnlyList<Guid> rewiredAutomations)
+    {
+        if (targetWasUnreachable && target.Sources.Any(source => source.Health != Reeve.Domain.Entities.SourceHealth.Offline))
+            events.Raise(dbContext, new KeptDeviceChanged(target.Id));
+        if (rewiredAutomations.Count > 0)
+            events.Raise(dbContext, new AutomationHoldCausesChanged(rewiredAutomations));
     }
 
     private void LogMergeOutcome(Guid sourceLogicalDeviceId, Guid targetId, MergedReferenceOutcome outcome)

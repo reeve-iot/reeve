@@ -1137,7 +1137,7 @@ carries `MissingReferences`, `AutomationResponse.MissingReferences` lists them, 
 helper) is logged as one warning with the workflow, trigger, node and message and no stack.
 
 Each automation, scene and shared dashboard with a missing reference has one Condition alert
- (see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
+(see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
 dashboards and automations that miss a device or a helper, replacing the user's edits to them.
 
 ## Troubleshooting
