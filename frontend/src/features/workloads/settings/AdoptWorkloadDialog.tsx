@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -46,7 +46,6 @@ export function AdoptWorkloadDialog({
   onClose: () => void
   canApprove: boolean
 }) {
-  const queryClient = useQueryClient()
   const [selected, setSelected] = useState<AdoptionCandidate | null>(null)
 
   const detectQuery = useQuery({
@@ -108,7 +107,6 @@ export function AdoptWorkloadDialog({
             candidate={selected}
             canApprove={canApprove}
             onBack={() => setSelected(null)}
-            onSettled={() => void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })}
           />
         )}
       </DialogContent>
@@ -154,12 +152,10 @@ function AdoptEvidenceForm({
   candidate,
   canApprove,
   onBack,
-  onSettled,
 }: {
   candidate: AdoptionCandidate
   canApprove: boolean
   onBack: () => void
-  onSettled: () => void
 }) {
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
   const defaults = useMemo(() => defaultEvidence(candidate), [candidate])
@@ -176,7 +172,6 @@ function AdoptEvidenceForm({
           .map((s) => s.trim())
           .filter(Boolean),
       }),
-    onSettled,
   })
 
   const hasVolumes = candidate.resources.some((r) => r.isPersistentVolumeClaim)

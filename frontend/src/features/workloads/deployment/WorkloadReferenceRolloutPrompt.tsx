@@ -1,16 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
-import { workloadQueryKeys } from '../queryKeys'
 import { CAPABILITY_SWITCHED_OFF_TITLE } from '../../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../../auth/authStore'
 
 export function WorkloadReferenceRolloutPrompt({ instanceId }: { instanceId: string }) {
   const key = ['workload-reference-rollouts', instanceId]
-  const queryClient = useQueryClient()
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const query = useQuery({
     queryKey: key,
@@ -20,7 +18,7 @@ export function WorkloadReferenceRolloutPrompt({ instanceId }: { instanceId: str
   const approve = useMutation({
     mutationFn: () => apiClient.workloads.approveCurrentSecretReferences(instanceId),
     onSuccess: async () => {
-      await Promise.all([query.refetch(), queryClient.invalidateQueries({ queryKey: workloadQueryKeys.detail(instanceId) })])
+      await query.refetch()
     },
   })
 

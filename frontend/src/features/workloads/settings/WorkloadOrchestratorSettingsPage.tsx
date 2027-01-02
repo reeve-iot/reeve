@@ -286,7 +286,6 @@ export default function WorkloadOrchestratorSettingsPage() {
 
   function acceptSaved(saved: WorkloadSettingsResponse, section: SectionKey) {
     queryClient.setQueryData(workloadQueryKeys.orchestratorSettings, saved)
-    void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.orchestratorSettings })
     const reparsed = workloadOrchestratorSettingsWritableSchema.safeParse(configuredSettings(saved))
     if (!reparsed.success) {
       return
@@ -334,7 +333,6 @@ export default function WorkloadOrchestratorSettingsPage() {
     onMutate: () => setFailure((current) => (current?.source === 'pause' ? null : current)),
     onSuccess: (saved) => {
       queryClient.setQueryData(workloadQueryKeys.orchestratorSettings, saved)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.orchestratorSettings })
     },
     onError: (error) => setFailure(failureFrom('pause', error)),
   })

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import AlertTitle from '@mui/material/AlertTitle'
 import Box from '@mui/material/Box'
@@ -13,7 +13,6 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
-import { workloadQueryKeys } from '../queryKeys'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../../auth/authStore'
 import type { NodeBoundVolumeResponse, RelocatePlanResponse, UnverifiedVolumeResponse } from '../../../contracts/generated/workloads'
@@ -113,7 +112,6 @@ export function WorkloadRelocateDialog({
   canApprove: boolean
   currentSelector?: Record<string, string>
 }) {
-  const queryClient = useQueryClient()
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const currentSelectorText = formatNodeSelector(currentSelector)
   const hasCurrentSelector = Object.keys(currentSelector).length > 0
@@ -153,7 +151,6 @@ export function WorkloadRelocateDialog({
         leftBehind: result.nodeBoundVolumes,
       })
       setPlan(null)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
     },
     onError: (err) => {
       const conflict = asRelocateConflict(err)

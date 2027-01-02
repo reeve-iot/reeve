@@ -48,11 +48,10 @@ export function WorkloadResourceLimitsPanel({ id, canManage }: { id: string; can
 
   const mutation = useMutation({
     mutationFn: (body: Record<ResourceAxis, string | null>) => apiClient.workloads.setResources(id, body),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       setError(null)
       seededFrom.current = null
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.resources(id) })
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
+      queryClient.setQueryData(workloadQueryKeys.resources(id), saved)
     },
     onError: (err) => setError(
       asCommandConflict(err) ? UPDATE_IN_PROGRESS_MESSAGE : errorMessage(err, 'Could not save the resource limits.')),

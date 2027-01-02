@@ -35,7 +35,6 @@ export function WorkloadConsentRenewalNotice({ pluginTypeId }: { pluginTypeId: s
       apiClient.workloads.consentRenewal.renew(pluginTypeId, { requirementsFingerprint }),
     onSuccess: (response) => {
       queryClient.setQueryData(workloadQueryKeys.consentRenewal(pluginTypeId), response)
-      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
       setOpen(false)
     },
     onError: () => {
