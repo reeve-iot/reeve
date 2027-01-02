@@ -301,6 +301,36 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         announced.Groups.Should().Contain(ConfigGroup.Access).And.NotContain(ConfigGroup.Plugins);
     }
 
+    [Fact]
+    public async Task A_group_row_that_another_writer_stored_first_leaves_the_transaction_usable()
+    {
+        await SeedAsync(Owner.Plugin);
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var groups = scope.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>();
+        var group = WorkloadGroup.Record("raced-group", "application", "1.0.0", At);
+        await using (var other = services.CreateAsyncScope())
+        {
+            (await other.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>().TryAddAsync(group, CancellationToken.None))
+                .Should().BeTrue();
+        }
+
+        var added = await scope.ServiceProvider.GetRequiredService<IWorkloadWriteTransaction>().RunAsync(
+            async () =>
+            {
+                var lost = await groups.TryAddAsync(
+                    WorkloadGroup.Record("raced-group", "application", "1.0.0", At), CancellationToken.None);
+                db.Users.Add(new User(Guid.NewGuid(), "after-the-race", "After", null, UserStatus.Active, false));
+                await db.SaveChangesAsync();
+                return lost;
+            },
+            _ => true,
+            CancellationToken.None);
+
+        added.Should().BeFalse();
+        (await db.Users.AsNoTracking().CountAsync(user => user.UserName == "after-the-race")).Should().Be(1);
+    }
+
     private async Task WriteBothAsync(AsyncServiceScope scope, bool keep, Action beforeTheEnd)
     {
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

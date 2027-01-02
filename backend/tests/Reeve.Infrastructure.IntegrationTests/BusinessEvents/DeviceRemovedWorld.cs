@@ -214,7 +214,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
             flows: TestPluginFlows.InProcess(instances),
             switches: new RecordingSourceSwitches(),
             oauthTokenStore: TestPluginSignIn.Tokens(),
-            reauthAlert: TestPluginSignIn.Alert());
+            reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 
     public InfrastructureDeviceEventSink Sink(Guid instanceId) =>

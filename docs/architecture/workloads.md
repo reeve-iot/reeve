@@ -362,6 +362,22 @@ reserved keys, which yields the provider-independent posture. The prospective sp
 and the response says it was computed for no provider. The privilege items are always judged on the
 effective provider, because that is the provider the install records consent for.
 
+## Values are stored with what they belong to
+
+A new plugin instance is stored in one transaction with its settings, its workload rows and the values given for its
+containers. The same holds for the containers that a new version gives an existing instance. Either everything is there
+or nothing is, so no container starts on the author's defaults because the backend stopped halfway. The reconciler is
+told after the commit.
+
+An instance created with values is refused when its containers cannot be created or a value is not accepted; nothing is
+stored, and the answer says why. An instance created without values is stored even when its containers cannot be created
+yet, and the consent enforcer creates them later.
+
+For a new version the values are stored after the version is installed. A value that is not accepted is logged and does
+not undo the installation; a volume restore that fails keeps its workload waiting. If the backend stops between the
+installation of the version and this transaction, the operation is shown as interrupted and the containers are later
+created with the defaults: check their parameters.
+
 ## Tokens
 
 Each workload instance authenticates with a 256-bit random token prefixed `rwt_`, distinct from the

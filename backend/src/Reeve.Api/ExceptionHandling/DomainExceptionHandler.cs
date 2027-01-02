@@ -458,6 +458,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
             FeatureManagedException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkloadProviderSwitchPendingException => (StatusCodes.Status409Conflict, ConflictTitle),
+            PluginWorkloadsNotCreatedException => (StatusCodes.Status409Conflict, ConflictTitle),
             CapabilitySwitchedOffException => (StatusCodes.Status409Conflict, ConflictTitle),
             HomeNotConfiguredException => (StatusCodes.Status409Conflict, ConflictTitle),
             DuplicateResourceException => (StatusCodes.Status409Conflict, ConflictTitle),

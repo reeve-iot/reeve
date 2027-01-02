@@ -386,6 +386,6 @@ public sealed class PluginPythonRefusalTests : IDisposable
             repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
             providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            capabilities: DeploymentCapabilities.All);
+            capabilities: DeploymentCapabilities.All, workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 }

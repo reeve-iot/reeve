@@ -254,6 +254,9 @@ Changed:
 
 Fixed:
 
+- **A new plugin instance keeps the values you give for its containers.** The instance, its settings, its containers and
+  the values are stored together. A value that is not accepted refuses the creation, and nothing starts on the author's
+  defaults after a crash ([values](docs/architecture/workloads.md#values-are-stored-with-what-they-belong-to)).
 - **The hidden placeholder of a secret is no longer stored as the secret.** Adding a trigger that still holds the
   placeholder is refused; enter the secret again.
 - **A plugin repository that GitHub or GitLab does not find is no longer asked for every five minutes.** The waits

@@ -316,23 +316,44 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_first_install_carrying_a_restore_binding_holds_the_workload_off_a_fresh_volume()
+    public async Task A_create_whose_restore_binding_is_refused_stores_no_instance_and_no_workload()
     {
         var repoId = await SeedRepositoryAsync("octocat/first-install-restore");
-
         var restore = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             [DeclaredParameter] = "trace",
             [$"existingClaim.{VolumeId}"] = "retained-adapter-data",
         };
         (await InstallAsync(repoId, restore)).IsSuccessStatusCode.Should().BeTrue();
-        (await CreateInstanceAsync(restore)).StatusCode.Should().Be(HttpStatusCode.Created);
 
-        var row = await ReadWorkloadRowAsync();
-        row.RestoreBindingUnresolved.Should().BeTrue(
-            "the operator asked to restore a retained volume, so the row must be HELD until that binding is "
-            + $"verified and claimed — row {row.Id} is {row.State}/{row.StateReason}, and without the hold the next "
-            + "reconcile pass deploys a fresh empty volume that no later drift pass can correct");
+        var create = await CreateInstanceAsync(restore);
+
+        create.StatusCode.Should().Be(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        (await create.Content.ReadAsStringAsync()).Should().Contain("retained-adapter-data");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.PluginInstances.CountAsync(row => row.PluginTypeId == pluginTypeId)).Should().Be(0);
+        (await db.Workloads().WorkloadInstances.CountAsync(row => row.GroupId == pluginTypeId)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_create_without_values_is_stored_when_consent_does_not_cover_the_containers()
+    {
+        var repoId = await SeedRepositoryAsync("octocat/first-install-no-consent");
+        (await InstallAsync(repoId, new Dictionary<string, string?>())).IsSuccessStatusCode.Should().BeTrue();
+        using (var seeding = factory.Services.CreateScope())
+        {
+            var db = seeding.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            await db.PluginGrants.Where(grant => grant.PluginTypeId == pluginTypeId).ExecuteDeleteAsync();
+        }
+
+        var create = await CreateInstanceAsync(new Dictionary<string, string?>());
+
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        using var scope = factory.Services.CreateScope();
+        var reading = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await reading.PluginInstances.CountAsync(row => row.PluginTypeId == pluginTypeId)).Should().Be(1);
+        (await reading.Workloads().WorkloadInstances.CountAsync(row => row.GroupId == pluginTypeId)).Should().Be(0);
     }
 
     [Fact]

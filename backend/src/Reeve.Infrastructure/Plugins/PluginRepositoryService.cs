@@ -109,6 +109,8 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         IFeatureConfig<IndexesConfig> indexesConfig,
         Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
         IDeploymentCapabilities capabilities,
+        Reeve.Infrastructure.Workloads.Consent.IWorkloadWriteTransaction workloadWrites,
+        Reeve.Workloads.Abstractions.IWorkloadReconcileNudge reconcileNudge,
         Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
         Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsService? workloadOrchestratorSettings = null,
         IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
@@ -142,7 +144,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
             new PluginInstallWorkloadUpdate(
                 db, auditWriter, logger, workloadGates, stager, installCounts, grantCommit, configMerge),
             new PluginInstallActivation(
-                auditWriter, pluginInstanceManager, pluginTypes, pluginRegistry, workloadInstanceRepository, logger, consentEnforcer, workloadLifecycle, workloadGates),
+                auditWriter, pluginInstanceManager, pluginTypes, pluginRegistry, workloadInstanceRepository, logger, consentEnforcer, workloadLifecycle, workloadGates, workloadWrites, reconcileNudge),
             installCounts, activeUpdates, new PluginConsentRefresh(consentEnforcer, clusterBus, logger));
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager, workloadInstanceRepository);

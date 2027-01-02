@@ -104,7 +104,13 @@ public sealed class PluginManagementServiceTests
             consentEnforcer: enforcer,
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), businessEvents: NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(issueRegistries));
+            flows: TestPluginFlows.InProcess(pluginInstanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(issueRegistries), workloadWrites: new Reeve.Infrastructure.Workloads.Consent.WorkloadWriteTransaction(
+                dbContext,
+                new Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext(
+                    new DbContextOptionsBuilder<Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext>()
+                        .UseNpgsql(dbContext.Database.GetConnectionString()).Options,
+                    new Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsStoreOptions()),
+                NullLogger<Reeve.Infrastructure.Workloads.Consent.WorkloadWriteTransaction>.Instance), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
         return (service, dbContext);
     }
 

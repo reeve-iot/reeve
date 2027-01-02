@@ -211,7 +211,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             new CreatePluginInstanceRequest(TypeId, "Adapter", false, new Dictionary<string, string>()), CancellationToken.None);
 
         await instances.DidNotReceiveWithAnyArgs().StartInstanceAsync(default, default);
-        await enforcer.Received(1).MaterializeAsync(created.Id, Arg.Any<IReadOnlyDictionary<string, string?>>(), false, Arg.Any<CancellationToken>());
+        await enforcer.Received(1).MaterializeAsync(created.Id, Arg.Any<IReadOnlyDictionary<string, string?>>(), true, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -243,6 +243,9 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
         await using var db = CreateDb();
         var enforcer = Substitute.For<Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer>();
         enforcer.JudgeInstallAsync(TypeId, Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<CancellationToken>())
+            .Returns(new Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeResult(
+                Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.Materialized));
+        enforcer.MaterializeAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeResult(
                 Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.Materialized));
         var (service, _, _) = CreateService(db, enforcer: enforcer, lifecycle: Substitute.For<IWorkloadLifecycleService>());
@@ -420,7 +423,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             lifecycleWriter: new InMemoryLifecycleWriter(db),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: switchGate ?? NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert());
+            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
         return (service, source, settings);
     }
 
