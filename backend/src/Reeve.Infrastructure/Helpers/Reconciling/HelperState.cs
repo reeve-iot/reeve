@@ -21,7 +21,7 @@ public sealed class HelperState
         return new HelperState(helpers.ToFrozenDictionary(row => row.Id, row => new HelperRecord(
             row.Id, row.Name, row.AttachedDeviceId,
             dependencies.GetValueOrDefault(row.Id) ?? FrozenSet<string>.Empty,
-            row.ExpressionBody, row.DebounceMs, row.Type, row.ResultType, row.ConfigJson)), rows.Count);
+            row.ExpressionBody, row.DebounceMs, row.Type, row.ResultType, row.ConfigJson, row.DisplayName)), rows.Count);
     }
 }
 
@@ -34,7 +34,8 @@ internal sealed record HelperRecord(
     int DebounceMs = 0,
     HelperType Type = default,
     string? ResultType = null,
-    string ConfigJson = "{}");
+    string ConfigJson = "{}",
+    string DisplayName = "");
 
 internal sealed record HelperRow(
     Guid Id,
@@ -44,4 +45,5 @@ internal sealed record HelperRow(
     int DebounceMs = 0,
     HelperType Type = default,
     string? ResultType = null,
-    string ConfigJson = "{}");
+    string ConfigJson = "{}",
+    string DisplayName = "");

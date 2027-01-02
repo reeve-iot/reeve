@@ -63,6 +63,7 @@ internal static class HelperExpressionIds
     {
         var stored = new StringBuilder();
         var copied = 0;
+        var replaced = new List<HelperReplacedText>();
         foreach (var use in uses)
         {
             switch (TargetOf(use, devices))
@@ -71,16 +72,19 @@ internal static class HelperExpressionIds
                     break;
                 case Target.Becomes becomes:
                     stored.Append(expressionBody, copied, use.Start - copied).Append(becomes.Id.ToString("N"));
+                    replaced.Add(new HelperReplacedText(use.Start, use.Length, IdLength));
                     copied = use.Start + use.Length;
                     break;
                 case Target.Fault fault:
-                    return new HelperExpressionStorage.Refused(new HelperNamedReference(use.Device, use.Helper), fault.Reason);
+                    return new HelperExpressionStorage.Refused(new HelperNamedReference(use.Device, use.Helper), fault.Reason, use.Start);
                 case var target:
                     throw new InvalidOperationException($"Unknown storage target {target.GetType().Name}.");
             }
         }
 
-        return new HelperExpressionStorage.Stored(stored.Append(expressionBody, copied, expressionBody.Length - copied).ToString());
+        return new HelperExpressionStorage.Stored(
+            stored.Append(expressionBody, copied, expressionBody.Length - copied).ToString(),
+            replaced.Count == 0 ? null : replaced);
     }
 
     internal static string ReplaceDevice(string expressionBody, Guid fromId, Guid toId)

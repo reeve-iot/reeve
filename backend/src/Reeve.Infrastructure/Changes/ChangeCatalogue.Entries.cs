@@ -82,7 +82,7 @@ internal sealed partial class ChangeCatalogue
             .Owner(ChangeKind.Scene, e => e.SceneId),
         For<Helper>()
             .Group(
-                ConfigGroup.Helpers, e => e.Name, e => e.AttachedToLogicalDeviceId, e => e.ExpressionBody,
+                ConfigGroup.Helpers, e => e.Name, e => e.DisplayName, e => e.AttachedToLogicalDeviceId, e => e.ExpressionBody,
                 e => e.EvaluationDebounceMs, e => e.Type, e => e.ResultType, e => e.ConfigJson)
             .Own(
                 ChangeKind.Helper, e => e.ValueJson, e => e.ValueVersion, e => e.UpdatedAtUtc, e => e.LastEvaluationStatus,

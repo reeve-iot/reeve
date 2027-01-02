@@ -43,7 +43,9 @@ public sealed class HelperServiceTests : IAsyncDisposable
             requests ?? new RecordingHelperRequests(),
             treeCache ?? new HelperTypedTreeCache(),
             HelperContexts.Builder(_scopeFactory, _clock, HomeConfigs.Default),
-            _values);
+            _values,
+            HelperContexts.Devices(_scopeFactory),
+            HelperContexts.Helpers(_scopeFactory));
     }
 
     private readonly string _dbName = Guid.NewGuid().ToString();

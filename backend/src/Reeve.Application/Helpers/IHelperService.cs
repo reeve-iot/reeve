@@ -54,10 +54,30 @@ public abstract record HelperExpressionStorage
     {
     }
 
-    public sealed record Stored(string Body) : HelperExpressionStorage;
+    public sealed record Stored(string Body, IReadOnlyList<HelperReplacedText>? Replaced = null) : HelperExpressionStorage
+    {
+        public int TypedPosition(int storedPosition)
+        {
+            var shift = 0;
+            foreach (var replaced in Replaced ?? [])
+            {
+                var storedStart = replaced.Start + shift;
+                if (storedPosition < storedStart)
+                    break;
+                if (storedPosition < storedStart + replaced.StoredLength)
+                    return replaced.Start;
+                shift += replaced.StoredLength - replaced.TypedLength;
+            }
 
-    public sealed record Refused(HelperNamedReference Reference, HelperNameFault Fault) : HelperExpressionStorage;
+            return storedPosition - shift;
+        }
+    }
+
+    public sealed record Refused(HelperNamedReference Reference, HelperNameFault Fault, int? Position = null)
+        : HelperExpressionStorage;
 }
+
+public sealed record HelperReplacedText(int Start, int TypedLength, int StoredLength);
 
 public interface IHelperService
 {

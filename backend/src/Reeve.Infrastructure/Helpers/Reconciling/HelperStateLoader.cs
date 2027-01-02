@@ -23,7 +23,7 @@ internal static class HelperStateLoader
         db.Helpers.AsNoTracking().OrderBy(row => row.Id)
             .Select(row => new HelperRow(
                 row.Id, row.Name, row.AttachedToLogicalDeviceId, row.ExpressionBody, row.EvaluationDebounceMs, row.Type,
-                row.ResultType, row.ConfigJson))
+                row.ResultType, row.ConfigJson, row.DisplayName))
             .ToListAsync(cancellationToken);
 
     private static Task<List<(Guid HelperId, string Key)>> ReadDependenciesAsync(ReeveDbContext db, CancellationToken cancellationToken) =>

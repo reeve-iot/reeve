@@ -166,6 +166,34 @@ public sealed class HelpersControllerExpressionReadsTests
     }
 
     [Fact]
+    public async Task A_preview_gives_positions_in_the_typed_text()
+    {
+        Storing(Body, new HelperExpressionStorage.Stored("${device.def.light.isOn}", [new HelperReplacedText(9, 1, 3)]));
+        service.ReadsOfExpressionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new HelperExpressionReads.Devices([]));
+        preview.PreviewAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new HelperExpressionPreviewResult(false, null, null, new("broken", 20, null)));
+
+        var answer = await Controller().PreviewExpression(new PreviewHelperExpressionRequest(Body), CancellationToken.None);
+
+        var answered = answer.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PreviewHelperExpressionResponse>().Subject;
+        answered.Error!.Position.Should().Be(18);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(null)]
+    public async Task A_preview_of_an_unknown_name_points_where_the_name_starts_if_it_is_known(int? start)
+    {
+        Storing(Body, new HelperExpressionStorage.Refused(new HelperNamedReference("abc", null), HelperNameFault.None, start));
+
+        var answer = await Controller().PreviewExpression(new PreviewHelperExpressionRequest(Body), CancellationToken.None);
+
+        answer.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PreviewHelperExpressionResponse>()
+            .Which.Error!.Position.Should().Be(start);
+    }
+
+    [Fact]
     public async Task An_update_is_saved_and_checked_in_the_stored_form()
     {
         Stored("${device.abc.sensor.temperature}", deviceExists: true);

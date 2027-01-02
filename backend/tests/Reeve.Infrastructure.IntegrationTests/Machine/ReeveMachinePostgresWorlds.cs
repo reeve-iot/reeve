@@ -197,5 +197,7 @@ internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, st
                 new NoOpHelperEvaluationRequests(),
                 new HelperTypedTreeCache(),
                 HelperContexts.Builder(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)), provider.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(), HomeConfigs.Default),
-                new FakeLiveHelperValues(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)))));
+                new FakeLiveHelperValues(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName))),
+                HelperContexts.Devices(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName))),
+                HelperContexts.Helpers(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)))));
 }

@@ -2,9 +2,12 @@ using System.Security.Claims;
 using Reeve.Application.Automations;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Authorization;
+using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Helpers;
@@ -16,53 +19,52 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authorizationService;
     private readonly ICurrentUserAccessor currentUserAccessor;
+    private readonly IConfigView<DeviceState> deviceState;
+    private readonly IConfigView<HelperState> helperState;
 
     public HelperExpressionSchemaProvider(
         ReeveDbContext db,
         IAuthorizationService authorizationService,
-        ICurrentUserAccessor currentUserAccessor)
+        ICurrentUserAccessor currentUserAccessor,
+        IConfigView<DeviceState> deviceState,
+        IConfigView<HelperState> helperState)
     {
         this.db = db;
         this.authorizationService = authorizationService;
         this.currentUserAccessor = currentUserAccessor;
+        this.deviceState = deviceState;
+        this.helperState = helperState;
     }
 
     public async Task<IReadOnlyList<ExpressionContextSchemaNode>> GetHelperSchemaAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
-        var liveDevices = await db.LogicalDevices
-            .AsNoTracking()
-            .Where(d => d.RetiredAtUtc == null)
-            .Select(d => new { d.Id, d.FriendlyName })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var helpers = await db.Helpers
-            .AsNoTracking()
-            .OrderBy(h => h.Name)
+        var liveDevices = deviceState.Current.Devices.Values.Where(d => d.RetiredAtUtc is null).ToList();
+        var helpers = helperState.Current.Helpers.Values
+            .OrderBy(h => h.Name, StringComparer.Ordinal)
             .ThenBy(h => h.Id)
-            .Select(h => new HelperRow(h.Id, h.Name, h.DisplayName, h.Type, h.ResultType, h.AttachedToLogicalDeviceId))
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+            .Select(h => new OfferedHelper(h.Id, h.Name, h.DisplayName, h.Type, h.ResultType, h.AttachedDeviceId))
+            .ToList();
         var lookup = new HelperNameLookup(
             liveDevices.Select(d => d.Id),
             helpers.Select(h => (h.Id, h.Name, h.DeviceId)));
         var bearers = liveDevices.ToLookup(d => d.FriendlyName, d => d.Id, StringComparer.Ordinal);
 
-        var devices = await ReadDevicesAsync(userId, bearers, cancellationToken);
+        var offered = await ReadDevicesAsync(userId, bearers, cancellationToken);
         return
         [
             new ExpressionContextSchemaNode("device", NamespaceNodeKind,
-                [.. devices.Select(device => device.Node(NamespaceNodeKind, BuildPropertyNodes(device.Reading)))])
+                [.. offered.Select(device => device.Node(NamespaceNodeKind, BuildPropertyNodes(device.Reading)))])
             {
                 Description = "One canonical property of a device, addressed by its id or name and its capability key.",
             },
             new ExpressionContextSchemaNode("deviceRaw", NamespaceNodeKind,
-                [.. devices.Select(device => device.Node("Json?", null))])
+                [.. offered.Select(device => device.Node("Json?", null))])
             {
                 Description = "A device's raw vendor payload, JSON read through jsonPath or jsonPathText.",
             },
-            new ExpressionContextSchemaNode("helper", NamespaceNodeKind, BuildHelperNodes(helpers, lookup, devices))
+            new ExpressionContextSchemaNode("helper", NamespaceNodeKind, BuildHelperNodes(helpers, lookup, offered))
             {
                 Description = "The current value of another helper. Circular references are refused on save.",
             },
@@ -70,7 +72,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         ];
     }
 
-    private sealed record HelperRow(
+    private sealed record OfferedHelper(
         Guid Id, string Name, string DisplayName, HelperType Type, string? ResultType, Guid? DeviceId);
 
     private sealed record OfferedDevice(Guid Id, string Written, string Label, string? Room, HelperDeviceReading Reading)
@@ -168,7 +170,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         room is null ? displayName : $"{displayName} — {room}";
 
     private static IReadOnlyList<ExpressionContextSchemaNode>? BuildHelperNodes(
-        IReadOnlyList<HelperRow> helpers,
+        IReadOnlyList<OfferedHelper> helpers,
         HelperNameLookup lookup,
         IReadOnlyList<OfferedDevice> devices)
     {

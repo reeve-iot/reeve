@@ -31,6 +31,10 @@ internal static class HelperContexts
             Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()));
     }
 
+    public static IConfigView<DeviceState> Devices(IServiceScopeFactory scopes) => new StoredDeviceView(scopes);
+
+    public static IConfigView<HelperState> Helpers(IServiceScopeFactory scopes) => new StoredHelperView(scopes);
+
     public static HelperResolver Resolver(
         IServiceScopeFactory scopes,
         ILiveHelperValues? values = null,
@@ -77,6 +81,26 @@ internal static class HelperContexts
                 device.FailoverPolicy,
                 device.CriticalCapabilityKeysJson,
                 device.FreshnessTtlSecondsOverride))]);
+        }
+    }
+
+    private sealed class StoredHelperView(IServiceScopeFactory scopes) : IConfigView<HelperState>
+    {
+        public event Action? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public HelperState? TryGet()
+        {
+            using var scope = scopes.CreateScope();
+            var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            return HelperState.Load(
+                [.. database.Helpers.AsNoTracking().AsEnumerable().Select(helper => new HelperRow(
+                    helper.Id, helper.Name, helper.AttachedToLogicalDeviceId, Type: helper.Type,
+                    ResultType: helper.ResultType, DisplayName: helper.DisplayName))],
+                []);
         }
     }
 }

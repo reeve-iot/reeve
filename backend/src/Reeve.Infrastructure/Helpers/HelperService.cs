@@ -1,22 +1,25 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
-using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Application.Auditing;
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Expressions;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Expressions;
 
 namespace Reeve.Infrastructure.Helpers;
 
@@ -44,6 +47,8 @@ public sealed partial class HelperService : IHelperService
     private readonly HelperTypedTreeCache _treeCache;
     private readonly HelperEvaluationContextBuilder _contextBuilder;
     private readonly ILiveHelperValues _values;
+    private readonly IConfigView<DeviceState> _devices;
+    private readonly IConfigView<HelperState> _helpers;
 
     public HelperService(
         IServiceScopeFactory scopeFactory,
@@ -54,7 +59,9 @@ public sealed partial class HelperService : IHelperService
         IHelperEvaluationRequests evaluationRequests,
         HelperTypedTreeCache treeCache,
         HelperEvaluationContextBuilder contextBuilder,
-        ILiveHelperValues values)
+        ILiveHelperValues values,
+        IConfigView<DeviceState> devices,
+        IConfigView<HelperState> helpers)
     {
         this.scopeFactory = scopeFactory;
         this.stateFeed = stateFeed;
@@ -65,6 +72,8 @@ public sealed partial class HelperService : IHelperService
         _treeCache = treeCache;
         _contextBuilder = contextBuilder;
         _values = values;
+        _devices = devices;
+        _helpers = helpers;
     }
 
     public async Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken)
@@ -633,12 +642,7 @@ public sealed partial class HelperService : IHelperService
         if (uses.Count == 0)
             return new HelperExpressionStorage.Stored(expressionBody);
 
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var devices = await dbContext.LogicalDevices.AsNoTracking()
-            .Where(device => device.RetiredAtUtc == null)
-            .Select(device => new { device.Id, device.FriendlyName })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var devices = LiveDevices();
         var segments = uses.Select(use => use.Device).ToHashSet(StringComparer.Ordinal);
         var ids = segments.Select(HelperIdSegment.Of).OfType<Guid>().ToHashSet();
         var candidates = devices
@@ -650,36 +654,29 @@ public sealed partial class HelperService : IHelperService
             : await visible(candidates, cancellationToken).ConfigureAwait(false);
         var attached = shown.Count == 0 || uses.All(use => use.Helper is null)
             ? []
-            : await dbContext.Helpers.AsNoTracking()
-                .Where(helper => helper.AttachedToLogicalDeviceId != null && shown.Contains(helper.AttachedToLogicalDeviceId.Value))
-                .Select(helper => new { helper.Id, helper.Name, DeviceId = helper.AttachedToLogicalDeviceId!.Value })
-                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            : _helpers.Current.Helpers.Values
+                .Where(helper => helper.AttachedDeviceId is { } owner && shown.Contains(owner))
+                .ToList();
 
         return HelperExpressionIds.Store(expressionBody, uses, new HelperStorageDevices(
             devices.Select(device => device.Id).ToHashSet(),
             shown,
             devices.Where(device => shown.Contains(device.Id))
                 .ToLookup(device => device.FriendlyName, device => device.Id, StringComparer.Ordinal),
-            attached.ToLookup(helper => (helper.DeviceId, helper.Name), helper => helper.Id)));
+            attached.ToLookup(helper => (helper.AttachedDeviceId!.Value, helper.Name), helper => helper.Id)));
     }
 
-    public async Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken)
+    public Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken) =>
+        Task.FromResult(ReadsOf(ReferencesIn(expressionBody)));
+
+    private HelperExpressionReads ReadsOf(IReadOnlyList<HelperReference> references)
     {
-        var references = ReferencesIn(expressionBody);
         if (references.Count == 0)
             return new HelperExpressionReads.Devices([]);
 
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var devices = await dbContext.LogicalDevices.AsNoTracking()
-            .Where(device => device.RetiredAtUtc == null)
-            .Select(device => device.Id)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var helpers = await dbContext.Helpers.AsNoTracking()
-            .Select(helper => new { helper.Id, helper.Name, helper.AttachedToLogicalDeviceId })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
         var lookup = new HelperNameLookup(
-            devices, helpers.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
+            LiveDevices().Select(device => device.Id),
+            _helpers.Current.Helpers.Values.Select(helper => (helper.Id, helper.Name, helper.AttachedDeviceId)));
 
         var read = new HashSet<Guid>();
         foreach (var reference in references)
@@ -691,6 +688,9 @@ public sealed partial class HelperService : IHelperService
 
         return new HelperExpressionReads.Devices(read);
     }
+
+    private List<DeviceRecord> LiveDevices() =>
+        _devices.Current.Devices.Values.Where(device => device.RetiredAtUtc is null).ToList();
 
     private List<HelperReference> ReferencesIn(string expressionBody)
     {
