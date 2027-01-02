@@ -1,19 +1,20 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
+using Reeve.Application.Administration;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Locations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Npgsql;
 using Reeve.Infrastructure.Automations.Fires;
-using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.Automations.Reconciling;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using System.Text.Json;
 
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
@@ -263,7 +264,7 @@ public sealed class LocationService(
 
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveNewReporterAsync(userId, cancellationToken);
             return (logicalDevice, true);
         }
         catch (DbUpdateException insertRace) when (insertRace.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
@@ -291,6 +292,18 @@ public sealed class LocationService(
 
             return (logicalDevice, false);
         }
+    }
+
+    private async Task SaveNewReporterAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if (!await UserRows.LockForReferenceAsync(dbContext, userId, cancellationToken))
+        {
+            throw new UserNotFoundException(userId);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(CancellationToken.None);
     }
 
     private async Task<string> ReporterDeviceDisplayNameAsync(Guid userId, UpdateUserLocationRequest request, CancellationToken cancellationToken)
