@@ -89,17 +89,4 @@ public sealed class DeviceModelRevalidator(
         }
         return reference.ButtonIndex.HasValue && changedKeys.Any(key => key.EndsWith(".channels", StringComparison.OrdinalIgnoreCase));
     }
-
-    public async Task RevalidateObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken) =>
-        await store.SettleObjectsAsync([new FindingObject(objectType, objectId)],
-            token => ReadReferencesAsync(objectType, objectId, token), clock.UtcNow, cancellationToken);
-
-    private async Task<IReadOnlyList<DeviceReference>> ReadReferencesAsync(string objectType, Guid objectId,
-        CancellationToken cancellationToken)
-    {
-        var references = new List<DeviceReference>();
-        foreach (var source in sources.Where(source => source.ObjectType == objectType))
-            references.AddRange(await source.ReadForObjectsAsync([objectId], cancellationToken));
-        return references;
-    }
 }

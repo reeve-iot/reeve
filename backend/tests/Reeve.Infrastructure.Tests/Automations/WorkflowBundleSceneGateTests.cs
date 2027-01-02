@@ -24,7 +24,7 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).UseDistinctTransactions().Options);
     private readonly ISceneService scenes = Substitute.For<ISceneService>();
-    private readonly Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator revalidator = Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>();
+    private readonly Reeve.Application.Devices.ModelFindings.IObjectFindings findings = Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>();
     private readonly WorkflowBundleService sut;
 
     public WorkflowBundleSceneGateTests()
@@ -32,7 +32,7 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         sut = new WorkflowBundleService(db, db.WorkflowStore(), clock, Substitute.For<IWorkflowService>(), draftPublisher: new WorkflowDraftPublisher(null!, null!, null!, null!),
-            modelRevalidator: revalidator,
+            findings: findings,
             secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), DeploymentCapabilities.All, scenes, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 
@@ -56,7 +56,7 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
     }
 
     [Fact]
-    public async Task A_bundle_of_scenes_is_stored_with_mapped_devices_and_the_chosen_names_and_each_scene_is_revalidated()
+    public async Task A_bundle_of_scenes_is_stored_with_mapped_devices_and_the_chosen_names_and_their_findings_are_settled_together()
     {
         var exported = Guid.NewGuid();
         var mapped = Guid.NewGuid();
@@ -71,7 +71,9 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
         stored.Name.Should().Be("Bedtime");
         stored.CreatedByUserId.Should().Be(importer);
         stored.DeviceActions.Should().ContainSingle().Which.LogicalDeviceId.Should().Be(mapped);
-        await revalidator.Received(1).RevalidateObjectAsync("scene", sceneId, Arg.Any<CancellationToken>());
+        await findings.Received(1).SettleAsync(
+            Arg.Is<IReadOnlyCollection<Reeve.Application.Devices.ModelFindings.FindingObject>>(objects => objects.Single().ObjectId == sceneId),
+            Arg.Any<IReadOnlyCollection<Reeve.Application.Devices.ModelFindings.DeviceReference>>(), Now, Arg.Any<CancellationToken>());
     }
 
     [Fact]

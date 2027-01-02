@@ -136,6 +136,11 @@ public sealed class BabyMonitorProfile
             }
         }
 
+        if (Holds(name, soundClasses, settings))
+        {
+            return;
+        }
+
         Name = name;
         CameraDeviceId = settings.CameraDeviceId;
         SoundClasses = soundClasses;
@@ -150,6 +155,14 @@ public sealed class BabyMonitorProfile
         Version++;
         UpdatedAtUtc = nowUtc;
     }
+
+    private bool Holds(string name, string[] soundClasses, BabyMonitorProfileSettings settings) =>
+        (Name, CameraDeviceId, SoundSensitivity, SoundOverrideCount, SoundOverrideWindowSeconds, SoundOverrideMinConfidence,
+            MotionEnabled, MotionMinSeconds, QuietMinutes, ReminderMinutes)
+        == (name, settings.CameraDeviceId, settings.SoundSensitivity, settings.SoundOverride?.Count, settings.SoundOverride?.WindowSeconds,
+            settings.SoundOverride?.MinConfidence, settings.MotionEnabled, settings.MotionMinSeconds, settings.QuietMinutes,
+            settings.ReminderMinutes)
+        && SoundClasses.SequenceEqual(soundClasses);
 
     public BabyMonitorMembershipChange SetMembers(IEnumerable<Guid> userIds)
     {

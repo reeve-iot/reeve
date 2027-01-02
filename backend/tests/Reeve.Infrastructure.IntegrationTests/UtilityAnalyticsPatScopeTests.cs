@@ -96,7 +96,7 @@ public sealed class UtilityAnalyticsPatScopeTests
 
         var service = new UtilityMeterService(
             dbContext, clock, TestAccessContexts.Create(dbContext, authz, accessor),
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             new PluginDeletionMeterSourceGuard(dbContext),
             Substitute.For<Reeve.Application.Devices.IDeviceService>());
         return (service, accessor, user);

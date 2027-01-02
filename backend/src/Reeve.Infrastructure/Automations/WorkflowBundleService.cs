@@ -15,6 +15,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Serialization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Scenes;
 
 using ReeveWorkflow.Abstractions;
@@ -29,7 +30,7 @@ public sealed partial class WorkflowBundleService(
     ISystemClock clock,
     IWorkflowService workflowService,
     WorkflowDraftPublisher draftPublisher,
-    IDeviceModelRevalidator modelRevalidator,
+    IObjectFindings findings,
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets secrets,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities,
     Reeve.Application.Scenes.ISceneService sceneService,
@@ -297,6 +298,7 @@ public sealed partial class WorkflowBundleService(
 
         await using (var tx = await db.Database.BeginTransactionAsync(cancellationToken))
         {
+            await findings.LockAsync(cancellationToken);
             using (BundleImportedWorkflows.Begin(sourceIds, copiesBySourceId.Values))
             {
                 foreach (var slug in CalleesFirst(importRequest.Manifest, importRequest.Workflows, sourceIdsBySlug))
@@ -348,6 +350,7 @@ public sealed partial class WorkflowBundleService(
                 throw new DuplicateResourceException(SceneService.SceneNameTakenMessage, ex);
             }
 
+            await SettleScenesAsync(importedSceneIds, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
 
@@ -363,10 +366,12 @@ public sealed partial class WorkflowBundleService(
                 DroppedSecrets = importedById[publication.WorkflowId].DroppedSecrets,
             })
             .ToList();
-        foreach (var sceneId in importedSceneIds)
-            await modelRevalidator.RevalidateObjectAsync("scene", sceneId, cancellationToken);
         return new BundleBulkImportResult(importedWorkflowIds, importedSceneIds, publications);
     }
+
+    private async Task SettleScenesAsync(IReadOnlyCollection<Guid> sceneIds, CancellationToken cancellationToken) =>
+        await findings.SettleAsync([.. sceneIds.Select(id => new FindingObject(SceneService.SceneObjectKind, id))],
+            await new SceneActionReferenceSource(db).ReadForObjectsAsync(sceneIds, cancellationToken), clock.UtcNow, cancellationToken);
 
     private static string OverriddenName(IReadOnlyDictionary<string, string>? overrides, string slug, string fallback) =>
         overrides?.TryGetValue(slug, out var overriddenName) == true

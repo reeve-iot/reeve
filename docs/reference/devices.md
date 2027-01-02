@@ -293,10 +293,9 @@ Messages name the channel's number and label: `Channel 3 (Kitchen light) of devi
 | Save or delete of an automation, scene, workflow, meter, profile or channel label | That object |
 | Publish, rollback or delete of a workflow | The workflow, the automations bound to it, and every workflow that calls it |
 
-An automation or a scene is scanned in the transaction that saves or deletes it, so a failure there refuses the save. A
-save that changes nothing is not scanned, nor is one that leaves a scene's action list, or an automation's triggers, inputs
-and workflow, as they were. For the other objects the data is committed before the scan. A failed scan is logged and the
-save stands; the next save or model event retries.
+The object is scanned in the transaction that saves or deletes it, so a failure there refuses the save. A save that
+changes nothing is not scanned, nor is one that leaves a scene's action list, an automation's triggers, inputs and
+workflow, or a device's channel labels as they were.
 
 Discovery, redescribe and capabilities-changed reports commit the new descriptor, a model event and a revalidation job in one transaction. An unchanged report creates neither. A new source on an existing device, or a source removed from a device that survives, also records an event and a scan.
 

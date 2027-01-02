@@ -10,8 +10,6 @@ public interface IDeviceModelFindingStore
     Task<DeviceModelReconcileResult> ReconcileDeviceAsync(Guid deviceId,
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
         Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken);
-    Task<IReadOnlyList<HoldChange>> SettleObjectsAsync(IReadOnlyCollection<FindingObject> objects,
-        Func<CancellationToken, Task<IReadOnlyList<DeviceReference>>> read, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 public sealed record DeviceModelReconcileResult(IReadOnlyList<HoldChange> Changes);

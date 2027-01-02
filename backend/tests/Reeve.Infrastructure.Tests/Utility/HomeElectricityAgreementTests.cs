@@ -492,7 +492,7 @@ public sealed class HomeElectricityAgreementTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(From);
         return new UtilityMeterService(_dbContext, clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()),
-            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IMeterSourceWriteGuard>(), _deviceService);
+            Substitute.For<IObjectFindings>(), Substitute.For<IMeterSourceWriteGuard>(), _deviceService);
     }
 
     private static UtilityAggregationRequest Request() =>

@@ -749,7 +749,7 @@ public sealed class WorkflowServiceTests
         var events = new RecordedEvents();
         await using var delivery = TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}", ensureFresh: false);
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock);
-        await revalidator.RevalidateObjectAsync("workflow", workflow.Id, CancellationToken.None);
+        await revalidator.RevalidateDeviceAsync(device, Reeve.Application.Devices.ModelFindings.RevalidationMode.Structural, null, null, CancellationToken.None);
         (await RunsAsync(db, automationId)).Should().BeFalse();
         await events.DeliverAsync(delivery, _clock.UtcNow);
         events.Clear();
