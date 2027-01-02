@@ -181,6 +181,63 @@ describe('one entry per device', () => {
     })
   })
 
+  it('reads a device again for a push of a source its copy does not know, and does not apply the push', async () => {
+    backend.details.set(lamp, detail(lamp, { activeSourceId: main }))
+    await queryClient.query(deviceQueryOptions(lamp))
+    const single = held(() => [detail(lamp, { activeSourceId: backup, canonicalState: on })])
+    server.use(http.get('/api/devices/bulk', single.resolve))
+    renderHook(() => useDataHub())
+
+    push('deviceStateChanged', { ...statePush(lamp, '2026-08-17T11:00:00Z'), deviceSourceId: backup })
+    expect(cachedDevice(queryClient, lamp)).toMatchObject({ activeSourceId: main, canonicalState: off })
+    single.release()
+
+    await waitFor(() =>
+      expect(cachedDevice(queryClient, lamp)).toMatchObject({ activeSourceId: backup, canonicalState: on }),
+    )
+  })
+
+  it('reads a device once more when the push of the new source came during a read of the old one', async () => {
+    backend.details.set(lamp, detail(lamp, { activeSourceId: main }))
+    await queryClient.query(deviceQueryOptions(lamp))
+    const answers = [detail(lamp, { activeSourceId: main }), detail(lamp, { activeSourceId: backup, canonicalState: on })]
+    let reads = 0
+    const first = held(() => [answers[0]])
+    server.use(
+      http.get('/api/devices/bulk', () => {
+        reads += 1
+        return reads === 1 ? first.resolve() : HttpResponse.json([answers[1]])
+      }),
+    )
+    renderHook(() => useDataHub())
+    const read = queryClient.query({ ...deviceQueryOptions(lamp), staleTime: 0 })
+
+    push('deviceStateChanged', { ...statePush(lamp, '2026-08-17T11:00:00Z'), deviceSourceId: backup })
+    first.release()
+    await read
+
+    await waitFor(() => expect(cachedDevice(queryClient, lamp)).toMatchObject({ activeSourceId: backup }))
+    await settleQueries(queryClient)
+    expect(reads).toBe(2)
+  })
+
+  it('reads a device whose last read failed again on a push of the new source', async () => {
+    backend.details.set(lamp, detail(lamp, { activeSourceId: main }))
+    await queryClient.query(deviceQueryOptions(lamp))
+    server.use(http.get('/api/devices/bulk', () => new HttpResponse(null, { status: 500 })))
+    renderHook(() => useDataHub())
+    await queryClient.query({ ...deviceQueryOptions(lamp), staleTime: 0, retry: false }).catch(() => undefined)
+    const single = held(() => [detail(lamp, { activeSourceId: backup, canonicalState: on })])
+    server.use(http.get('/api/devices/bulk', single.resolve))
+
+    push('deviceStateChanged', { ...statePush(lamp, '2026-08-17T11:00:00Z'), deviceSourceId: backup })
+    expect(queryClient.getQueryState(queryKeys.typedDevice(lamp))?.error).not.toBeNull()
+    single.release()
+
+    await waitFor(() => expect(cachedDevice(queryClient, lamp)).toMatchObject({ activeSourceId: backup }))
+    expect(queryClient.getQueryState(queryKeys.typedDevice(lamp))?.status).toBe('success')
+  })
+
   it('shows a new name while the device keeps pushing', async () => {
     const { result } = renderHook(() => useDevices(), { wrapper })
     await waitFor(() => expect(result.current.data?.[0]?.friendlyName).toBe('Lamp'))

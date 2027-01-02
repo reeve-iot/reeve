@@ -1394,6 +1394,15 @@ internal sealed class TimerObservingClock : FakeTimeProvider
     private readonly ConcurrentQueue<TimeSpan> armed = new();
     private readonly ActivitySignal activity = new();
 
+    public TimerObservingClock()
+    {
+    }
+
+    public TimerObservingClock(DateTimeOffset start)
+        : base(start)
+    {
+    }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = base.CreateTimer(callback, state, dueTime, period);

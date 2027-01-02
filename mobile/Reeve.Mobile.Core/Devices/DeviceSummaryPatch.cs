@@ -31,6 +31,13 @@ public static class DeviceSummaryPatch
         return activeSourceId is { } held && e.DeviceSourceId is { } spoken && held != spoken;
     }
 
+    public static bool BringsBackWithoutValues(Guid? activeSourceId, DeviceAvailabilityChangedEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+
+        return activeSourceId is null && string.Equals(e.Availability, "Online", StringComparison.Ordinal);
+    }
+
     public static TypedDeviceSummaryResponse Apply(TypedDeviceSummaryResponse cached, DeviceAvailabilityChangedEvent e)
     {
         ArgumentNullException.ThrowIfNull(cached);

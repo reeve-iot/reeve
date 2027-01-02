@@ -44,11 +44,16 @@ descriptor.
 
 ### A switch of the active source
 
-Browsers and phones learn a switch from [`changed`](../reference/signalr.md#what-changed), which names the device:
-the write that switches is a change of the device or of one of its sources. They read the device again and take the
-values of the new source with their age, silence and freshness, also when those are older than the values they held.
-No values are pushed for a switch. A read names its active source, and a client drops a `deviceStateChanged` of any
-other source, so a late message of the source that lost puts nothing back.
+Browsers and phones learn a switch between the sources of a device from
+[`changed`](../reference/signalr.md#what-changed): the device records its new active source, so `changed` names it. They
+read the device again and take the values of the new source with their age, silence and freshness, also when those are
+older than the values they held. No values are pushed for a switch. A read names its active source. A
+`deviceStateChanged` of any other source shows that the held copy is old: it is not applied, and the device is read
+again.
+
+A device whose only source comes back keeps the source on record, so `changed` does not name it. The Android app reads it
+again when `deviceAvailabilityChanged` brings back a device it holds no active source for. Many that come back together,
+as after a plugin restart, are read with one read of the list.
 
 `IActiveSourceSwitches` tells the rest, once and after the commit. A plugin's report, discovery or removal, the host
 recording or lifting an [outage](#a-down-plugin-instance-holds-its-sources-offline), and an operator changing the order
@@ -494,10 +499,9 @@ written as telemetry.
 - **A pushed state follows the same rules as a read.** The [state messages](../reference/signalr.md#device-state)
   take the label from the time the source was last heard and "silent" from its last state report, never from the time
   the device claims for its reading. They differ from a read in five ways:
-  - Only a switch of the active source asks about the adapter session. A read can answer "stale" for a lost session
-    without any message.
-  - After a switch, or a new declaration of the active source, the capture time is the time of that change, because
-    clients order by it. A read gives the state's own time.
+  - No message asks about the adapter session. A read can answer "stale" for a lost session without any message.
+  - After a new declaration of the active source, the capture time is the time of that change, because clients order by
+    it. A read gives the state's own time.
   - The last-heard time of a message is never empty. A source with no state carries the time of the message, with the
     label "unknown".
   - A location source sends a message only when the presence changes, so a repeated location report moves the

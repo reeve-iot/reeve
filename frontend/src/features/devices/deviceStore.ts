@@ -82,8 +82,8 @@ export function writeDevice(query: Query<Device>, next: Device): void {
     return
   }
   const shared = replaceEqualDeep(current, next)
+  if (shared === current) return
   const recovered = query.state.status === 'error' && next.details !== undefined
-  if (shared === current && !recovered) return
   query.setState(recovered ? { data: shared, error: null, status: 'success' } : { data: shared })
 }
 

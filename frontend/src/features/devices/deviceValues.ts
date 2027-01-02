@@ -46,6 +46,10 @@ function fromAnotherSource(device: Device, event: DeviceStateChangedEvent): bool
   return Boolean(device.activeSourceId && event.deviceSourceId && device.activeSourceId !== event.deviceSourceId)
 }
 
+function readAgain(deviceId: string): void {
+  void queryClient.refetchQueries({ queryKey: queryKeys.typedDevice(deviceId), exact: true }, { cancelRefetch: false })
+}
+
 function updatePhysicalDeviceList(
   deviceSourceId: string,
   update: (source: PhysicalDeviceSummaryResponse) => PhysicalDeviceSummaryResponse,
@@ -188,7 +192,10 @@ export function attachDeviceValues(connection: HubConnection, updateDiagnostics:
     })
     recordTestSignalREvent(event.deviceId)
     patchDevice(queryClient, event.deviceId, (device) => {
-      if (fromAnotherSource(device, event)) return device
+      if (fromAnotherSource(device, event)) {
+        readAgain(event.deviceId)
+        return device
+      }
       if (isOlder(event.capturedAtUtc, device.capturedAtUtc)) {
         return typeof event.silent === 'boolean' ? { ...device, silent: event.silent } : device
       }

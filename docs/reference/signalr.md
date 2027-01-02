@@ -164,8 +164,12 @@ and when its type, silence window or sources change. A client applies `silent` f
 differ.
 
 A switch of the active source sends no values. A client reads the device again on `changed` and takes what the read
-answers, also when it is older than what it held. The read names the active source in `activeSourceId`, and a client
-ignores a `deviceStateChanged` whose `deviceSourceId` is another one.
+answers, also when it is older than what it held. The read names the active source in `activeSourceId`. A
+`deviceStateChanged` whose `deviceSourceId` is another one shows that the client's copy is old: the client does not
+apply it and reads the device again, one read at a time for each device.
+
+A device whose only source comes back keeps the source on record, so `changed` does not name it. A client that holds no
+`activeSourceId` for it reads it again when `deviceAvailabilityChanged` brings it back.
 
 An Android app released before it follows `changed` gets no message about a definition. It shows a changed device
 type, capability, channel name or critical flag at its next read of the device, or of the device list, which it makes

@@ -15,6 +15,8 @@ public sealed class DeviceList : IDisposable
 
     public static readonly TimeSpan FetchLimit = TimeSpan.FromSeconds(30);
 
+    public static readonly TimeSpan ReturnsGatheredFor = TimeSpan.FromSeconds(1);
+
     private readonly IReeveApiClient apiClient;
     private readonly ISessionService sessionService;
     private readonly IDeviceUpdatesClient updatesClient;
@@ -33,6 +35,8 @@ public sealed class DeviceList : IDisposable
     private int timesForgotten;
     private long staleSince;
     private readonly Dictionary<Guid, long> readFrom = [];
+    private readonly Dictionary<Guid, bool> oldCopies = [];
+    private readonly HashSet<Guid> returned = [];
 
     public DeviceList(
         IReeveApiClient apiClient,
@@ -153,6 +157,8 @@ public sealed class DeviceList : IDisposable
             heldFor = null;
             log.Clear();
             readFrom.Clear();
+            oldCopies.Clear();
+            returned.Clear();
             timesForgotten++;
             Volatile.Write(ref snapshot, new DeviceListSnapshot.Empty());
             if (!held && abandoned is null)
@@ -318,11 +324,96 @@ public sealed class DeviceList : IDisposable
             : ReferenceEquals(stream, held.Stream);
     }
 
-    private void OnStateChanged(DeviceStateChangedEvent e) =>
+    private void OnStateChanged(DeviceStateChangedEvent e)
+    {
+        var old = Current.Find(e.DeviceId) is { } held
+            && DeviceSummaryPatch.SpokenByAnotherSource(held.Summary.ActiveSourceId, e);
         Change(e.DeviceId, entry => entry with { Summary = DeviceSummaryPatch.Apply(entry.Summary, e) }, fromServer: true);
+        if (old)
+        {
+            _ = ReadOldCopyAsync(e.DeviceId);
+        }
+    }
 
-    private void OnAvailabilityChanged(DeviceAvailabilityChangedEvent e) =>
+    private void OnAvailabilityChanged(DeviceAvailabilityChangedEvent e)
+    {
+        var back = Current.Find(e.DeviceId) is { } held
+            && DeviceSummaryPatch.BringsBackWithoutValues(held.Summary.ActiveSourceId, e);
         Change(e.DeviceId, entry => entry with { Summary = DeviceSummaryPatch.Apply(entry.Summary, e) }, fromServer: true);
+        if (back)
+        {
+            GatherReturn(e.DeviceId);
+        }
+    }
+
+    private void GatherReturn(Guid deviceId)
+    {
+        lock (gate)
+        {
+            if (!returned.Add(deviceId) || returned.Count > 1)
+            {
+                return;
+            }
+        }
+
+        _ = ReadReturnedAsync();
+    }
+
+    private async Task ReadReturnedAsync()
+    {
+        await Task.Delay(ReturnsGatheredFor, timeProvider).ConfigureAwait(false);
+        Guid[] gathered;
+        lock (gate)
+        {
+            gathered = [.. returned];
+            returned.Clear();
+        }
+
+        if (gathered.Length > MostReadOneByOne)
+        {
+            ReadAgain();
+            return;
+        }
+
+        foreach (var deviceId in gathered)
+        {
+            _ = ReadOldCopyAsync(deviceId);
+        }
+    }
+
+    private async Task ReadOldCopyAsync(Guid deviceId)
+    {
+        lock (gate)
+        {
+            var underWay = oldCopies.ContainsKey(deviceId);
+            oldCopies[deviceId] = underWay;
+            if (underWay)
+            {
+                return;
+            }
+        }
+
+        do
+        {
+            await ReadChangedAsync(deviceId).ConfigureAwait(false);
+        }
+        while (AskedAgain(deviceId));
+    }
+
+    private bool AskedAgain(Guid deviceId)
+    {
+        lock (gate)
+        {
+            if (oldCopies.GetValueOrDefault(deviceId))
+            {
+                oldCopies[deviceId] = false;
+                return true;
+            }
+
+            oldCopies.Remove(deviceId);
+            return false;
+        }
+    }
 
     private void OnDataChanged(ServerChanges changes)
     {
