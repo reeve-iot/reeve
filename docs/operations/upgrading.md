@@ -85,6 +85,19 @@ The first cleanup of run history after the upgrade removes the values from every
 [`Workflow:ExecutionHistory:ValueRetentionDays`](configuration.md#automation-run-history) ago (one day unless you set
 it). Set it before the new release starts to keep them longer. Neither step can be undone.
 
+### Workflows that read a helper of a device by name
+
+The upgrade from 1.7.4 turns the names in helper expressions into ids. It does not change workflows. A workflow that
+reads `${helper.<device>.<helper>}` no longer compiles, so it does not start, and neither does a workflow that calls
+it. No alert is raised. Each refused start leaves a **Failed** run in the history of the workflow, with the reason and
+the expression it could not read. A run that is waiting during the upgrade ends **Failed** with
+`run_image_program_mismatch` when it resumes. `--compilation-sweep` lists the affected workflows
+([what happens on its own](#what-happens-on-its-own)).
+
+Edit each of them and read the helper by its id, `${helper.<helper id>}`. To find the id, open *Automations* ›
+*Helpers*, choose *Create helper*, set the type to `ExpressionDerived`, pick the helper with *Insert value*, copy what
+it wrote and close the dialog without saving.
+
 ### Plugin signatures move to ML-DSA-65
 
 This release verifies plugin signatures with ML-DSA-65 only. It is a full stop: builds one release back read the key columns the migration drops and replaces, and the fields renamed from `publicKeyEd25519` to `publicKeyMlDsa65` (the repository REST contracts, a resource index's publisher block) carry the new name, which an older build does not read. A `Managed:TrustedKeys` entry keeps its `Key` setting, whose value must now be an ML-DSA-65 key. Replace Ed25519 keys in your own `Managed:TrustedKeys` with ML-DSA-65 keys (2604 base64 characters) in the same change that deploys this release, while the fleet is stopped: the build before it refuses an ML-DSA-65 key there and exits with code 78, and this release refuses an Ed25519 key the same way. In a resource index you publish, an older build ignores a publisher block without `publicKeyEd25519` and this release one without `publicKeyMlDsa65`, each with a sync warning, so the block may carry both fields across the upgrade. After the upgrade, trusted keys you added through the API are gone, a repository's pinned key that is the old official key is cleared, any other pinned Ed25519 key refuses that repository's releases (the repository's panel says so) until you pin an ML-DSA-65 key. A plugin release whose manifest carries an Ed25519 signature, at the top level or on any build, was signed before the SDK split with an algorithm Reeve no longer accepts. Reeve recognises it from the manifest text alone and refuses it with the reason `signature_retired`, whatever `Plugins:RequireSignature` says and whatever verdict was recorded for it: it does not load, it is not restored on a replica that lacks its files after a restart (the boot log names the reason and asks you to update the plugin), and this holds on every deployment shape, with or without a plugin volume, and for single-file and builds-list releases. Its recorded verdict is neither read nor rewritten to decide this. An update check still treats the installed release as signed: a candidate that is unsigned, or that no trusted key verifies, raises `signature_dropped`, and auto-update parks it for your approval. A release with no `minSdkVersion` and no Ed25519 signature keeps `sdk_floor_missing`. The fix is to update the plugin to a release its publisher signed with ML-DSA-65, not to upgrade Reeve again.

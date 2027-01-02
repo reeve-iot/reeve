@@ -47,8 +47,9 @@ Changed:
 - **Helper expressions store ids.** Save and preview turn a device name into the id of the device, and
   `${helper.<device>.<helper>}` into the id of the helper, so renaming a device no longer stops a helper. The upgrade
   converts the stored expressions. A name that fits no device or several devices is not converted: Reeve raises an alert,
-  and you edit the expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow expression that
-  names `${helper.<device>.<helper>}` no longer resolves; read the helper by its id.
+  and you edit the expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow expression is not
+  converted: a workflow that names `${helper.<device>.<helper>}` does not start until you write the helper's id
+  ([upgrading](docs/operations/upgrading.md#workflows-that-read-a-helper-of-a-device-by-name)).
 - **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,
   `physicalDeviceRemoved`, `logicalDeviceActiveSourceChanged`, `deviceModelFindingsChanged`, `AlertsChanged` and
   `WorkloadStatusChanged` no longer exist; [`changed`](docs/reference/signalr.md#what-changed) on the device hub replaces
