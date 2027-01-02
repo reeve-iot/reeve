@@ -51,6 +51,7 @@ import { DeviceCommandTargetProvider } from '../DeviceCommandTargetProvider'
 import { UnmappedPropertyList } from '../controls/UnmappedPropertiesPanel'
 import type { CapabilityAvailability } from '../../../contracts/capabilityAvailability'
 import { deviceQueryOptions } from '../joinedDeviceRead'
+import { ReadAgainError } from '../../../components/ReadAgainError'
 import { useSeedQuery } from '../../../lib/useSeedQuery'
 
 const NO_CAPABILITIES: readonly CapabilityAvailability[] = []
@@ -714,6 +715,8 @@ function renderPage(c: PhysicalPageFull) {
     <Stack spacing={3} sx={{ p: 3 }}>
       {renderHeader(c)}
 
+      <ReadAgainError error={c.detailQuery.error} onRetry={c.detailQuery.refetch} />
+
       {canManageDevices && <RediscoveryResult rediscovery={rediscovery} />}
 
       {removeFeedback ? (
@@ -735,7 +738,7 @@ export function PhysicalDeviceDetailPage() {
 
   if (!sourceId) return renderMissingSourceId()
 
-  if (detailQuery.error) return renderDetailError(detailQuery.error, detailQuery.refetch)
+  if (detailQuery.error && !detailQuery.data) return renderDetailError(detailQuery.error, detailQuery.refetch)
 
   if (!detailQuery.data) return renderDetailLoading()
 
