@@ -1,8 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { queryClient } from '../../../lib/queryClient'
-import { queryKeys } from '../../../lib/queryKeys'
+import { patchDevice } from '../../devices/deviceStore'
 import { testIds } from '../../../test/fixtures'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
@@ -47,11 +46,7 @@ describe('device list shared by every dashboard reader', () => {
     render(<RoomSummaryWidget widget={roomWidget('kitchen', testIds.kitchenRoom)} />)
     expect(await screen.findByText(/Kitchen Light/i)).toBeInTheDocument()
 
-    queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-      current?.map((device) =>
-        device.id === testIds.kitchenLight ? { ...device, friendlyName: 'Pantry Pendant' } : device,
-      ),
-    )
+    patchDevice(queryClient, testIds.kitchenLight, (device) => ({ ...device, friendlyName: 'Pantry Pendant' }))
 
     expect(await screen.findByText(/Pantry Pendant/i)).toBeInTheDocument()
     expect(listRequests).toBe(1)

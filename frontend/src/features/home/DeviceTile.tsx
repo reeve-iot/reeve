@@ -4,18 +4,18 @@ import CardActionArea from '@mui/material/CardActionArea'
 import Slider from '@mui/material/Slider'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { replaceEqualDeep, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { Theme } from '@mui/material/styles'
 import type React from 'react'
 import { memo, useMemo, useRef, useState } from 'react'
 
 import { FavouriteStar } from '../../components/FavouriteStar'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import {
   CapabilityKind,
   canonicalNumber,
   canonicalToggle,
   type CanonicalDeviceType,
+  type CanonicalCapabilityStateValue,
   type CanonicalStateMap,
   type DeviceCommandValue,
 } from '../../contracts/capabilityAvailability'
@@ -28,7 +28,6 @@ import { COMMAND_FAILURE_COPY } from '../devices/basic/commandFailureCopy'
 import { OFF_LABEL, ON_LABEL } from '../devices/basic/deviceStateWords'
 import { isAbnormalAlarmState, isAlarmStateKey } from '../devices/detection'
 import { DeviceCategory, getCategoryIcon, normalizeDeviceCategory, presentedCategory } from '../devices/deviceCategory'
-import { devicePushEpoch } from '../devices/devicePushEpoch'
 import {
   formatCanonicalToken,
   formatCanonicalUnit,
@@ -60,12 +59,14 @@ import { EvChargerCapabilityKeys, evChargerStateOf, evChargerStateWord, isEvChar
 import { formatTimestamp } from '../../lib/formatDate'
 import { criticalItemsOfCommand } from '../devices/critical/criticalCommand'
 import { requestCriticalConfirmation } from '../devices/critical/criticalConfirmation'
+import { patchDevice, type Device } from '../devices/deviceStore'
+import { deviceQueryOptions } from '../devices/joinedDeviceRead'
 
 const ONLINE_LABEL = 'Online'
 
 export interface DeviceTileProps {
-  device: TypedDeviceSummary
-  onOpen: (device: TypedDeviceSummary) => void
+  device: Device
+  onOpen: (device: Device) => void
 }
 
 type PendingValue = number | boolean | null
@@ -83,7 +84,7 @@ function nextCommandId(): number {
 }
 
 interface ControlSlotContext {
-  device: TypedDeviceSummary
+  device: Device
   primary: ReturnType<typeof asQuickAction> | null
   entries: CapabilityModelEntry[]
   grouped: ReturnType<typeof groupedPowerGangs>
@@ -189,12 +190,11 @@ function rollbackFailedCommand(
   deviceId: string,
   error: Error | null,
   superseded: boolean,
-  previousEntry: TypedDeviceSummary | undefined,
+  previousEntry: Device | undefined,
+  values: DeviceCommandValue[],
 ) {
   if (error !== null && !superseded && previousEntry !== undefined) {
-    queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-      current?.map((entry) => (entry.id === deviceId ? previousEntry : entry)),
-    )
+    patchDevice(queryClient, deviceId, (entry) => restoreValues(entry, previousEntry, values))
   }
 }
 
@@ -208,18 +208,20 @@ function settleTileCommand(
   outcome: {
     error: Error | null
     superseded: boolean
-    previousEntry: TypedDeviceSummary | undefined
+    previousEntry: Device | undefined
+    values: DeviceCommandValue[]
     isLatest: boolean
     setPending: (value: PendingValue) => void
   },
 ) {
-  rollbackFailedCommand(queryClient, deviceId, outcome.error, outcome.superseded, outcome.previousEntry)
+  rollbackFailedCommand(queryClient, deviceId, outcome.error, outcome.superseded, outcome.previousEntry, outcome.values)
   if (outcome.isLatest) outcome.setPending(null)
   void queryClient.invalidateQueries({
     queryKey: queryKeys.typedDevices,
+    exact: true,
     refetchType: 'none',
   })
-  if (!outcome.superseded) void refreshCommandedDevice(queryClient, deviceId)
+  if (!outcome.superseded) refreshCommandedDevice(queryClient, deviceId)
 }
 
 function tileSwitchSx(tone: Tone | null) {
@@ -302,15 +304,15 @@ function tileCardSx(tone: Tone | null, isCamera: boolean, unavailable: boolean) 
   } as const
 }
 
-function tileDescriptor(device: TypedDeviceSummary) {
+function tileDescriptor(device: Device) {
   return device.canonicalState == null && isUnreachable(device.availability) ? null : device.availabilityDescriptor
 }
 
 function resolveTileModel(
   category: ReturnType<typeof normalizeDeviceCategory>,
-  availabilityDescriptor: TypedDeviceSummary['availabilityDescriptor'],
-  canonicalState: TypedDeviceSummary['canonicalState'],
-  basicTilePreferences: TypedDeviceSummary['basicTilePreferences'],
+  availabilityDescriptor: Device['availabilityDescriptor'],
+  canonicalState: Device['canonicalState'],
+  basicTilePreferences: Device['basicTilePreferences'],
 ) {
   const modelEntries = tileCapabilityEntries({ availabilityDescriptor, canonicalState })
   const chosen = resolveTileHeadline(category, modelEntries, basicTilePreferences)
@@ -323,7 +325,7 @@ function resolveTileModel(
 }
 
 function sendTileCommand(
-  device: TypedDeviceSummary,
+  device: Device,
   commandDeviceType: CanonicalDeviceType | null,
   values: DeviceCommandValue[],
 ) {
@@ -336,21 +338,16 @@ function sendTileCommand(
   })
 }
 
-async function applyOptimisticCommand(queryClient: QueryClient, deviceId: string, values: DeviceCommandValue[]) {
-  await queryClient.cancelQueries({ queryKey: queryKeys.typedDevices })
-  const previousEntry = queryClient
-    .getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
-    ?.find((entry) => entry.id === deviceId)
-  queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-    current?.map((entry) => (entry.id === deviceId ? applyOptimisticValues(entry, values) : entry)),
-  )
+function applyOptimisticCommand(queryClient: QueryClient, deviceId: string, values: DeviceCommandValue[]) {
+  const previousEntry = queryClient.getQueryData<Device>(queryKeys.typedDevice(deviceId))
+  patchDevice(queryClient, deviceId, (entry) => applyOptimisticValues(entry, values))
   return { previousEntry }
 }
 
 function groupedGangsFor(
   primary: ReturnType<typeof asQuickAction> | null,
   entries: CapabilityModelEntry[],
-  basicTilePreferences: TypedDeviceSummary['basicTilePreferences'],
+  basicTilePreferences: Device['basicTilePreferences'],
 ): CapabilityModelEntry[] {
   return primary === null && (basicTilePreferences == null || basicTilePreferences.quickAction === 'auto')
     ? groupedPowerGangs(entries)
@@ -400,13 +397,14 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
     meta: { residentFacingError: COMMAND_FAILURE_COPY },
     mutationFn: ({ values }: TileCommand) => sendTileCommand(device, commandDeviceType, values),
     onMutate: ({ values }: TileCommand) => applyOptimisticCommand(queryClient, device.id, values),
-    onSettled: (_data, error, { commandId }: TileCommand, context) => {
+    onSettled: (_data, error, { commandId, values }: TileCommand, context) => {
       const superseded = commandId !== latestCommandRef.current || hasLaterCommandInFlight(commandId)
 
       settleTileCommand(queryClient, device.id, {
         error,
         superseded,
         previousEntry: context?.previousEntry,
+        values,
         isLatest: commandId === latestCommandRef.current,
         setPending,
       })
@@ -575,19 +573,24 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   )
 })
 
-function applyOptimisticValues(
-  device: TypedDeviceSummary,
-  values: DeviceCommandValue[],
-): TypedDeviceSummary {
+function optimisticStateOf(value: DeviceCommandValue): CanonicalCapabilityStateValue | null {
+  if (value.kind === CapabilityKind.Toggle && value.boolValue !== undefined) {
+    return { kind: CapabilityKind.Toggle, toggle: value.boolValue }
+  }
+  if (value.kind === CapabilityKind.Number && value.numberValue !== undefined) {
+    return { kind: CapabilityKind.Number, number: value.numberValue }
+  }
+  return null
+}
+
+function applyOptimisticValues(device: Device, values: DeviceCommandValue[]): Device {
   const canonicalState: CanonicalStateMap = { ...device.canonicalState }
   let changed = false
 
   for (const value of values) {
-    if (value.kind === CapabilityKind.Toggle && value.boolValue !== undefined) {
-      canonicalState[value.key] = { kind: CapabilityKind.Toggle, toggle: value.boolValue }
-      changed = true
-    } else if (value.kind === CapabilityKind.Number && value.numberValue !== undefined) {
-      canonicalState[value.key] = { kind: CapabilityKind.Number, number: value.numberValue }
+    const next = optimisticStateOf(value)
+    if (next !== null) {
+      canonicalState[value.key] = next
       changed = true
     }
   }
@@ -595,44 +598,26 @@ function applyOptimisticValues(
   return changed ? { ...device, canonicalState } : device
 }
 
-async function refreshCommandedDevice(queryClient: QueryClient, deviceId: string): Promise<void> {
-  const pushEpoch = devicePushEpoch(deviceId)
-  let fresh: TypedDeviceDetail
-  try {
-    fresh = await queryClient.query({
-      queryKey: queryKeys.typedDevice(deviceId),
-      queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
-    })
-  } catch {
-    return
-  }
-  if (devicePushEpoch(deviceId) !== pushEpoch) return
-  const folded = queryClient.getQueryData<TypedDeviceDetail>(queryKeys.typedDevice(deviceId)) ?? fresh
+function restoreValues(device: Device, previous: Device, values: DeviceCommandValue[]): Device {
+  const canonicalState: CanonicalStateMap = { ...device.canonicalState }
+  let changed = false
 
-  queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-    current?.map((entry) => (entry.id === deviceId ? applyServerState(entry, folded) : entry)),
-  )
+  for (const value of values) {
+    const applied = optimisticStateOf(value)
+    const current = canonicalState[value.key]
+    if (applied !== null && current && replaceEqualDeep(current, applied) === current) {
+      const before = previous.canonicalState?.[value.key]
+      if (before === undefined) delete canonicalState[value.key]
+      else canonicalState[value.key] = before
+      changed = true
+    }
+  }
+
+  return changed ? { ...device, canonicalState } : device
 }
 
-function applyServerState(entry: TypedDeviceSummary, fresh: TypedDeviceDetail): TypedDeviceSummary {
-  if (
-    fresh.capturedAtUtc &&
-    entry.capturedAtUtc &&
-    new Date(fresh.capturedAtUtc) < new Date(entry.capturedAtUtc)
-  ) {
-    return entry
-  }
-  return {
-    ...entry,
-    availability: fresh.availability,
-    capturedAtUtc: fresh.capturedAtUtc,
-    lastSeenAtUtc: fresh.lastSeenAtUtc,
-    freshness: fresh.freshness,
-    isControllable: fresh.isControllable,
-    effectiveAccess: fresh.effectiveAccess,
-    availabilityDescriptor: fresh.availabilityDescriptor,
-    canonicalState: fresh.canonicalState,
-  }
+function refreshCommandedDevice(queryClient: QueryClient, deviceId: string): void {
+  void queryClient.query({ ...deviceQueryOptions(deviceId), staleTime: 0 }).catch(() => undefined)
 }
 
 function isOnTile(category: ReturnType<typeof normalizeDeviceCategory>, entries: CapabilityModelEntry[]): boolean {

@@ -5,7 +5,8 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { server } from '../../test/server'
 import { isRemovedTarget } from '../../lib/missingReferences'
-import { typedDeviceQueryOptions } from './joinedDeviceRead'
+import { cachedDevice } from '../../test/devices'
+import { deviceQueryOptions } from './joinedDeviceRead'
 
 function deviceId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
@@ -43,7 +44,7 @@ function serveBulk(answer: (ids: string[]) => Response = (ids) => HttpResponse.j
 }
 
 function Reader({ id }: { id: string }) {
-  const { data, error } = useQuery(typedDeviceQueryOptions(id))
+  const { data, error } = useQuery(deviceQueryOptions(id))
   if (error) return <p>{`${isRemovedTarget(error) ? 'removed' : 'failed'} ${id.slice(-3)}`}</p>
   return data ? <p>{data.friendlyName}</p> : null
 }
@@ -92,7 +93,7 @@ describe('joined device read', () => {
 
     for (const id of ids) expect(await screen.findByText(`Lamp ${id.slice(-3)}`)).toBeInTheDocument()
     expect(requests).toEqual([ids])
-    for (const id of ids) expect(client.getQueryData(typedDeviceQueryOptions(id).queryKey)?.id).toBe(id)
+    for (const id of ids) expect(cachedDevice(client, id)?.id).toBe(id)
   })
 
   it('splits more than a hundred devices into parts of a hundred', async () => {
@@ -136,7 +137,7 @@ describe('joined device read', () => {
     const client = renderReaders(ids)
     await screen.findByText('Lamp 003')
 
-    await Promise.all(ids.map((id) => client.invalidateQueries({ queryKey: typedDeviceQueryOptions(id).queryKey })))
+    await Promise.all(ids.map((id) => client.invalidateQueries({ queryKey: deviceQueryOptions(id).queryKey })))
 
     expect(requests).toEqual([ids, ids])
   })
@@ -147,8 +148,8 @@ describe('joined device read', () => {
     const other = new QueryClient()
 
     const answers = await Promise.all([
-      client.query(typedDeviceQueryOptions(ids[0])),
-      other.query(typedDeviceQueryOptions(ids[0])),
+      client.query(deviceQueryOptions(ids[0])),
+      other.query(deviceQueryOptions(ids[0])),
     ])
 
     expect(answers.map((device) => device.id)).toEqual([ids[0], ids[0]])

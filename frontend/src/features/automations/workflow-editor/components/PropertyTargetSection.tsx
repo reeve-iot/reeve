@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { Alert, Box, Button, TextField, Typography } from '@mui/material'
-import { useQuery } from '@tanstack/react-query'
 import { WORKFLOW_INPUT_NODE_ID, isActiveMapping, readMapping } from '@reeve-iot/workflow-core'
 import type { WorkflowEdge, WorkflowNode } from '@reeve-iot/workflow-core'
 import { useWorkflowEditorStore } from '../store/workflowEditorStore'
-import { typedDevicesQueryOptions } from '../../../devices/typedDevicesQuery'
+import { useDevices } from '../../../devices/deviceTable'
 import { PropertyTargetPicker } from '../../PropertyTargetPicker'
 import { argumentInWords, fixedPropertyArgumentOfBlock, readPropertyRef, writesProperty, type ChannelAtom, type PropertyArgument } from '../../propertyTargets'
 
@@ -45,7 +44,7 @@ export function PropertyLiteralInput({
   const edges = useWorkflowEditorStore((s) => s.edges)
   const updateEdgeMappings = useWorkflowEditorStore((s) => s.updateEdgeMappings)
   const setNodeTypeArguments = useWorkflowEditorStore((s) => s.setNodeTypeArguments)
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
   const [pendingDevice, setPendingDevice] = useState<{ nodeId: string; deviceId: string } | null>(null)
 
   const incoming = edges.filter((e) => e.targetNodeId === node.id)

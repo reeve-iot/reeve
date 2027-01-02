@@ -10,14 +10,14 @@ export interface Reading<V> {
   close: () => void
 }
 
-interface ObserverLike<T> {
+interface ObserverLike<R> {
   subscribe: (listener: () => void) => () => void
-  getCurrentResult: () => QueryObserverResult<T>
+  getCurrentResult: () => R
   getCurrentQuery: () => object
 }
 
-export function observe<T>(create: () => ObserverLike<T>, changed: () => void) {
-  const subscribe = (observer: ObserverLike<T>) => {
+export function observe<R>(create: () => ObserverLike<R>, changed: () => void) {
+  const subscribe = (observer: ObserverLike<R>) => {
     let open = true
     const unsubscribe = observer.subscribe(
       notifyManager.batchCalls(() => {

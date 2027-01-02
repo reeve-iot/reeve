@@ -7,6 +7,9 @@ import { render } from '../../../../test/render'
 import { server } from '../../../../test/server'
 import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
 import { RoomDeviceCard } from './RoomDeviceCard'
+import { useQuery } from '@tanstack/react-query'
+import { seedDevices } from '../../../../test/devices'
+import { deviceCoreQueryOptions } from '../../../devices/joinedDeviceRead'
 import * as media from '../../../devices/camera/useCameraMedia'
 import { useCriticalConfirmationStore } from '../../../devices/critical/criticalConfirmation'
 import { queryClient } from '../../../../lib/queryClient'
@@ -52,6 +55,16 @@ function lightDevice(): TypedDeviceSummary {
     },
     canonicalState: { 'light.isOn': { kind: 'Toggle', toggle: true }, 'light.brightness': { kind: 'Number', number: 80 } },
   } as unknown as TypedDeviceSummary
+}
+
+function ListedCard({ id }: { id: string }) {
+  const { data } = useQuery(deviceCoreQueryOptions(id))
+  return data ? <RoomDeviceCard device={data} /> : null
+}
+
+function renderListed(device: TypedDeviceSummary) {
+  seedDevices(queryClient, [device])
+  return render(<ListedCard id={device.id} />)
 }
 
 describe('RoomDeviceCard', () => {
@@ -141,7 +154,7 @@ describe('RoomDeviceCard', () => {
         }])),
     )
 
-    render(<RoomDeviceCard device={listItem} />)
+    renderListed(listItem)
     expect(screen.queryByText(/Unmapped properties/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: /expand details/i }))
 
@@ -170,11 +183,10 @@ describe('RoomDeviceCard', () => {
             ],
           }])),
       )
-      render(<RoomDeviceCard device={device} />)
+      renderListed(device)
       await userEvent.click(screen.getByRole('button', { name: /expand details/i }))
       await screen.findByText(header)
       fireEvent.click(screen.getByRole('button', { name: /collapse details/i }))
-      return device
     }
 
     it('stay while the card closes', async () => {
@@ -182,18 +194,6 @@ describe('RoomDeviceCard', () => {
 
       expect(screen.getByText(header)).toBeInTheDocument()
       await waitFor(() => expect(screen.queryByText(header)).not.toBeInTheDocument())
-    })
-
-    it('are there at once on reopening after the detail left the cache', async () => {
-      const device = await expandedThenClosing()
-      await waitFor(() => expect(screen.queryByText(header)).not.toBeInTheDocument())
-      await settleQueries(queryClient)
-      queryClient.removeQueries({ queryKey: queryKeys.typedDevice(device.id) })
-
-      fireEvent.click(screen.getByRole('button', { name: /expand details/i }))
-
-      expect(screen.getByText(header)).toBeInTheDocument()
-      await settleQueries(queryClient)
     })
   })
 
@@ -219,7 +219,7 @@ describe('RoomDeviceCard', () => {
         })
       }),
     )
-    queryClient.setQueryData(queryKeys.typedDevices, [lamp])
+    seedDevices(queryClient, [lamp])
     const user = userEvent.setup()
     render(<RoomDeviceCard device={lamp} />)
     const control = screen.getByTestId('light-control-compact').firstElementChild as HTMLElement
@@ -257,12 +257,13 @@ describe('RoomDeviceCard', () => {
             }])),
     )
     const user = userEvent.setup()
-    const Card = ({ device }: { device: TypedDeviceSummary }) => (
+    const Card = ({ id }: { id: string }) => (
       <QueryClientProvider client={queryClient}>
-        <RoomDeviceCard device={device} />
+        <ListedCard id={id} />
       </QueryClientProvider>
     )
-    const view = renderBare(<Card device={listItem} />)
+    seedDevices(queryClient, [listItem, otherItem])
+    const view = renderBare(<Card id={listItem.id} />)
     await user.click(screen.getByRole('button', { name: /expand details/i }))
     await user.click(await screen.findByText('Advanced / Unmapped properties (1)'))
     await user.type(screen.getByDisplayValue('eco'), ' mode')
@@ -276,7 +277,7 @@ describe('RoomDeviceCard', () => {
     expect(queryClient.getQueryState(queryKeys.typedDevice(listItem.id))?.status).toBe('error')
     expect(screen.getByDisplayValue('eco mode')).toBeInTheDocument()
 
-    view.rerender(<Card device={otherItem} />)
+    view.rerender(<Card id={otherItem.id} />)
     await waitFor(
       () => expect(queryClient.getQueryState(queryKeys.typedDevice(otherItem.id))?.status).toBe('error'),
       { timeout: 5_000 },

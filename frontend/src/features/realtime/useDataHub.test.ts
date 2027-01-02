@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { apiClient } from '../../lib/api'
+import { cachedDetail, listedDevices, listOptions, seedDevice, seedDevices } from '../../test/devices'
+import { deviceOfDetail, type Device } from '../devices/deviceStore'
+import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { useAuthStore } from '../auth/authStore'
 import { useDataHub } from './useDataHub'
 
@@ -37,7 +40,7 @@ async function flushAsync() {
 }
 
 function seedTypedDevices(devices: TestDevice[]) {
-  queryClient.setQueryData(queryKeys.typedDevices, devices)
+  seedDevices(queryClient, devices)
 }
 
 describe('useDataHub — connection', () => {
@@ -155,7 +158,7 @@ describe('useDataHub — canonical state merge', () => {
   }
 
   it('merges canonicalState into the cached typed-devices list entry', async () => {
-    queryClient.setQueryData(queryKeys.typedDevices, [
+    seedDevices(queryClient, [
       { id: 'dev-1', deviceType: 'Light', capturedAtUtc: null },
     ])
     const { unmount } = renderHook(() => useDataHub())
@@ -176,7 +179,7 @@ describe('useDataHub — canonical state merge', () => {
       })
     })
 
-    const list = queryClient.getQueryData(queryKeys.typedDevices) as Array<Record<string, unknown>>
+    const list = listedDevices(queryClient) as Array<Record<string, unknown>>
     const merged = list.find((d) => d.id === 'dev-1')!
     expect(merged.canonicalState).toEqual(canonicalState)
 
@@ -194,8 +197,8 @@ describe('useDataHub — canonical state merge', () => {
       canonicalState,
     }
     const detail = { ...entry, state: { state: 'ON' }, recentCommands: [] }
-    queryClient.setQueryData(queryKeys.typedDevices, [entry])
-    queryClient.setQueryData(queryKeys.typedDevice('dev-1'), detail)
+    seedDevices(queryClient, [entry])
+    seedDevice(queryClient, detail)
     const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
@@ -212,15 +215,14 @@ describe('useDataHub — canonical state merge', () => {
       })
     })
 
-    expect(queryClient.getQueryData(queryKeys.typedDevices)).toEqual([{ ...entry, silent }])
-    expect(queryClient.getQueryData(queryKeys.typedDevice('dev-1'))).toEqual(detail)
+    expect(cachedDetail(queryClient, 'dev-1')).toEqual({ ...detail, silent })
     expect(invalidate).not.toHaveBeenCalled()
     invalidate.mockRestore()
     unmount()
   })
 
   it('merges canonicalState into the cached per-device detail entry', async () => {
-    queryClient.setQueryData(queryKeys.typedDevice('dev-2'), {
+    seedDevice(queryClient, {
       id: 'dev-2',
       deviceType: 'Light',
       capturedAtUtc: null,
@@ -242,14 +244,14 @@ describe('useDataHub — canonical state merge', () => {
       })
     })
 
-    const detail = queryClient.getQueryData(queryKeys.typedDevice('dev-2')) as Record<string, unknown>
+    const detail = cachedDetail(queryClient, 'dev-2') as Record<string, unknown>
     expect(detail.canonicalState).toEqual(canonicalState)
 
     unmount()
   })
 
   it('retains the prior cached canonicalState when a state-only push omits it', async () => {
-    queryClient.setQueryData(queryKeys.typedDevices, [
+    seedDevices(queryClient, [
       { id: 'dev-3', deviceType: 'Light', capturedAtUtc: null, canonicalState, availabilityDescriptor: descriptor },
     ])
     const { unmount } = renderHook(() => useDataHub())
@@ -267,7 +269,7 @@ describe('useDataHub — canonical state merge', () => {
       })
     })
 
-    const list = queryClient.getQueryData(queryKeys.typedDevices) as Array<Record<string, unknown>>
+    const list = listedDevices(queryClient) as Array<Record<string, unknown>>
     const merged = list.find((d) => d.id === 'dev-3')!
     expect(merged.canonicalState).toEqual(canonicalState)
     expect(merged.availabilityDescriptor).toEqual(descriptor)
@@ -769,8 +771,8 @@ describe('useDataHub — physical-layer realtime', () => {
       freshness: 'stale',
       silent: true,
     }
-    queryClient.setQueryData(queryKeys.typedDevices, [typedEntry])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { ...typedEntry, state: { state: 'ON' }, recentCommands: [] })
+    seedDevices(queryClient, [typedEntry])
+    seedDevice(queryClient, { ...typedEntry, state: { state: 'ON' }, recentCommands: [] })
 
     const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
@@ -803,15 +805,14 @@ describe('useDataHub — physical-layer realtime', () => {
     expect(patchedDetail.state).toEqual({ state: 'OFF', linkquality: 40 })
     expect(patchedDetail.lastSeenAtUtc).toBe('2026-08-17T12:00:00Z')
 
-    expect(readList(queryKeys.typedDevices)).toEqual([typedEntry])
-    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))).toEqual({ ...typedEntry, state: { state: 'ON' }, recentCommands: [] })
+    expect(cachedDetail(queryClient, LOGICAL_ID)).toEqual({ ...typedEntry, state: { state: 'ON' }, recentCommands: [] })
 
     unmount()
   })
 
   it('a later backup source frame does not drop an earlier captured device frame', async () => {
-    queryClient.setQueryData(queryKeys.typedDevices, [{ id: LOGICAL_ID, capturedAtUtc: '2026-08-17T10:00:00Z' }])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+    seedDevices(queryClient, [{ id: LOGICAL_ID, capturedAtUtc: '2026-08-17T10:00:00Z' }])
+    seedDevice(queryClient, {
       id: LOGICAL_ID,
       capturedAtUtc: '2026-08-17T10:00:00Z',
       recentCommands: [],
@@ -841,7 +842,7 @@ describe('useDataHub — physical-layer realtime', () => {
       })
     })
 
-    for (const entry of [readList(queryKeys.typedDevices)![0], readEntry(queryKeys.typedDevice(LOGICAL_ID))!]) {
+    for (const entry of [listedDevices(queryClient)![0], cachedDetail(queryClient, LOGICAL_ID)!]) {
       expect(entry.capturedAtUtc).toBe('2026-08-17T11:00:00Z')
       expect(entry.canonicalState).toEqual(canonicalState)
     }
@@ -982,7 +983,7 @@ describe('useDataHub — physical-layer realtime', () => {
       ...physicalSummary({ deviceSourceId: CONTROL_SOURCE, logicalDeviceId: OTHER_LOGICAL_ID }),
       recentCommands: [],
     })
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { id: LOGICAL_ID, recentCommands: [] })
+    seedDevice(queryClient, { id: LOGICAL_ID, recentCommands: [] })
 
     const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
@@ -1003,7 +1004,7 @@ describe('useDataHub — physical-layer realtime', () => {
       })
     })
 
-    const logicalCommands = readEntry(queryKeys.typedDevice(LOGICAL_ID))!.recentCommands as Array<
+    const logicalCommands = cachedDetail(queryClient, LOGICAL_ID)!.recentCommands as Array<
       Record<string, unknown>
     >
     expect(logicalCommands[0]).toMatchObject({
@@ -1024,8 +1025,8 @@ describe('useDataHub — physical-layer realtime', () => {
   it('an availability push leaves the state-capture time, so a later push of the same frame still lands', async () => {
     const captured = '2026-08-17T10:00:00Z'
     const canonicalState = { 'light.isOn': { kind: 'Toggle', boolean: true } }
-    queryClient.setQueryData(queryKeys.typedDevices, [{ id: LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' }])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+    seedDevices(queryClient, [{ id: LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' }])
+    seedDevice(queryClient, {
       id: LOGICAL_ID,
       capturedAtUtc: captured,
       availability: 'Online',
@@ -1054,11 +1055,11 @@ describe('useDataHub — physical-layer realtime', () => {
       })
     })
 
-    const listed = readList(queryKeys.typedDevices)![0]
+    const listed = listedDevices(queryClient)![0]
     expect(listed.availability).toBe('Offline')
     expect(listed.capturedAtUtc).toBe(captured)
     expect(listed.canonicalState).toEqual(canonicalState)
-    const detail = readEntry(queryKeys.typedDevice(LOGICAL_ID))!
+    const detail = cachedDetail(queryClient, LOGICAL_ID)!
     expect(detail.availability).toBe('Offline')
     expect(detail.canonicalState).toEqual(canonicalState)
 
@@ -1067,10 +1068,10 @@ describe('useDataHub — physical-layer realtime', () => {
 
   it('an availability push stamped with the instant of the state push before it makes the device available', async () => {
     const instant = '2026-08-17T10:05:00Z'
-    queryClient.setQueryData(queryKeys.typedDevices, [
+    seedDevices(queryClient, [
       { id: LOGICAL_ID, capturedAtUtc: '2026-08-17T10:00:00Z', availability: 'Offline' },
     ])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+    seedDevice(queryClient, {
       id: LOGICAL_ID,
       capturedAtUtc: '2026-08-17T10:00:00Z',
       availability: 'Offline',
@@ -1098,8 +1099,8 @@ describe('useDataHub — physical-layer realtime', () => {
       })
     })
 
-    expect(readList(queryKeys.typedDevices)![0].availability).toBe('Online')
-    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))!.availability).toBe('Online')
+    expect(listedDevices(queryClient)![0].availability).toBe('Online')
+    expect(cachedDetail(queryClient, LOGICAL_ID)!.availability).toBe('Online')
 
     unmount()
   })
@@ -1110,10 +1111,10 @@ describe('useDataHub — physical-layer realtime', () => {
   })
 
   function seedDefinedDevice(descriptor: unknown) {
-    queryClient.setQueryData(queryKeys.typedDevices, [
+    seedDevices(queryClient, [
       { id: LOGICAL_ID, deviceType: 'Light', capturedAtUtc: '2026-08-17T10:00:00Z', availabilityDescriptor: descriptor },
     ])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+    seedDevice(queryClient, {
       id: LOGICAL_ID,
       deviceType: 'Light',
       capturedAtUtc: '2026-08-17T10:00:00Z',
@@ -1134,8 +1135,8 @@ describe('useDataHub — physical-layer realtime', () => {
   function definedDevice() {
     const list = readList(queryKeys.physicalDevices)!
     return {
-      typedRow: readList(queryKeys.typedDevices)![0],
-      typedDetail: readEntry(queryKeys.typedDevice(LOGICAL_ID))!,
+      typedRow: listedDevices(queryClient)![0],
+      typedDetail: cachedDetail(queryClient, LOGICAL_ID)!,
       rowA: list.find((entry) => entry.deviceSourceId === SOURCE_A)!,
       rowB: list.find((entry) => entry.deviceSourceId === SOURCE_B)!,
       detailA: readEntry(queryKeys.physicalDevice(SOURCE_A))!,
@@ -1168,11 +1169,11 @@ describe('useDataHub — physical-layer realtime', () => {
 
   it('an availability push older than the last one applied for the device is dropped, and another device is unaffected', async () => {
     const captured = '2026-08-17T10:00:00Z'
-    queryClient.setQueryData(queryKeys.typedDevices, [
+    seedDevices(queryClient, [
       { id: LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' },
       { id: OTHER_LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' },
     ])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+    seedDevice(queryClient, {
       id: LOGICAL_ID,
       capturedAtUtc: captured,
       availability: 'Online',
@@ -1188,22 +1189,22 @@ describe('useDataHub — physical-layer realtime', () => {
       getHandler('deviceAvailabilityChanged')!({ deviceId: OTHER_LOGICAL_ID, availability: 'Offline', updatedAtUtc: '2026-08-17T10:05:00Z' })
     })
 
-    const listed = readList(queryKeys.typedDevices)!
+    const listed = listedDevices(queryClient)!
     expect(listed.find((d) => d.id === LOGICAL_ID)!.availability).toBe('Online')
     expect(listed.find((d) => d.id === OTHER_LOGICAL_ID)!.availability).toBe('Offline')
-    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))!.availability).toBe('Online')
+    expect(cachedDetail(queryClient, LOGICAL_ID)!.availability).toBe('Online')
 
     act(() => {
       getHandler('deviceAvailabilityChanged')!({ deviceId: LOGICAL_ID, availability: 'Offline', updatedAtUtc: '2026-08-17T10:07:00Z' })
     })
-    expect(readList(queryKeys.typedDevices)!.find((d) => d.id === LOGICAL_ID)!.availability).toBe('Offline')
+    expect(listedDevices(queryClient)!.find((d) => d.id === LOGICAL_ID)!.availability).toBe('Offline')
 
     unmount()
   })
 
   it('a reconnect forgets the availability stamps applied before it, so the first push after the gap applies', async () => {
     const captured = '2026-08-17T10:00:00Z'
-    queryClient.setQueryData(queryKeys.typedDevices, [{ id: LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' }])
+    seedDevices(queryClient, [{ id: LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' }])
 
     const { unmount } = renderHook(() => useDataHub())
     await act(async () => { await flushAsync() })
@@ -1212,7 +1213,7 @@ describe('useDataHub — physical-layer realtime', () => {
       getHandler('deviceAvailabilityChanged')!({ deviceId: LOGICAL_ID, availability: 'Offline', updatedAtUtc: '2026-08-17T10:06:00Z' })
       getHandler('deviceAvailabilityChanged')!({ deviceId: LOGICAL_ID, availability: 'Online', updatedAtUtc: '2026-08-17T10:05:00Z' })
     })
-    expect(readList(queryKeys.typedDevices)!.find((d) => d.id === LOGICAL_ID)!.availability).toBe('Offline')
+    expect(listedDevices(queryClient)!.find((d) => d.id === LOGICAL_ID)!.availability).toBe('Offline')
 
     act(() => {
       getLastConn().onreconnected.mock.calls[0][0]()
@@ -1220,7 +1221,7 @@ describe('useDataHub — physical-layer realtime', () => {
     act(() => {
       getHandler('deviceAvailabilityChanged')!({ deviceId: LOGICAL_ID, availability: 'Online', updatedAtUtc: '2026-08-17T10:05:00Z' })
     })
-    expect(readList(queryKeys.typedDevices)!.find((d) => d.id === LOGICAL_ID)!.availability).toBe('Online')
+    expect(listedDevices(queryClient)!.find((d) => d.id === LOGICAL_ID)!.availability).toBe('Online')
 
     unmount()
   })
@@ -1250,14 +1251,18 @@ describe('useDataHub — a push that lands while a detail fetch is in flight', (
     useAuthStore.setState({ status: 'unknown', user: null })
   })
 
-  const off = {
+  const raw = {
     id: 'dev-race',
     deviceType: 'Light',
     capturedAtUtc: '2026-06-04T10:00:00Z',
     state: { on: false },
     availability: 'Online',
     recentCommands: [],
-  }
+  } as unknown as TypedDeviceDetail
+
+  const off = deviceOfDetail(raw, undefined)
+
+  const cached = () => queryClient.getQueryData<Device>(queryKeys.typedDevice('dev-race'))
 
   const pushOn = {
     deviceId: 'dev-race',
@@ -1326,21 +1331,21 @@ describe('useDataHub — a push that lands while a detail fetch is in flight', (
     const held = await holdFetchOpen(key, off)
 
     act(() => handlerFor('deviceStateChanged')(pushOn))
-    expect((queryClient.getQueryData(key) as typeof off).state).toEqual({ on: true })
+    expect(cached()?.details?.state).toEqual({ on: true })
 
     await act(async () => {
       held.response.resolve(off)
       await waitForFetchToSettle(key)
     })
 
-    expect((queryClient.getQueryData(key) as typeof off).state).toEqual({ on: true })
+    expect(cached()?.details?.state).toEqual({ on: true })
     expect(held.queryFn).toHaveBeenCalledTimes(1)
     held.finish()
   })
 
   it('keeps every push that landed during one fetch, not only the last', async () => {
     const key = queryKeys.typedDevice('dev-race')
-    const held = await holdFetchOpen(key, { ...off, availability: 'Online' })
+    const held = await holdFetchOpen(key, off)
 
     act(() => {
       handlerFor('deviceStateChanged')(pushOn)
@@ -1356,9 +1361,8 @@ describe('useDataHub — a push that lands while a detail fetch is in flight', (
       await waitForFetchToSettle(key)
     })
 
-    const settled = queryClient.getQueryData(key) as typeof off & { availability: string }
-    expect(settled.state).toEqual({ on: false })
-    expect(settled.availability).toBe('Offline')
+    expect(cached()?.details?.state).toEqual({ on: false })
+    expect(cached()?.availability).toBe('Offline')
     held.finish()
   })
 
@@ -1368,11 +1372,11 @@ describe('useDataHub — a push that lands while a detail fetch is in flight', (
 
     act(() => handlerFor('deviceStateChanged')(pushOn))
     await act(async () => {
-      held.response.resolve({ ...off, capturedAtUtc: '2026-06-04T10:00:05Z', state: { on: false } })
+      held.response.resolve({ ...off, capturedAtUtc: '2026-06-04T10:00:05Z' })
       await flushAsync()
     })
 
-    expect((queryClient.getQueryData(key) as typeof off).state).toEqual({ on: false })
+    expect(cached()?.details?.state).toEqual({ on: false })
     held.finish()
   })
 
@@ -1410,25 +1414,31 @@ describe('useDataHub — a push that lands while a detail fetch is in flight', (
       await flushAsync()
     })
 
-    expect((queryClient.getQueryData(key) as typeof off).state).toEqual({ on: true })
+    expect(cached()?.details?.state).toEqual({ on: true })
     held.finish()
   })
 
   it('writes the push over a list whose fetch was in flight', async () => {
-    const stale = [{ ...off, id: 'dev-race', canonicalState: { 'light.isOn': false } }]
-    const held = await holdFetchOpen(queryKeys.typedDevices, stale)
+    const stale = [{ ...raw, canonicalState: { 'light.isOn': false } }] as unknown as TypedDeviceSummary[]
+    const response = deferred<TypedDeviceSummary[]>()
+    const { unmount } = renderHook(() => useDataHub())
+    await act(async () => { await flushAsync() })
+    seedDevices(queryClient, stale)
+    const observer = new QueryObserver(queryClient, { ...listOptions(() => response.promise), staleTime: Infinity, retry: false })
+    const unsubscribeObserver = observer.subscribe(() => undefined)
+    void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true })
 
     act(() =>
       handlerFor('deviceStateChanged')({ ...pushOn, canonicalState: { 'light.isOn': true } }),
     )
     await act(async () => {
-      held.response.resolve(stale)
+      response.resolve(stale)
       await flushAsync()
     })
 
-    const list = queryClient.getQueryData(queryKeys.typedDevices) as Array<{ canonicalState: unknown }>
-    expect(list[0].canonicalState).toEqual({ 'light.isOn': true })
-    held.finish()
+    expect(cached()?.canonicalState).toEqual({ 'light.isOn': true })
+    unsubscribeObserver()
+    unmount()
   })
 
   it('does nothing extra when no fetch was in flight', async () => {
@@ -1450,7 +1460,7 @@ describe('useDataHub — a push that lands while a detail fetch is in flight', (
     })
 
     expect(queryFn).not.toHaveBeenCalled()
-    expect((queryClient.getQueryData(queryKeys.typedDevice('dev-race')) as typeof off).state).toEqual({ on: true })
+    expect(cached()?.details?.state).toEqual({ on: true })
 
     unsubscribeObserver()
     unmount()

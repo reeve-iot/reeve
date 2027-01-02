@@ -186,7 +186,8 @@ describe('the resident surface never fetches what it must not show', () => {
 
   it("asks for a light's level and colour temperature", async () => {
     const light = typedDevicesFixture.find((device) => device.deviceType === 'Light')
-    server.use(http.get('/api/devices', () => HttpResponse.json([{ ...light, id: DEVICE_ID }])))
+    server.use(http.get('/api/devices/bulk', () =>
+      HttpResponse.json([{ ...light, id: DEVICE_ID, state: null, capabilities: [], recentCommands: [], unmappedProperties: [] }])))
     const { getChartData } = stubAnalytics(
       [
         property({ metricName: 'light.brightness', displayName: 'Brightness', unit: 'percent', role: 'Control' }),
@@ -201,7 +202,8 @@ describe('the resident surface never fetches what it must not show', () => {
 
   it("asks for none of a camera's controls", async () => {
     const camera = typedDevicesFixture.find((device) => device.deviceType === 'Camera') ?? typedDevicesFixture[0]
-    server.use(http.get('/api/devices', () => HttpResponse.json([{ ...camera, id: DEVICE_ID, deviceType: 'Camera' }])))
+    server.use(http.get('/api/devices/bulk', () =>
+      HttpResponse.json([{ ...camera, id: DEVICE_ID, deviceType: 'Camera', state: null, capabilities: [], recentCommands: [], unmappedProperties: [] }])))
     const { getChartData } = stubAnalytics(
       [
         property(),

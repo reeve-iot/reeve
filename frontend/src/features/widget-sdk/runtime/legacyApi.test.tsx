@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
+import { seedDevice } from '../../../test/devices'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
@@ -403,14 +404,13 @@ describe('subscribe', () => {
     await vi.waitFor(() => expect(value).toHaveBeenCalledWith(false))
 
     await vi.advanceTimersByTimeAsync(120_000)
-    client.setQueryData(queryKeys.typedDevice(lamp), detail(lamp, {
+    seedDevice(client, detail(lamp, {
       canonicalState: { 'light.isOn': { kind: 'Toggle', toggle: true } },
     }) as never)
     await vi.waitFor(() => expect(value).toHaveBeenCalledWith(true))
 
     frame.session.close()
-    await vi.advanceTimersByTimeAsync(120_000)
-    expect(client.getQueryCache().find({ queryKey: queryKeys.typedDevice(lamp), exact: true })).toBeUndefined()
+    expect(client.getQueryCache().find({ queryKey: queryKeys.typedDevice(lamp), exact: true })?.getObserversCount()).toBe(0)
   })
 
   it('reads no bound device that the widget does not watch', async () => {

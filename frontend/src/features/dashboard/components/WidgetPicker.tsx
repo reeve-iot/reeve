@@ -27,7 +27,7 @@ import type { InstalledWidgetChoice } from '../../../contracts/generated/dashboa
 import type { Widget, WidgetType } from '../types'
 import { widgetDefinitions } from '../definitions/widgetDefinitions'
 import type { WidgetPickerTile } from '../definitions/widgetDefinition'
-import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
+import { useDevices } from '../../devices/deviceTable'
 import { helperQueryOptions } from '../../helpers/helperRealtime'
 
 const standardTiles = (Object.keys(widgetDefinitions) as WidgetType[]).flatMap((type) => {
@@ -46,7 +46,7 @@ export const WidgetPicker: React.FC<WidgetPickerProps> = ({ open, onClose, conta
   const [activeCategory, setActiveCategory] = React.useState('All')
   const installedWidgets = useInstalledWidgetChoices({ enabled: open })
 
-  const { data: devices } = useQuery(typedDevicesQueryOptions)
+  const { data: devices } = useDevices()
   const { data: scenes } = useQuery({
     queryKey: queryKeys.scenes,
     queryFn: () => apiClient.scenes.list(),

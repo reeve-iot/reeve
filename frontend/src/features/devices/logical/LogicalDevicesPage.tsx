@@ -11,15 +11,16 @@ import Typography from '@mui/material/Typography'
 import TablePagination from '@mui/material/TablePagination'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import type { LogicalDevice } from '../../../contracts/generated/devices'
 import { USER_FACING_DEVICE_TYPES } from '../../../contracts/deviceTypes'
 import { DeviceListCard } from '../components/DeviceListCard'
 import { logicalDeviceCardModel } from '../components/deviceListCardModel'
 import { PageTabs } from '../../layout/PageTabs'
 import { LOGICAL_DEVICE_TABS } from '../../layout/pageTabsConfig'
-import { basicTypedDevicesQueryOptions } from '../typedDevicesQuery'
+import { useDevices } from '../deviceTable'
+import { basicDeviceListQueryOptions } from '../typedDevicesQuery'
 import { getCategoryName } from '../deviceCategory'
+import type { Device } from '../deviceStore'
 
 const LogicalDeviceCard = memo(function LogicalDeviceCard({
   device,
@@ -28,7 +29,7 @@ const LogicalDeviceCard = memo(function LogicalDeviceCard({
 }: {
   device: LogicalDevice
   roomName: string | null
-  typed: TypedDeviceSummary | undefined
+  typed: Device | undefined
 }) {
   return <DeviceListCard model={logicalDeviceCardModel(device, roomName, typed)} />
 })
@@ -53,7 +54,7 @@ export function LogicalDevicesPage() {
     queryFn: () => apiClient.logicalDevices.list(filter),
   })
   const roomsQuery = useQuery({ queryKey: queryKeys.rooms, queryFn: ({ signal }) => apiClient.rooms.list(signal) })
-  const typedDevicesQuery = useQuery(basicTypedDevicesQueryOptions)
+  const typedDevicesQuery = useDevices(basicDeviceListQueryOptions)
 
   const rooms = roomsQuery.data ?? []
   const pagedResult = listQuery.data

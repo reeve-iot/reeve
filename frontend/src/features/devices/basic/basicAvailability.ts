@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
+import type { Device } from '../deviceStore'
 
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 
 export const UNAVAILABLE_LABEL = 'Unavailable'
 
-export function isUnavailable(device: TypedDeviceSummary, declaredCount: number): boolean {
+export function isUnavailable(device: Device, declaredCount: number): boolean {
   if (isUnreachable(device.availability) || device.silent === true) return true
   if (isCamera(device) || isSceneController(device)) return false
   return declaredCount === 0 || device.canonicalState == null
@@ -16,22 +16,22 @@ export function isUnreachable(availability: string | null | undefined): boolean 
   return folded === 'offline' || folded === 'orphaned'
 }
 
-function isCamera(device: TypedDeviceSummary): boolean {
+function isCamera(device: Device): boolean {
   return hasDeviceType(device, 'camera')
 }
 
-function isSceneController(device: TypedDeviceSummary): boolean {
+function isSceneController(device: Device): boolean {
   return hasDeviceType(device, 'scenecontroller')
 }
 
-function hasDeviceType(device: TypedDeviceSummary, folded: string): boolean {
+function hasDeviceType(device: Device, folded: string): boolean {
   return typeof device.deviceType === 'string' && device.deviceType.trim().toLowerCase() === folded
 }
 
 const declaredCountByDescriptor = new WeakMap<object, number>()
 
 function declaredCapabilityCount(
-  descriptor: TypedDeviceSummary['availabilityDescriptor'],
+  descriptor: Device['availabilityDescriptor'],
 ): number {
   if (descriptor == null) return 0
   const cached = declaredCountByDescriptor.get(descriptor)
@@ -41,18 +41,18 @@ function declaredCapabilityCount(
   return count
 }
 
-export function isDeviceUnavailable(device: TypedDeviceSummary): boolean {
+export function isDeviceUnavailable(device: Device): boolean {
   return isUnavailable(device, declaredCapabilityCount(device.availabilityDescriptor))
 }
 
-export function useBasicUnavailable(device: TypedDeviceSummary): boolean {
+export function useBasicUnavailable(device: Device): boolean {
   const descriptor = device.availabilityDescriptor
   const declaredCount = useMemo(() => declaredCapabilityCount(descriptor), [descriptor])
   return isUnavailable(device, declaredCount)
 }
 
 export function useBasicUnavailableSet(
-  devices: readonly TypedDeviceSummary[],
+  devices: readonly Device[],
 ): ReadonlySet<string> {
   return useMemo(() => {
     const unavailable = new Set<string>()

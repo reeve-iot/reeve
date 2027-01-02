@@ -7,15 +7,15 @@ import Select from '@mui/material/Select'
 import Typography from '@mui/material/Typography'
 import { useState } from 'react'
 
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { DeviceHistoryChart } from '../components/DeviceHistoryChart'
 import { DEFAULT_HISTORY_RANGE_HOURS, HISTORY_RANGE_OPTIONS } from '../components/historyRanges'
+import type { Device } from '../deviceStore'
 
 const CARD_TITLE = 'History'
 const RANGE_LABEL = 'History range'
 
 export interface BasicDeviceHistoryCardProps {
-  device: TypedDeviceSummary
+  device: Device
 }
 
 export function BasicDeviceHistoryCard({ device }: BasicDeviceHistoryCardProps) {

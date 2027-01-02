@@ -46,6 +46,8 @@ Added:
 
 Changed:
 
+- **A device shows one state everywhere.** The web application keeps one copy of each device, so a tile, a list, a widget
+  and the device page cannot disagree.
 - **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,
   `physicalDeviceRemoved`, `logicalDeviceActiveSourceChanged`, `deviceModelFindingsChanged`, `AlertsChanged` and
   `WorkloadStatusChanged` no longer exist; [`changed`](docs/reference/signalr.md#what-changed) on the device hub replaces
