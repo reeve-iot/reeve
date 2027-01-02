@@ -158,22 +158,20 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     public void A_load_with_the_same_content_keeps_the_configuration_and_its_number()
     {
         var instance = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
-        var first = PluginConfigGroup.Build(Rows(10, [instance], [Grant(PluginPermissions.DevicesRead)]), null);
+        var first = PluginConfigGroup.Build(Rows([instance], [Grant(PluginPermissions.DevicesRead)]), null);
 
-        PluginConfigGroup.Build(Rows(20, [instance], [Grant(PluginPermissions.DevicesRead)]), first).Should().BeSameAs(first);
+        PluginConfigGroup.Build(Rows([instance], [Grant(PluginPermissions.DevicesRead)]), first).Should().BeSameAs(first);
     }
 
     [Fact]
-    public void A_changed_instance_takes_the_new_number_and_keeps_every_other_part()
+    public void A_changed_instance_is_taken_and_every_other_part_kept()
     {
         var kept = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
         var edited = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
-        var first = PluginConfigGroup.Build(Rows(10, [kept, edited], [Grant(PluginPermissions.DevicesRead)]), null);
+        var first = PluginConfigGroup.Build(Rows([kept, edited], [Grant(PluginPermissions.DevicesRead)]), null);
 
         var second = PluginConfigGroup.Build(
-            Rows(20, [kept, edited with { ConfigRevision = 2 }], [Grant(PluginPermissions.DevicesRead)]), first);
-
-        second.Number.Should().Be(20);
+            Rows([kept, edited with { ConfigRevision = 2 }], [Grant(PluginPermissions.DevicesRead)]), first);
         second.Instances.KeyState(edited.Id).ConfigRevision.Should().Be(2);
         second.Instances.KeyState(kept.Id).Should().BeSameAs(first.Instances.KeyState(kept.Id));
         second.Grants.Should().BeSameAs(first.Grants);
@@ -192,15 +190,15 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     public void A_rename_reaches_the_configuration_memory()
     {
         var instance = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
-        var first = PluginConfigGroup.Build(Rows(1, [instance], []), null);
+        var first = PluginConfigGroup.Build(Rows([instance], []), null);
 
-        var second = PluginConfigGroup.Build(Rows(2, [instance with { DisplayName = "Shelf" }], []), first);
+        var second = PluginConfigGroup.Build(Rows([instance with { DisplayName = "Shelf" }], []), first);
 
         second.AttributionOf(instance.Id).Should().Be(("acme", "Shelf"));
     }
 
-    private static PluginRows Rows(long number, IReadOnlyList<PluginInstanceRead> instances, IReadOnlyList<PluginGrant> grants) =>
-        new(number, instances, [], [], grants, []);
+    private static PluginRows Rows(IReadOnlyList<PluginInstanceRead> instances, IReadOnlyList<PluginGrant> grants) =>
+        new(instances, [], [], grants, []);
 
     private static PluginGrant Grant(params string[] codes) => new(Repository, "acme", codes, [], [], DateTimeOffset.UnixEpoch);
 

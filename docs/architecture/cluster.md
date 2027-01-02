@@ -1078,10 +1078,18 @@ one immutable state that a replica loads in one read from the primary database a
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
 
-**Parts.** The Matter and access groups are read in parts, each with the entities it depends on. A reload that knows
-which entities changed reads the parts that name them and keeps the rows of the other parts from the last load. It reads
-everything when it does not know what changed, when a changed entity is named by no part, at the start, on a reconcile
-and after a failed load.
+**Parts.** The Matter, access, automations, helpers, workflows, devices, plugins, alerts and baby monitor groups are
+read in parts of one statement each, each with the entities it depends on. A reload that knows which entities changed
+reads the parts that name them and keeps the rows of the other parts from the last load. It reads everything when it does
+not know what changed, when a changed entity is named by no part, at the start, on a reconcile and after a failed load.
+
+**Snapshots.** A load of more than one statement runs in one `repeatable read` transaction. A reload of one part, and a
+load of the geofences, home, utility meters, egress, indexes, sign-in, object storage, media plane and deliveries groups,
+is one statement and runs without one.
+
+**Integration settings.** The rows of `IntegrationSettings` share a table. A tracked save of one reloads the Matter,
+sign-in or media plane group only when the row has the key that group reads, so a stored value of a plugin reloads none.
+A bulk or raw write names no row and reloads all three.
 
 **A save.** Once a transaction that wrote configuration has committed, the replica that took it reloads the groups the
 transaction touched, waits for that at most 5 seconds and sends the other replicas one message that names the groups and

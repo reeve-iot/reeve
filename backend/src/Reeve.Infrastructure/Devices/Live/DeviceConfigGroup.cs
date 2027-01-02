@@ -10,10 +10,10 @@ namespace Reeve.Infrastructure.Devices.Live;
 public static class DeviceConfigGroup
 {
     public static IServiceCollection AddDeviceConfigGroup(this IServiceCollection services) => services
-        .AddConfigSnapshot<List<DeviceRow>, DeviceState>(
+        .AddConfigSnapshot<DeviceGroupRows, DeviceState>(
             ConfigGroup.Devices,
-            (read, ct) => DeviceStateLoader.LoadAsync(read.Db, ct),
-            (rows, previous) => DeviceState.Load(rows, previous))
+            DeviceStateLoader.Parts,
+            (rows, previous) => DeviceState.Load(rows.Joined, previous))
         .AddConfigReaction<DeviceState>(sp =>
         {
             var changes = sp.GetRequiredService<DeviceAccessChangeSource>();

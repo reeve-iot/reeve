@@ -11,9 +11,9 @@ namespace Reeve.Infrastructure.ObjectStorage.Providers;
 public static class ObjectStorageConfigGroup
 {
     public static IServiceCollection AddObjectStorageConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<List<ObjectStorageProviderEntity>, ObjectStorageConfig>(
+        services.AddStatementConfigSnapshot<List<ObjectStorageProviderEntity>, ObjectStorageConfig>(
             ConfigGroup.ObjectStorage,
-            (read, ct) => LoadAsync(read.Db, ct),
+            LoadAsync,
             sp =>
             {
                 var encryptor = sp.GetRequiredService<RuntimeSettingsEncryptor>();

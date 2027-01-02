@@ -12,12 +12,14 @@ namespace Reeve.Infrastructure.Authentication.Reconciling;
 
 public static class SignInConfigGroup
 {
+    internal const string IntegrationKey = "oidc";
+
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     public static IServiceCollection AddSignInConfigGroup(this IServiceCollection services) => services
-        .AddConfigSnapshot<string?, OidcConfig>(
+        .AddStatementConfigSnapshot<string?, OidcConfig>(
             ConfigGroup.SignIn,
-            (read, ct) => LoadAsync(read.Db, ct),
+            LoadAsync,
             sp =>
             {
                 var resolver = sp.GetRequiredService<OidcSettingsResolver>();
@@ -38,7 +40,7 @@ public static class SignInConfigGroup
 
     internal static Task<string?> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
         db.IntegrationSettings.AsNoTracking()
-            .Where(setting => setting.IntegrationKey == "oidc" && setting.SettingKey == "settings")
+            .Where(setting => setting.IntegrationKey == IntegrationKey && setting.SettingKey == "settings")
             .Select(setting => setting.ValueJson)
             .SingleOrDefaultAsync(cancellationToken);
 

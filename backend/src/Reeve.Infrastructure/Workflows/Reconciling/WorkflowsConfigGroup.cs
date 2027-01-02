@@ -7,8 +7,9 @@ namespace Reeve.Infrastructure.Workflows.Reconciling;
 public static class WorkflowsConfigGroup
 {
     public static IServiceCollection AddWorkflowsConfigGroup(this IServiceCollection services) => services
-        .AddConfigSnapshot<(List<WorkflowRow> Workflows, List<WorkflowEnabledRow> Enabled), WorkflowDefinitionState>(
+        .AddPartedConfigSnapshot<ConfigurationRead, WorkflowDefinitionRows, WorkflowDefinitionState>(
             ConfigGroup.Workflows,
-            (read, ct) => WorkflowDefinitionStateLoader.LoadAsync(read.Workflows, read.Db, ct),
-            (rows, _) => WorkflowDefinitionState.Build(rows.Workflows, rows.Enabled));
+            WorkflowDefinitionStateLoader.Parts,
+            read => read,
+            _ => (rows, _) => WorkflowDefinitionState.Build(rows.Workflows, rows.Enabled));
 }

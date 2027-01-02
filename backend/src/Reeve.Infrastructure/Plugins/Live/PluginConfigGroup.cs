@@ -1,11 +1,10 @@
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 
@@ -14,33 +13,54 @@ namespace Reeve.Infrastructure.Plugins.Live;
 public static class PluginConfigGroup
 {
     public static IServiceCollection AddPluginConfigGroup(this IServiceCollection services) => services
-        .AddConfigSnapshot<PluginRows, PluginConfig>(ConfigGroup.Plugins, LoadAsync, Build)
+        .AddConfigSnapshot<PluginRows, PluginConfig>(ConfigGroup.Plugins, Parts, Build)
         .AddConfigReaction<PluginConfig>(Instances)
         .AddConfigReaction<PluginConfig>(sp => OnChangeOf(config => config.Grants, Grants(sp)))
         .AddConfigReaction<PluginConfig>(sp => OnChangeOf(config => config.Pools, Pools(sp)))
         .AddConfigReaction<PluginConfig>(sp => OnChangeOf(config => config.Assignments, Assignments(sp)));
 
-    internal static async Task<PluginRows> LoadAsync(ConfigurationRead read, CancellationToken cancellationToken)
-    {
-        await using var position = new NpgsqlCommand("SELECT (pg_current_wal_lsn() - '0/0'::pg_lsn)::bigint", read.Connection);
-        var number = (long)(await position.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
-        var db = read.Db;
-        return new PluginRows(
-            number,
-            await db.PluginInstances.OrderBy(instance => instance.Id)
-                .Select(instance => new PluginInstanceRead(
-                    instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DisplayName))
-                .ToListAsync(cancellationToken).ConfigureAwait(false),
-            await db.PluginPoolAssignments.OrderBy(assignment => assignment.PluginTypeId).ToListAsync(cancellationToken).ConfigureAwait(false),
-            await db.PluginInstallations.OrderBy(installation => installation.Id).ToListAsync(cancellationToken).ConfigureAwait(false),
-            await db.PluginGrants.OrderBy(grant => grant.Id).ToListAsync(cancellationToken).ConfigureAwait(false),
-            await db.PluginPools.OrderBy(pool => pool.Id).ToListAsync(cancellationToken).ConfigureAwait(false));
-    }
+    private static ConfigParts<ReeveDbContext, PluginRows> Parts { get; } = new(
+        new PluginRows([], [], [], [], []),
+        new([typeof(PluginInstance)], async (db, rows, ct) => rows with { Instances = await ReadInstancesAsync(db, ct).ConfigureAwait(false) }),
+        new(
+            [typeof(PluginPoolAssignment)],
+            async (db, rows, ct) => rows with
+            {
+                Assignments = await db.PluginPoolAssignments.AsNoTracking().OrderBy(assignment => assignment.PluginTypeId)
+                    .ToListAsync(ct).ConfigureAwait(false),
+            }),
+        new(
+            [typeof(PluginInstallation)],
+            async (db, rows, ct) => rows with
+            {
+                Installations = await db.PluginInstallations.AsNoTracking().OrderBy(installation => installation.Id)
+                    .ToListAsync(ct).ConfigureAwait(false),
+            }),
+        new(
+            [typeof(PluginGrant)],
+            async (db, rows, ct) => rows with
+            {
+                Grants = await db.PluginGrants.AsNoTracking().OrderBy(grant => grant.Id).ToListAsync(ct).ConfigureAwait(false),
+            }),
+        new(
+            [typeof(PluginPool)],
+            async (db, rows, ct) => rows with
+            {
+                Pools = await db.PluginPools.AsNoTracking().OrderBy(pool => pool.Id).ToListAsync(ct).ConfigureAwait(false),
+            }));
+
+    internal static Task<PluginRows> LoadAsync(ConfigurationRead read, CancellationToken cancellationToken) =>
+        Parts.ReadAsync(read.Db, null, null, cancellationToken);
+
+    private static async Task<IReadOnlyList<PluginInstanceRead>> ReadInstancesAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+        await db.PluginInstances.OrderBy(instance => instance.Id)
+            .Select(instance => new PluginInstanceRead(
+                instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DisplayName))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
     internal static PluginConfig Build(PluginRows rows, PluginConfig? previous)
     {
         var built = new PluginConfig(
-            rows.Number,
             PluginInstanceState.Build(
                 rows.Instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision, row.DisplayName)),
                 previous?.Instances),
@@ -123,7 +143,6 @@ public static class PluginConfigGroup
 internal sealed record PluginInstanceRead(Guid Id, string PluginTypeId, bool IsEnabled, long ConfigRevision, string DisplayName);
 
 internal sealed record PluginRows(
-    [property: JsonIgnore] long Number,
     IReadOnlyList<PluginInstanceRead> Instances,
     IReadOnlyList<PluginPoolAssignment> Assignments,
     IReadOnlyList<PluginInstallation> Installations,

@@ -174,6 +174,38 @@ public sealed class ChangeCatalogueTests
         tracked.Changes.Should().BeEquivalentTo(Deleted(typeof(Scene)).Changes);
     }
 
+    [Theory]
+    [InlineData("matter-bridge", ConfigGroup.Matter)]
+    [InlineData("oidc", ConfigGroup.SignIn)]
+    [InlineData("mediaPlane", ConfigGroup.MediaPlane)]
+    public void A_setting_a_group_reads_reloads_that_group_only(string integrationKey, ConfigGroup group) =>
+        RewrittenSetting(integrationKey).Groups.Should().Equal(group);
+
+    [Fact]
+    public void A_stored_value_no_group_reads_reloads_none()
+    {
+        var changes = RewrittenSetting("acme-plugin");
+
+        changes.Groups.Should().BeEmpty();
+        changes.Changes.Should().ContainSingle().Which.Kind.Should().Be(ChangeKind.Setting);
+    }
+
+    [Fact]
+    public void A_setting_written_without_its_row_reaches_every_group_that_reads_settings() =>
+        Updated(typeof(IntegrationSetting), [nameof(IntegrationSetting.ValueJson)]).Groups.Should()
+            .BeEquivalentTo([ConfigGroup.Matter, ConfigGroup.SignIn, ConfigGroup.MediaPlane]);
+
+    private static ChangeSet RewrittenSetting(string integrationKey)
+    {
+        using var db = new ReeveDbContext(Options<ReeveDbContext>().Options);
+        var setting = new IntegrationSetting(Row, integrationKey, "key", "1", DateTimeOffset.UnixEpoch);
+        db.Attach(setting);
+        db.Entry(setting).Property(row => row.ValueJson).CurrentValue = "2";
+        var changes = new ChangeSet();
+        ChangeCatalogue.Product.Collect(db.Entry(setting), changes);
+        return changes;
+    }
+
     private static ChangeSet Updated(Type entity, string[] properties)
     {
         var changes = new ChangeSet();

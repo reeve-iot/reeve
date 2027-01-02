@@ -19,11 +19,9 @@ internal sealed class FakePluginConfigView : IConfigView<PluginConfig>
         PluginPoolAssignmentState? assignments = null,
         PluginTypeState? types = null,
         PluginGrantState? grants = null,
-        PluginPoolState? pools = null,
-        long? number = null)
+        PluginPoolState? pools = null)
     {
         var next = Config(
-            number ?? (current?.Number ?? 0) + 1,
             instances ?? current?.Instances,
             assignments ?? current?.Assignments,
             types ?? current?.Types,
@@ -40,13 +38,11 @@ internal sealed class FakePluginConfigView : IConfigView<PluginConfig>
     public void Unload() => current = null;
 
     public static PluginConfig Config(
-        long number = 1,
         PluginInstanceState? instances = null,
         PluginPoolAssignmentState? assignments = null,
         PluginTypeState? types = null,
         PluginGrantState? grants = null,
         PluginPoolState? pools = null) => new(
-        number,
         instances ?? PluginInstanceState.Build([], null),
         assignments ?? PluginPoolAssignmentState.Build([], null),
         types ?? PluginTypeState.Build([]),

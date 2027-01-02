@@ -7,8 +7,8 @@ namespace Reeve.Infrastructure.Helpers.Reconciling;
 public static class HelpersConfigGroup
 {
     public static IServiceCollection AddHelpersConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<(List<HelperRow> Helpers, List<(Guid HelperId, string Key)> Dependencies), HelperState>(
+        services.AddConfigSnapshot<HelperRows, HelperState>(
             ConfigGroup.Helpers,
-            (read, ct) => HelperStateLoader.LoadAsync(read.Db, ct),
+            HelperStateLoader.Parts,
             (rows, _) => HelperState.Load(rows.Helpers, rows.Dependencies));
 }

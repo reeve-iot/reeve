@@ -389,7 +389,7 @@ public sealed class SafetySensorAlertsTests
             }
 
             plugins.Publish(new PluginConfig(
-                1, PluginInstanceState.Build(enabled.Select(pair => (pair.Key, "plugin", pair.Value, 0L, "Plugin")), null),
+                PluginInstanceState.Build(enabled.Select(pair => (pair.Key, "plugin", pair.Value, 0L, "Plugin")), null),
                 null!, null!, null!, null!));
         }
 

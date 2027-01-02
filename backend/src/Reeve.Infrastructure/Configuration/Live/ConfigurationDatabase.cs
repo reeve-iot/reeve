@@ -15,12 +15,16 @@ public sealed class ConfigurationDatabase(IConfiguration configuration, IService
 
     private readonly string connectionString = PoolOf(configuration);
 
+    public Task<TRows> ReadAsync<TRows>(
+        Func<ConfigurationRead, CancellationToken, Task<TRows>> load, CancellationToken cancellationToken) =>
+        ReadAsync(load, inSnapshot: true, cancellationToken);
+
     public async Task<TRows> ReadAsync<TRows>(
-        Func<ConfigurationRead, CancellationToken, Task<TRows>> load, CancellationToken cancellationToken)
+        Func<ConfigurationRead, CancellationToken, Task<TRows>> load, bool inSnapshot, CancellationToken cancellationToken)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var read = new ConfigurationRead(connection, services);
+        await using var read = new ConfigurationRead(connection, services, inSnapshot);
         return await load(read, cancellationToken).ConfigureAwait(false);
     }
 
@@ -34,7 +38,7 @@ public sealed class ConfigurationDatabase(IConfiguration configuration, IService
     }
 }
 
-public sealed class ConfigurationRead(NpgsqlConnection connection, IServiceProvider services) : IAsyncDisposable
+public sealed class ConfigurationRead(NpgsqlConnection connection, IServiceProvider services, bool inSnapshot = true) : IAsyncDisposable
 {
     private NpgsqlTransaction? snapshot;
     private ReeveDbContext? db;
@@ -80,6 +84,11 @@ public sealed class ConfigurationRead(NpgsqlConnection connection, IServiceProvi
 
     private TContext InSnapshot<TContext>(TContext context) where TContext : DbContext
     {
+        if (!inSnapshot)
+        {
+            return context;
+        }
+
         snapshot ??= connection.BeginTransaction(IsolationLevel.RepeatableRead);
         context.Database.UseTransaction(snapshot);
         return context;

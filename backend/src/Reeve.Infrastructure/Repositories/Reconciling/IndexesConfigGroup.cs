@@ -13,8 +13,7 @@ public static class IndexesConfigGroup
 {
     public static IServiceCollection AddIndexesConfigGroup(this IServiceCollection services) =>
         services
-            .AddConfigSnapshot<IndexesConfig, IndexesConfig>(
-                ConfigGroup.Indexes, (read, ct) => LoadAsync(read.Db, ct), (indexes, _) => indexes)
+            .AddStatementConfigSnapshot<IndexesConfig, IndexesConfig>(ConfigGroup.Indexes, LoadAsync, (indexes, _) => indexes)
             .AddConfigReaction<IndexesConfig>(sp =>
             {
                 var syncs = sp.GetRequiredService<IRepositorySyncs>();

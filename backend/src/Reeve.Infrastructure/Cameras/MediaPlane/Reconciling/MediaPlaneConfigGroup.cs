@@ -12,8 +12,8 @@ public static class MediaPlaneConfigGroup
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     public static IServiceCollection AddMediaPlaneConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<StoredMediaPlaneSwitches, StoredMediaPlaneSwitches>(
-            ConfigGroup.MediaPlane, (read, ct) => LoadAsync(read.Db, ct), (switches, _) => switches);
+        services.AddStatementConfigSnapshot<StoredMediaPlaneSwitches, StoredMediaPlaneSwitches>(
+            ConfigGroup.MediaPlane, LoadAsync, (switches, _) => switches);
 
     internal static async Task<StoredMediaPlaneSwitches> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken)
     {

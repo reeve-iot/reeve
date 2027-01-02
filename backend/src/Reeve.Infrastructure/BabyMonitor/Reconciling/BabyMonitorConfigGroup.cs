@@ -10,41 +10,72 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.BabyMonitor.Reconciling;
 
+internal sealed record StoredProfile(Guid Id, string Name, Guid? CameraDeviceId, BabyMonitorRules Rules);
+
+internal sealed record StoredProfileMember(Guid ProfileId, Guid UserId, string DisplayName);
+
+internal sealed record BabyMonitorRows(List<StoredProfile> Profiles, List<StoredProfileMember> Members);
+
 public static class BabyMonitorConfigGroup
 {
+    private static ConfigParts<ReeveDbContext, BabyMonitorRows> Parts { get; } = new(
+        new BabyMonitorRows([], []),
+        new(
+            [typeof(BabyMonitorProfile), typeof(LogicalDevice)],
+            async (db, rows, ct) => rows with { Profiles = await ReadProfilesAsync(db, ct).ConfigureAwait(false) }),
+        new(
+            [typeof(BabyMonitorProfileMember), typeof(User)],
+            async (db, rows, ct) => rows with { Members = await ReadMembersAsync(db, ct).ConfigureAwait(false) }));
+
     public static IServiceCollection AddBabyMonitorConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<IReadOnlyList<BabyMonitorProfileSnapshot>, BabyMonitorHousehold>(
+        services.AddPartedConfigSnapshot<ReeveDbContext, BabyMonitorRows, BabyMonitorHousehold>(
             ConfigGroup.BabyMonitor,
-            (read, ct) => LoadAsync(read.Db, ct),
+            Parts,
+            read => read.Db,
             sp =>
             {
                 var enabled = sp.GetRequiredService<IOptions<BabyMonitorOptions>>().Value.Enabled;
-                return (profiles, _) => new BabyMonitorHousehold(enabled ? profiles : []);
+                return (rows, _) => new BabyMonitorHousehold(enabled ? Profiles(rows) : []);
             });
 
-    private static async Task<IReadOnlyList<BabyMonitorProfileSnapshot>> LoadAsync(ReeveDbContext db, CancellationToken ct)
+    private static IReadOnlyList<BabyMonitorProfileSnapshot> Profiles(BabyMonitorRows rows)
     {
-        var profiles = await db.BabyMonitorProfiles.OrderBy(profile => profile.Id).ToListAsync(ct);
-        var retired = await db.LogicalDevices
-            .Where(device => device.RetiredAtUtc != null && db.BabyMonitorProfiles.Any(profile => profile.CameraDeviceId == device.Id))
-            .Select(device => device.Id)
-            .ToHashSetAsync(ct);
-        var members = await db.BabyMonitorProfileMembers
+        var membersOf = rows.Members.ToLookup(member => member.ProfileId);
+        return
+        [
+            .. rows.Profiles.Select(profile => new BabyMonitorProfileSnapshot(
+                profile.Id, profile.Name, profile.CameraDeviceId,
+                membersOf[profile.Id].ToDictionary(member => member.UserId, member => member.DisplayName), profile.Rules)),
+        ];
+    }
+
+    private static async Task<List<StoredProfile>> ReadProfilesAsync(ReeveDbContext db, CancellationToken ct)
+    {
+        var profiles = await db.BabyMonitorProfiles
+            .OrderBy(profile => profile.Id)
+            .Select(profile => new
+            {
+                Profile = profile,
+                CameraRetired = db.LogicalDevices.Any(device => device.Id == profile.CameraDeviceId && device.RetiredAtUtc != null),
+            })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return
+        [
+            .. profiles.Select(row =>
+            {
+                var camera = row.CameraRetired ? null : row.Profile.CameraDeviceId;
+                return new StoredProfile(
+                    row.Profile.Id, row.Profile.Name, camera, BabyMonitorRules.From(row.Profile) with { CameraDeviceId = camera });
+            }),
+        ];
+    }
+
+    private static Task<List<StoredProfileMember>> ReadMembersAsync(ReeveDbContext db, CancellationToken ct) =>
+        db.BabyMonitorProfileMembers
             .Join(
                 db.Users.Where(user => user.Status == UserStatus.Active), member => member.UserId, user => user.Id,
                 (member, user) => new { member.ProfileId, member.UserId, user.DisplayName })
             .OrderBy(member => member.ProfileId).ThenBy(member => member.UserId)
+            .Select(member => new StoredProfileMember(member.ProfileId, member.UserId, member.DisplayName))
             .ToListAsync(ct);
-        var membersOf = members.ToLookup(member => member.ProfileId);
-        return
-        [
-            .. profiles.Select(profile =>
-            {
-                var camera = profile.CameraDeviceId is { } id && !retired.Contains(id) ? profile.CameraDeviceId : null;
-                return new BabyMonitorProfileSnapshot(
-                    profile.Id, profile.Name, camera, membersOf[profile.Id].ToDictionary(member => member.UserId, member => member.DisplayName),
-                    BabyMonitorRules.From(profile) with { CameraDeviceId = camera });
-            }),
-        ];
-    }
 }

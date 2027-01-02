@@ -169,7 +169,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
             FrozenDictionary<Guid, MatterSceneExposure>.Empty)));
         services.AddSingleton(ViewOf(DeviceState.Load([new DeviceRow(deviceId, "Lamp", nameof(DeviceType.Light), null, [])])));
         services.AddSingleton(ViewOf(AccessState.Build(new AccessRows([], [], [], [], []))));
-        services.AddSingleton(ViewOf(new PluginConfig(1, null!, null!, null!, PluginGrantState.Build([], null), null!)));
+        services.AddSingleton(ViewOf(new PluginConfig(null!, null!, null!, PluginGrantState.Build([], null), null!)));
 
         services.AddSingleton<MatterBridgeStateSignal>();
         services.AddSingleton<IMatterBridgeSessionChannel, WorkloadRegistryMatterBridgeSessionChannel>();

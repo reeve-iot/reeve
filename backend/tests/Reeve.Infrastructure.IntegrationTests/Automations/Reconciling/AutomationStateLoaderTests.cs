@@ -81,9 +81,9 @@ public sealed class AutomationStateLoaderTests
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         await SeedAutomationAsync(db, await SeedWorkflowAsync(db, userId), userId, isEnabled: true, null);
-        var snapshot = new ConfigSnapshot<(List<AutomationRow> Automations, List<TriggerRow> Triggers), AutomationState>(
+        var snapshot = new ConfigSnapshot<AutomationRows, AutomationState>(
             ConfigGroup.Automations, (_, ct) => AutomationStateLoader.LoadAsync(db, ct), (rows, _) => AutomationState.Build(rows.Automations, rows.Triggers),
-            TimeProvider.System, NullLogger<ConfigSnapshot<(List<AutomationRow> Automations, List<TriggerRow> Triggers), AutomationState>>.Instance);
+            TimeProvider.System, NullLogger<ConfigSnapshot<AutomationRows, AutomationState>>.Instance);
         await snapshot.ReloadAsync(TestContext.Current.CancellationToken);
         var told = 0;
         snapshot.Changed += () => told++;
