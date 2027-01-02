@@ -302,6 +302,15 @@ function installFocusEventRelatedTargetFix() {
 
 installFocusEventRelatedTargetFix()
 
+function installRangeMeasurement() {
+  if (typeof Range === 'undefined') return
+  const prototype: Partial<Range> = Range.prototype
+  prototype.getClientRects ??= () => [] as unknown as DOMRectList
+  prototype.getBoundingClientRect ??= () => new DOMRect()
+}
+
+installRangeMeasurement()
+
 function clearWebStorage() {
   for (const store of [globalThis.localStorage, globalThis.sessionStorage]) {
     try {

@@ -157,7 +157,6 @@ export const queryKeys = {
   helpersAll: changedBy(['helpers'] as const, 'Helper', 'Device'),
   helpers: (deviceId?: string | null) => changedBy(['helpers', deviceId ?? null] as const, 'Helper', 'Device'),
   helper: (id: string) => changedBy(['helpers', 'detail', id] as const, { kind: 'Helper', id }, 'Device'),
-  helpersReadingDevice: (deviceId: string) => changedBy(['helpers', 'reading-device', deviceId] as const, 'Helper'),
   scenes: changedBy(['scenes'] as const, 'Scene', 'Device', 'DeviceFinding'),
   scene: (id: string) => changedBy(['scenes', id] as const, { kind: 'Scene', id }, 'Device', 'DeviceFinding'),
   weather: (lat: number, lng: number) => ['weather', lat, lng] as const,

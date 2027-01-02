@@ -10,6 +10,7 @@ import { NodeConfigPanel } from './NodeConfigPanel'
 import { seedWorkflowEditorStore } from '../test/seedEditorStore'
 import { useWorkflowEditorStore } from '../store/workflowEditorStore'
 import { isReferenceableNodeId } from '../library/upstreamOutputs'
+import { findExpressionField } from '../../../../test/expressionField'
 
 function serveExpressionApi() {
   const previewed: string[] = []
@@ -74,9 +75,9 @@ describe('If/Else reading the block before it', () => {
 
     render(<NodeConfigPanel />)
     await user.click(screen.getByTestId('mode-expression-Condition'))
-    await user.click(screen.getByTestId('expression-insert-value'))
+    await user.click(await screen.findByTestId('expression-insert-value'))
     await user.click(await screen.findByRole('menuitem', { name: /Get Property → Value/ }))
-    await user.click(screen.getByTestId('expression-editor-input'))
+    await waitFor(async () => expect(await findExpressionField()).toHaveFocus())
     await user.paste(' > 1000')
 
     expect(condition(branch)).toBe('expr:${previous.' + read + '.Value} > 1000')
@@ -92,10 +93,10 @@ describe('If/Else reading the block before it', () => {
 
     render(<NodeConfigPanel />)
     await user.click(screen.getByTestId('mode-expression-Condition'))
-    const input = screen.getByTestId('expression-editor-input')
+    const input = await findExpressionField()
     await user.type(input, '${{previous.')
     await user.click(await screen.findByTestId(`expression-autocomplete-item-${read}`))
-    await user.type(input, '.')
+    await user.keyboard('.')
 
     expect(await screen.findByTestId('expression-autocomplete-item-Value')).toHaveTextContent('Number')
   })

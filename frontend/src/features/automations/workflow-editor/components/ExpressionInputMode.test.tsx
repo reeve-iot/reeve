@@ -22,11 +22,11 @@ function open(configuration: Record<string, string | boolean>) {
 const stored = () => useWorkflowEditorStore.getState().nodes.find((n) => n.id === 'n1')!.configuration
 
 describe('the mode an input that takes only an expression opens in', () => {
-  it('is Expression on a new block, which stores nothing until something is written', () => {
+  it('is Expression on a new block, which stores nothing until something is written', async () => {
     open({})
 
     expect(screen.getByTestId('mode-expression-Predicate')).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByLabelText('Predicate expression')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Predicate expression')).toBeInTheDocument()
     expect(stored()).toEqual({})
   })
 

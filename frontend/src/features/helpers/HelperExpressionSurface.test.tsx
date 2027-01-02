@@ -152,9 +152,9 @@ describe('expression helper surface', () => {
   })
 
   it.each([
-    [7, 'No device is named \'kitchn\'. (position 7)'],
-    [null, 'No device is named \'kitchn\'.'],
-  ])('shows the position of a preview error only when there is one (%s)', async (position, shown) => {
+    [7, 1],
+    [null, 0],
+  ])('marks the position of a preview error only when there is one (%s)', async (position, marks) => {
     const user = setupUser()
     stubSchema()
     vi.spyOn(apiClient.helpers, 'previewExpression').mockResolvedValue({
@@ -171,8 +171,9 @@ describe('expression helper surface', () => {
     await user.click(within(row).getByRole('button', { name: /edit/i }))
 
     const rendered = await screen.findByTestId('expression-preview')
-    await waitFor(() => expect(rendered).toHaveTextContent(shown))
-    expect(rendered.textContent?.includes('(position')).toBe(position !== null)
+    await waitFor(() => expect(rendered).toHaveTextContent('No device is named \'kitchn\'.'))
+    const field = await screen.findByLabelText('expression body')
+    await waitFor(() => expect(field.querySelectorAll('.cm-problem')).toHaveLength(marks))
   })
 
   it('suggests the operator’s own device names while typing', async () => {

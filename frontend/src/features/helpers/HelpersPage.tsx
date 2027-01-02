@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteOutlineIcon from '@mui/icons-material/Delete'
@@ -52,7 +52,7 @@ export function HelpersPage() {
   const schema = useHelperSchema(
     helpersQuery.data?.some((helper) => mentionsId(helper.lastEvaluationDetail ?? '')) ?? false,
   )
-  const named = referenceNames(schema)
+  const named = useMemo(() => referenceNames(schema), [schema])
 
   const [createOpen, setCreateOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<Helper | null>(null)

@@ -31,7 +31,7 @@ test.describe('Workflow editor host integrations', () => {
       const expressionField = page.getByTestId('node-config-panel')
       const editor = expressionField.getByLabel('Expression expression')
       await editor.fill('jsonPath(${trigger.someField}, "$.value", "Boolean")')
-      await expect(editor).toHaveValue('jsonPath(${trigger.someField}, "$.value", "Boolean")')
+      await expect(editor).toHaveText('jsonPath(${trigger.someField}, "$.value", "Boolean")')
       await expressionField.getByTestId('port-value-input-TimeoutSeconds').fill('30')
       const saved = page.waitForResponse(r => /\/api\/workflows\/[\w-]+$/.test(r.url()) && r.request().method() === 'PUT')
       await page.getByTestId('workflow-editor-save-button').click()
