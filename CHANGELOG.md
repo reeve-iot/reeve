@@ -55,11 +55,11 @@ Changed:
 - **A save that cannot be checked fails.** When Reeve cannot check the devices that an automation, a scene, a utility
   meter, a baby monitor profile or a channel label refers to, nothing is saved. Before, it was saved and the failure only
   logged.
-- **Helper expressions store ids.** Save and preview turn a device name into the id of the device, and
-  `${helper.<device>.<helper>}` into the id of the helper, so renaming a device no longer stops a helper. The upgrade
-  converts the stored expressions. A name that fits no device or several devices is not converted: Reeve raises an alert,
-  and you edit the expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow expression is not
-  converted: a workflow that names `${helper.<device>.<helper>}` does not start until you write the helper's id
+- **Expressions store ids.** Saving a helper or a workflow turns a typed device or helper name into its id, so renaming
+  a device no longer stops an expression, and the editor shows the current name. The upgrade converts the stored helper
+  expressions. A name that fits no device or several devices is not converted: Reeve raises an alert, and you edit the
+  expression ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored workflows are not converted: a workflow
+  that names `${helper.<device>.<helper>}` does not start until you open it and save and publish it
   ([upgrading](docs/operations/upgrading.md#workflows-that-read-a-helper-of-a-device-by-name)).
 - **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,
   `physicalDeviceRemoved`, `logicalDeviceActiveSourceChanged`, `deviceModelFindingsChanged`, `AlertsChanged` and

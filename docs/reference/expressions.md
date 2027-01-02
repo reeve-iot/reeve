@@ -62,17 +62,16 @@ calls and variable resolution.
 | `now` (local) | `${now.localyear}`, `${now.localhour}`, `${now.localdayofweek}`, `${now.localiso}`, … | Household time zone. Both sets derive from one captured instant, so they never skew. The editor's autocomplete offers both sets, `iso` and `localiso` as `String` and every other field as `Int`. |
 | `parameter` | `${parameter.<name>}` | Workflow input parameters. |
 | `previous` | `${previous.<nodeId>.<output>}` | Outputs of nodes that run before this one on the same canvas. The node is named by its id, never its display name; the editor's *Insert value* writes the reference at the cursor (replacing any selection) and leaves the cursor in the field right after it. |
-| `helper` | `${helper.<name>}` or `${helper.<helper id>}` | Resolves live against [helpers](helpers.md). A name finds a helper attached to no device; a helper of a device is read by its id. A path that matches no helper is refused when the expression is checked and reads as absent in a run. Boolean answers as `Boolean`, Number as `Number`, Counter as `Int`, and DateTime as `Int`, its whole Unix seconds (the term of `${now.epoch}`); an expression-derived helper answers the result type it declared (required at create, changed only through a [type change](helpers.md#type-change)), and one that declares none is refused. |
+| `helper` | `${helper.<helper id>}` | Resolves live against [helpers](helpers.md). A name typed for a helper is stored as its id on save. A path that matches no helper is refused when the expression is checked and reads as absent in a run. Boolean answers as `Boolean`, Number as `Number`, Counter as `Int`, and DateTime as `Int`, its whole Unix seconds (the term of `${now.epoch}`); an expression-derived helper answers the result type it declared (required at create, changed only through a [type change](helpers.md#type-change)), and one that declares none is refused. |
 
-A helper expression may be typed with device names and `${helper.<device>.<helper>}`; saving and previewing turn them
-into [ids](helpers.md#names-and-ids). A name with a hyphen, parentheses, a slash or a dot cannot be written, so use the
-id. When a reference no longer leads to a device or helper, a stored helper raises the
-[`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found) alert.
+An expression may be typed with names: saving it turns them into [ids](helpers.md#names-and-ids), in helpers and in
+workflows. A name with a hyphen, parentheses, a slash or a dot cannot be written, so pick the value from the
+suggestions. When a reference no longer leads to a device or helper, a stored helper raises the
+[`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found) alert, and a workflow does not pass its
+check.
 
-A workflow can read a helper of a device by its id only, `${helper.<helper id>}`. The workflow editor does not suggest
-it, because a workflow that holds an id works only in the home it was written in. A workflow that names
-`${helper.<device>.<helper>}` raises no alert. The check of the workflow refuses it: a save keeps a draft that cannot
-be published, and a published workflow does not start and leaves a Failed run with the reason in its history.
+The workflow editor suggests the standalone helpers and the helpers of the devices you can view, and writes their ids. A
+workflow that holds an id works only in the home it was written in.
 
 ### What the trigger namespace holds
 
@@ -169,7 +168,8 @@ for a bare identifier suggests writing it as `${name}`, and a misspelt path is r
 
 The preview reads any helper's value by name, so it requires `automations.manage`, which can read every helper through a
 run anyway. `GET /api/expressions/context-schema` requires `automations.manage` for a workflow scope and `helpers.manage`
-for `scope=helper`, whose answer lists every standalone helper, and the devices the caller can view with their helpers
+for `scope=helper`. Both answers list every standalone helper and the helpers of the devices the caller can view; the
+helper scope lists those devices too
 (see [the expression editor](helpers.md#the-expression-editor)); the helper editor previews through
 `POST /api/helpers/preview-expression`, which also requires `helpers.manage`.
 

@@ -87,16 +87,16 @@ it). Set it before the new release starts to keep them longer. Neither step can 
 
 ### Workflows that read a helper of a device by name
 
-The upgrade from 1.7.4 turns the names in helper expressions into ids. It does not change workflows. A workflow that
-reads `${helper.<device>.<helper>}` no longer compiles, so it does not start, and neither does a workflow that calls
-it. No alert is raised. Each refused start leaves a **Failed** run in the history of the workflow, with the reason and
-the expression it could not read. A run that is waiting during the upgrade ends **Failed** with
+The upgrade from 1.7.4 turns the names in helper expressions into ids. It does not change stored workflows. A workflow
+that reads `${helper.<device>.<helper>}` no longer compiles, so it does not start, and neither does a workflow that
+calls it. No alert is raised. Each refused start leaves a **Failed** run in the history of the workflow, with the reason
+and the expression it could not read. A run that is waiting during the upgrade ends **Failed** with
 `run_image_program_mismatch` when it resumes. `--compilation-sweep` lists the affected workflows
 ([what happens on its own](#what-happens-on-its-own)).
 
-Edit each of them and read the helper by its id, `${helper.<helper id>}`. To find the id, open *Automations* ›
-*Helpers*, choose *Create helper*, set the type to `ExpressionDerived`, pick the helper with *Insert value*, copy what
-it wrote and close the dialog without saving.
+Open each of them in the workflow editor and choose **Save & publish**. Saving turns the names into ids. A name that no
+helper you can view fits, or that fits more than one, is not turned: the editor shows it at its block, and the workflow
+is not published until you pick the helper again.
 
 ### Plugin signatures move to ML-DSA-65
 
