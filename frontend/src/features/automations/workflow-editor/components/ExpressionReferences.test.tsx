@@ -82,6 +82,32 @@ describe('references in the expression field', () => {
       .toHaveTextContent('Hall → armed is not a number; a helper that no longer exists or that you cannot view is unknown'))
   })
 
+  it.each([
+    ['inside an id, which marks its name', `\${helper.${HELPER}} > 1`, '${helper.'.length + 5, 'Hall → armed'],
+    ['at the start of an id', `\${helper.${HELPER}} > 1`, '${helper.'.length, 'Hall → armed'],
+    ['after an id, where the shown text is shorter', `\${helper.${HELPER}} > 1`, `\${helper.${HELPER}} `.length, '>'],
+    ['at the end of the text', '1 +', 3, '\u00a0'],
+  ])('marks the place of a preview error %s', async (_case, body, position, marked) => {
+    render(<Host initial={body} previewFn={async () => ({ ok: false, error: { message: 'Refused', position } })} />)
+    const field = await findExpressionField()
+
+    await waitFor(() => expect(field.querySelector('.cm-problem')?.textContent).toBe(marked))
+    expect(screen.getByTestId('expression-preview').textContent).toBe('error: Refused')
+  })
+
+  it('drops the mark once the text is no longer the one that was refused', async () => {
+    const user = setupUser()
+    render(<Host initial="1 +" previewFn={vi.fn()
+      .mockResolvedValueOnce({ ok: false, error: { message: 'Refused', position: 0 } })
+      .mockReturnValue(new Promise(() => {}))} />)
+    const field = await findExpressionField()
+    await waitFor(() => expect(field.querySelector('.cm-problem')).not.toBeNull())
+
+    await user.type(field, '2')
+
+    await waitFor(() => expect(field.querySelector('.cm-problem')).toBeNull())
+  })
+
   it('takes no input while disabled', async () => {
     render(<Host initial="1 + 1" disabled />)
 

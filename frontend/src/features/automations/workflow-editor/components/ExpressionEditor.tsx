@@ -191,7 +191,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   scopeVariables = NO_SCOPE_VARIABLES,
   insertables,
 }) => {
-  const [preview, setPreview] = useState<PreviewOutcome | null>(null)
+  const [preview, setPreview] = useState<(PreviewOutcome & { body: string }) | null>(null)
   const [pending, setPending] = useState(false)
   const [insertAnchor, setInsertAnchor] = useState<HTMLElement | null>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -203,6 +203,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   const suggestions = useMemo(() => resolveSuggestions(value, effectiveSchema), [value, effectiveSchema])
   const runOnly = upstream !== undefined && preview !== null && previewStandsInForRunValue(value, preview, scopeVariables)
   const runHint = runOnly ? previousReadProblem(value, upstream) : null
+  const problemAt = !runOnly && preview?.body === value && !preview.ok ? preview.error?.position ?? undefined : undefined
   const placeholder = useMemo(() => expressionPlaceholder(upstream), [upstream])
   const upstreamMenu = useMemo(() => (insertables ? undefined : upstream && upstreamValues(upstream)), [insertables, upstream])
 
@@ -224,13 +225,14 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
       try {
         if (previewFn) {
           const r = await previewFn(value, contextScope)
-          setPreview(r)
+          setPreview({ ...r, body: value })
         } else {
           const r = await apiClient.expressions.preview({
             expression: `expr:${value}`,
             contextScope,
           })
           setPreview({
+            body: value,
             ok: r.ok,
             value: r.value,
             type: r.type ?? null,
@@ -239,8 +241,9 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
         }
       } catch (e) {
         setPreview({
+          body: value,
           ok: false,
-          error: { message: e instanceof Error ? e.message : 'request failed', position: 0 },
+          error: { message: e instanceof Error ? e.message : 'request failed' },
         })
       } finally {
         setPending(false)
@@ -282,6 +285,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
           ariaLabel={ariaLabel}
           placeholder={placeholder}
           disabled={disabled === true}
+          problemAt={problemAt}
         />
 
         {insertables && (
@@ -363,7 +367,6 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
         ) : (
           <Typography variant="caption" color="errorText">
             error: {names.text(preview.error?.message ?? 'unknown error')}
-            {preview.error?.position != null && ` (position ${preview.error.position})`}
             {preview.error?.suggestion && ` — did you mean ${names.text(preview.error.suggestion)}?`}
           </Typography>
         )}

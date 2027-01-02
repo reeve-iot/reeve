@@ -441,29 +441,5 @@ describe('ExpressionEditor', () => {
         expect(preview.textContent).toMatch(/unexpected end of input/i)
       })
     })
-
-    it('includes the error position in the preview output', async () => {
-      const previewFn = vi.fn<[string, string], Promise<PreviewOutcome>>(async () => ({
-        ok: false,
-        error: {
-          message: 'unexpected end of input',
-          position: 3,
-        },
-      }))
-
-      render(
-        <ExpressionEditor
-          value="1 +"
-          onChange={vi.fn()}
-          debounceMs={0}
-          previewFn={previewFn}
-        />,
-      )
-
-      await waitFor(() => {
-        const preview = screen.getByTestId('expression-preview')
-        expect(preview.textContent).toMatch(/position 3/i)
-      })
-    })
   })
 })

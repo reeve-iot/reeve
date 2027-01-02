@@ -4,6 +4,7 @@ import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/s
 import { EditorView, keymap, placeholder as placeholderText } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, insertNewline } from '@codemirror/commands'
 import { referenceDecorations } from './referenceDecorations'
+import { problemDecoration } from './problemDecoration'
 import type { ReferenceNames } from '../../../helpers/helperReferences'
 
 export interface ExpressionFieldHandle {
@@ -19,6 +20,7 @@ export interface ExpressionTextFieldProps {
   ariaLabel: string
   placeholder: string
   disabled: boolean
+  problemAt: number | undefined
   ref?: Ref<ExpressionFieldHandle>
 }
 
@@ -47,17 +49,18 @@ const fieldSx = {
   '& .cm-editor .cm-placeholder': { color: 'text.disabled' },
   '& .cm-editor .cm-reference': { bgcolor: 'action.selected', borderRadius: 0.5, px: 0.5 },
   '& .cm-editor .cm-reference-gone': { color: 'warningText.main', textDecoration: 'underline dotted' },
+  '& .cm-editor .cm-problem': { textDecoration: 'underline wavy', textDecorationColor: 'var(--mui-palette-errorText-main)' },
   '& .cm-editor .cm-reference-gone:focus::after': { content: '" (" attr(data-reference) ")"' },
 }
 
 export default function ExpressionTextField({
-  value, onChange, names, ariaLabel, placeholder, disabled, ref,
+  value, onChange, names, ariaLabel, placeholder, disabled, problemAt, ref,
 }: ExpressionTextFieldProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
-  const initial = useRef({ value, names, ariaLabel, placeholder, disabled })
-  const compartments = useRef({ names: new Compartment(), attributes: new Compartment(), placeholder: new Compartment() })
+  const initial = useRef({ value, names, ariaLabel, placeholder, disabled, problemAt })
+  const compartments = useRef({ names: new Compartment(), attributes: new Compartment(), placeholder: new Compartment(), problem: new Compartment() })
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -78,6 +81,7 @@ export default function ExpressionTextField({
           current.names.of(referenceDecorations(start.names)),
           current.attributes.of(attributes(start.ariaLabel, start.disabled)),
           current.placeholder.of(placeholderText(start.placeholder)),
+          current.problem.of(problemDecoration(start.problemAt)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(fromHost))) {
               onChangeRef.current(update.state.doc.toString())
@@ -114,6 +118,10 @@ export default function ExpressionTextField({
   useEffect(() => {
     viewRef.current?.dispatch({ effects: compartments.current.placeholder.reconfigure(placeholderText(placeholder)) })
   }, [placeholder])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: compartments.current.problem.reconfigure(problemDecoration(problemAt)) })
+  }, [problemAt])
 
   useImperativeHandle(ref, () => {
     const replace = (from: number, to: number, insert: string) => {
