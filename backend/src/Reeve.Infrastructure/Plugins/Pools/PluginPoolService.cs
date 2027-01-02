@@ -105,69 +105,40 @@ public sealed partial class PluginPoolService(
         var row = PluginPool.ForApplication(poolId, trimmed, token.Hash, tokenProtector.Protect(token), applicationId, clock.UtcNow);
         row.SetRequiredProcesses(count);
         row.SetReplicas(replicas);
+        await applications.DeployPluginPoolAsync(
+            actorUserId,
+            applicationId,
+            new ApplicationDeployRequest
+            {
+                DisplayName = row.Name,
+                Parameters = PluginPoolApplication.WithReplicas(request.Parameters, replicas),
+                RequirementsFingerprint = request.RequirementsFingerprint ?? string.Empty,
+            },
+            token => RecordPoolAsync(actorUserId, row, token),
+            cancellationToken);
+
+        var python = await PoolPython.ReadAsync(workloadInstances, row.Id, applicationId, cancellationToken);
+        return ViewOf(row.Id, row.Name, false, [], row.RequiredProcesses, row.Replicas, 0, applicationId, python);
+    }
+
+    private async Task RecordPoolAsync(Guid actorUserId, PluginPool row, CancellationToken cancellationToken)
+    {
         db.PluginPools.Add(row);
+        db.AuditEntries.Add(AuditEntryOf(
+            actorUserId,
+            CreatedAuditEvent,
+            new
+            {
+                poolId = row.Id, name = row.Name, requiredProcesses = row.RequiredProcesses, replicas = row.Replicas,
+                applicationId = row.ApplicationId,
+            }));
         try
         {
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            throw PoolRequestRefusals.PoolExists(poolId);
-        }
-
-        try
-        {
-            await applications.DeployPluginPoolAsync(
-                actorUserId,
-                applicationId,
-                new ApplicationDeployRequest
-                {
-                    DisplayName = row.Name,
-                    Parameters = PluginPoolApplication.WithReplicas(request.Parameters, replicas),
-                    RequirementsFingerprint = request.RequirementsFingerprint ?? string.Empty,
-                },
-                cancellationToken);
-        }
-        catch
-        {
-            await ForgetUndeployedAsync(actorUserId, poolId, applicationId);
-            throw;
-        }
-
-        db.AuditEntries.Add(AuditEntryOf(
-            actorUserId, CreatedAuditEvent, new { poolId, name = row.Name, requiredProcesses = row.RequiredProcesses, replicas = row.Replicas, applicationId }));
-        await db.SaveChangesAsync(cancellationToken);
-        var python = await PoolPython.ReadAsync(workloadInstances, row.Id, applicationId, cancellationToken);
-        return ViewOf(row.Id, row.Name, false, [], row.RequiredProcesses, row.Replicas, 0, applicationId, python);
-    }
-
-    private async Task ForgetUndeployedAsync(Guid actorUserId, string poolId, Guid applicationId)
-    {
-        db.ChangeTracker.Clear();
-        var row = await db.PluginPools.SingleOrDefaultAsync(
-            pool => pool.Id == poolId && pool.ApplicationId == applicationId, CancellationToken.None);
-        if (row is null || await db.PluginPoolAssignments.AnyAsync(assignment => assignment.PoolId == poolId, CancellationToken.None))
-        {
-            return;
-        }
-
-        if (await db.WorkloadApplications.AnyAsync(application => application.Id == applicationId, CancellationToken.None))
-        {
-            db.AuditEntries.Add(AuditEntryOf(
-                actorUserId, CreatedAuditEvent, new { poolId, name = row.Name, requiredProcesses = row.RequiredProcesses, replicas = row.Replicas, applicationId }));
-        }
-        else
-        {
-            db.PluginPools.Remove(row);
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(CancellationToken.None);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ChangeTracker.Clear();
+            throw PoolRequestRefusals.PoolExists(row.Id);
         }
     }
 

@@ -76,11 +76,7 @@ public sealed class ApplicationVolumeRestoreApiTests : IAsyncLifetime
         refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, await refused.Content.ReadAsStringAsync());
         (await client.GetFromJsonAsync<List<ApplicationDto>>("/api/applications"))
             .Should().NotContain(application => application.TypeId == TypeId);
-        var row = (await RowsAsync()).Should().ContainSingle().Subject;
-        row.State.Should().Be(WorkloadInstanceState.Terminating);
-        row.RestoreBindingUnresolved.Should().BeTrue();
-
-        await CompleteTeardownAsync(row.Id);
+        (await RowsAsync()).Should().BeEmpty();
         (await OfferedVolumesAsync()).Should().Equal(KeptVolume);
         (await DeployAsync(Restore(KeptVolume))).StatusCode.Should().Be(HttpStatusCode.Created);
     }

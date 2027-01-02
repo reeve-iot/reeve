@@ -76,11 +76,9 @@ The consent is derived from the manifest, the parameters and the effective provi
 records the manifest it deployed in `core.workload_application_releases`, keyed by type and version; a version
 recorded already keeps its record. A single type's
 owner is recorded in a transaction that holds a per-type advisory lock and checks again that none is recorded, so of
-two simultaneous deploys one is refused before it creates a workload. A deploy records the owner first, then creates
-the workloads and stores each workload's share of the parameters before the reconciler first applies it. When the
-workloads are refused or a step fails, the owner is removed again; workloads that exist already then have no owner, and the
-[orphaned-workload sweep](../operations/troubleshooting.md#workload-rows-without-a-plugin-instance) removes them. When
-the replica dies in between, the application is listed without workloads: remove it and deploy it again.
+two simultaneous deploys one is refused before it creates a workload. The owner, the workloads and each workload's share
+of the parameters are stored in one transaction, and the reconciler is told after the commit. When the workloads or a
+parameter are refused, a step fails or the replica dies in between, nothing is stored.
 
 ## Updating
 
@@ -194,11 +192,12 @@ credential's name. Docker writes the value into the container's environment, Kub
 instance Secret, the `env`, `compose` and `helm-values` artifacts inline it when it is revealed, and the `kubernetes`
 artifact refers to the Secret its one-liner creates.
 
-`POST api/plugins/pools` writes the pool row with a new application id and then deploys the application through the
-same deploy as above, with the same preview, consent and refusals; a refused deploy removes the row again. Deleting the
+`POST api/plugins/pools` deploys the application through the same deploy as above, with the same preview, consent and
+refusals, and writes the pool row with the new application id in the deploy's transaction, so a refused or interrupted
+deploy leaves neither. Deleting the
 pool tears the application down and then removes the row. A new token restarts the pool's workload, so the provider
 creates it again with the token; with the Manual provider the operator applies the artifact again. A new token is
-refused while the pools are being updated. A deploy whose pool row was deleted meanwhile is refused.
+refused while the pools are being updated.
 
 A pool's image follows the backend without an update: the default of the product image `plugin-pool` is tagged with
 the running Reeve version, computed again at every reconcile. An update is needed only when the built-in manifest of

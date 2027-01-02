@@ -41,6 +41,11 @@ public sealed class PluginPoolCreateRaceTests(PluginPoolWorld world) : IClassFix
         var actor = Guid.NewGuid();
         using var bothChecked = new Barrier(2);
         var applications = Substitute.For<IWorkloadApplicationService>();
+        applications.DeployPluginPoolAsync(default, default, null!, null!, default).ReturnsForAnyArgs(async call =>
+        {
+            await call.ArgAt<Func<CancellationToken, Task>>(3)(call.ArgAt<CancellationToken>(4));
+            return null!;
+        });
         try
         {
             var first = DeployAsync(actor, poolId, bothChecked, applications);
@@ -49,7 +54,6 @@ public sealed class PluginPoolCreateRaceTests(PluginPoolWorld world) : IClassFix
             var outcomes = await Task.WhenAll(first, second).WaitAsync(HangGuard);
 
             outcomes.Count(outcome => outcome is null).Should().Be(1, "exactly one deploy is answered");
-            await applications.ReceivedWithAnyArgs(1).DeployPluginPoolAsync(default, default, null!, default);
             var refused = outcomes.Single(outcome => outcome is not null)!;
             refused.Code.Should().Be(PoolRequestRefusals.PoolExistsCode);
             refused.Message.Should().Be($"The pool '{poolId}' already exists.");
@@ -70,42 +74,7 @@ public sealed class PluginPoolCreateRaceTests(PluginPoolWorld world) : IClassFix
     }
 
     [Fact]
-    public async Task A_failed_deploy_leaves_the_pool_that_replaced_its_row_before_the_cleanup_deleted_it()
-    {
-        var poolId = $"swap-{Guid.NewGuid():N}"[..20];
-        var replacement = Guid.NewGuid();
-        var applications = Substitute.For<IWorkloadApplicationService>();
-        applications.DeployPluginPoolAsync(default, default, null!, default)
-            .ReturnsForAnyArgs<Task<ApplicationDto>>(_ => throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, "refused"));
-        try
-        {
-            await using var scope = world.Scope();
-            var options = new DbContextOptionsBuilder<ReeveDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<ReeveDbContext>>())
-                .AddInterceptors(new RivalBeforeThePoolIsDeleted(() => ReplaceAsync(poolId, replacement)))
-                .Options;
-            await using var db = new ReeveDbContext(options);
-            var service = PoolServiceRig.Create(db, new FixedClock(), applications: applications);
-
-            var act = () => service.DeployAsync(
-                Guid.NewGuid(), new PluginPoolDeployRequest { Id = poolId, Name = "Swap", RequirementsFingerprint = "fingerprint" });
-
-            await act.Should().ThrowAsync<ApplicationRefusedException>().WaitAsync(HangGuard);
-            await using var check = world.Scope();
-            var rows = await check.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking()
-                .Where(pool => pool.Id == poolId).ToListAsync();
-            rows.Should().ContainSingle().Which.ApplicationId.Should().Be(replacement);
-        }
-        finally
-        {
-            await using var scope = world.Scope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
-            await db.SaveChangesAsync();
-        }
-    }
-
-    [Fact]
-    public async Task A_delete_whose_row_a_failed_deploy_removed_first_completes_audits_once_and_closes_the_session()
+    public async Task A_delete_whose_row_another_delete_removed_first_completes_audits_once_and_closes_the_session()
     {
         var poolId = $"gone-{Guid.NewGuid():N}"[..20];
         var actor = Guid.NewGuid();
@@ -151,16 +120,6 @@ public sealed class PluginPoolCreateRaceTests(PluginPoolWorld world) : IClassFix
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         db.PluginPools.Remove(await db.PluginPools.SingleAsync(pool => pool.Id == poolId));
-        await db.SaveChangesAsync();
-    }
-
-    private async Task ReplaceAsync(string poolId, Guid applicationId)
-    {
-        await using var scope = world.Scope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.PluginPools.Remove(await db.PluginPools.SingleAsync(pool => pool.Id == poolId));
-        await db.SaveChangesAsync();
-        db.PluginPools.Add(PluginPool.ForApplication(poolId, "Replacement", "hash", "protected", applicationId, Moment));
         await db.SaveChangesAsync();
     }
 

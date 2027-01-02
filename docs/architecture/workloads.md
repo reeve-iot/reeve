@@ -365,8 +365,8 @@ effective provider, because that is the provider the install records consent for
 ## Values are stored with what they belong to
 
 A new plugin instance is stored in one transaction with its settings, its workload rows and the values given for its
-containers. The same holds for the containers that a new version gives an existing instance. Either everything is there
-or nothing is, so no container starts on the author's defaults because the backend stopped halfway. The reconciler is
+containers, and an [application](applications.md), with or without a plugin pool, with its workload rows and values. The
+same holds for the containers that a new version gives an existing instance. Either everything is there or nothing is, so no container starts on the author's defaults because the backend stopped halfway. The reconciler is
 told after the commit.
 
 An instance created with values is refused when its containers cannot be created or a value is not accepted; nothing is
