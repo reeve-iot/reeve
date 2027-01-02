@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Devices;
@@ -49,12 +50,14 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
 
         deviceList.Changed += OnDeviceListChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
+        updatesClient.DataChanged += OnDataChanged;
     }
 
     public void Dispose()
     {
         deviceList.Changed -= OnDeviceListChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
+        updatesClient.DataChanged -= OnDataChanged;
     }
 
     private void OnListRefreshDue()
@@ -71,6 +74,33 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
         }
 
         _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
+    }
+
+    private void OnDataChanged(ServerChanges changes)
+    {
+        if (!initialized || !changes.Has(ChangeKind.Room))
+        {
+            return;
+        }
+
+        if (IsBusy)
+        {
+            refreshOwed = true;
+            return;
+        }
+
+        _ = ObserveAsync(ReadRoomsAgainAsync());
+    }
+
+    private async Task ReadRoomsAgainAsync()
+    {
+        var (rooms, forbidden) = await ReadRoomsAsync(apiClient.GetRoomsAsync(CancellationToken.None));
+        roomsForbidden = forbidden;
+        Rooms = AsList(rooms);
+        if (shown)
+        {
+            RebuildList();
+        }
     }
 
     private void LoadOwedRefresh()

@@ -167,8 +167,6 @@ internal static class SystemControlsFeedFixtures
             DeviceType: device.DeviceType,
             CanonicalState: canonicalState ?? device.CanonicalState);
 
-    public static DeviceDefinitionChangedEvent DefinitionEvent(TypedDeviceSummaryResponse device) =>
-        new(device.Id, device.DeviceType, device.AvailabilityDescriptor, []);
 }
 
 internal sealed class TestClock

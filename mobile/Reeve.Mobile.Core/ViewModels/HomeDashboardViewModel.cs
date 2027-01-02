@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Reeve.Api.Contracts.Changes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Abstractions;
@@ -133,6 +134,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
         deviceList.Changed += OnDeviceListChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
+        updatesClient.DataChanged += OnDataChanged;
         updatesClient.InterruptedChanged += UpdateConnectionLine;
         this.babyMonitor.Changed += OnBabyMonitorSessionsChanged;
         if (favouritesChanged is not null)
@@ -146,6 +148,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         babyMonitor.Changed -= OnBabyMonitorSessionsChanged;
         deviceList.Changed -= OnDeviceListChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
+        updatesClient.DataChanged -= OnDataChanged;
         updatesClient.InterruptedChanged -= UpdateConnectionLine;
         if (favouritesChanged is not null)
         {
@@ -182,6 +185,48 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
 
         _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
+    }
+
+    private void OnDataChanged(ServerChanges changes)
+    {
+        if (!initialized)
+        {
+            return;
+        }
+
+        var accessChanged = sessionService?.CurrentUser is { } user && changes.Concerns(ChangeKind.Access, user.Id);
+        var rooms = accessChanged || changes.Has(ChangeKind.Room);
+        var scenes = accessChanged || changes.Has(ChangeKind.Scene);
+        if (!rooms && !scenes)
+        {
+            return;
+        }
+
+        if (IsRefreshing)
+        {
+            refreshOwed = true;
+            return;
+        }
+
+        if (rooms)
+        {
+            _ = ObserveAsync(ReadRoomsAgainAsync());
+        }
+
+        if (scenes && MobilePermissions.MayOfferScenes(sessionService?.CurrentUser))
+        {
+            _ = ObserveAsync(RenderScenesAsync(Guarded(() => apiClient.GetScenesAsync(CancellationToken.None))));
+        }
+    }
+
+    private async Task ReadRoomsAgainAsync()
+    {
+        var rooms = await apiClient.GetRoomsAsync(CancellationToken.None);
+        allRooms = rooms as IReadOnlyList<RoomResponse> ?? rooms.ToList();
+        if (shown)
+        {
+            RenderAll();
+        }
     }
 
     private void LoadOwedRefresh()

@@ -19,18 +19,6 @@ public static class DeviceSummaryPatch
         };
     }
 
-    public static TypedDeviceSummaryResponse Apply(TypedDeviceSummaryResponse cached, DeviceDefinitionChangedEvent e)
-    {
-        ArgumentNullException.ThrowIfNull(cached);
-        ArgumentNullException.ThrowIfNull(e);
-
-        return cached with
-        {
-            DeviceType = e.DeviceType,
-            AvailabilityDescriptor = e.AvailabilityDescriptor,
-        };
-    }
-
     public static TypedDeviceSummaryResponse Apply(TypedDeviceSummaryResponse cached, DeviceAvailabilityChangedEvent e)
     {
         ArgumentNullException.ThrowIfNull(cached);
@@ -48,19 +36,10 @@ public static class DeviceSummaryPatch
         ArgumentNullException.ThrowIfNull(cached);
         ArgumentNullException.ThrowIfNull(read);
 
-        return cached with
+        return read.ToSummary(read.Silent) with
         {
-            DeviceType = read.DeviceType,
-            Availability = read.Availability,
-            RoomId = read.RoomId,
-            RoomName = read.RoomName,
-            CapturedAtUtc = read.CapturedAtUtc,
-            LastSeenAtUtc = read.LastSeenAtUtc,
-            Freshness = read.Freshness,
-            IsControllable = read.IsControllable,
-            EffectiveAccess = read.EffectiveAccess,
-            AvailabilityDescriptor = read.AvailabilityDescriptor ?? cached.AvailabilityDescriptor,
-            CanonicalState = read.CanonicalState,
+            LastEvent = cached.LastEvent,
+            LastRotation = cached.LastRotation,
         };
     }
 }

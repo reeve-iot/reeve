@@ -27,6 +27,10 @@ public abstract partial class DeviceControlRow : ObservableObject
     public bool IsCritical { get; init; }
 
     public Action<DeviceCommandValue>? Edited { get; set; }
+
+    public virtual void CarryInputTo(DeviceControlRow next)
+    {
+    }
 }
 
 public partial class ToggleControlRow : DeviceControlRow
@@ -118,6 +122,14 @@ public partial class NumberControlRow : DeviceControlRow
         => (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out typed)
             || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out typed))
            && double.IsFinite(typed);
+
+    public override void CarryInputTo(DeviceControlRow next)
+    {
+        if (next is NumberControlRow number && !string.Equals(Draft, ownDraft, StringComparison.Ordinal))
+        {
+            number.Draft = Draft;
+        }
+    }
 
     public void ResetDraft()
     {
@@ -318,10 +330,13 @@ public partial class TextControlRow : DeviceControlRow
         : base(key, label, kind, isControllable)
     {
         this.send = send;
+        suppress = true;
         Value = current ?? string.Empty;
+        suppress = false;
     }
 
     private bool suppress;
+    private bool typed;
 
     [ObservableProperty]
     public partial string Value { get; set; }
@@ -330,7 +345,16 @@ public partial class TextControlRow : DeviceControlRow
     {
         if (!suppress && IsControllable)
         {
+            typed = true;
             Edited?.Invoke(CurrentValue());
+        }
+    }
+
+    public override void CarryInputTo(DeviceControlRow next)
+    {
+        if (typed && next is TextControlRow text)
+        {
+            text.Value = Value;
         }
     }
 
@@ -346,12 +370,13 @@ public partial class TextControlRow : DeviceControlRow
             return Task.CompletedTask;
         }
 
+        typed = false;
         return send(CurrentValue());
     }
 
     public void SetStateSilently(string? newValue)
     {
-        if (newValue is null)
+        if (newValue is null || typed)
         {
             return;
         }
@@ -453,6 +478,14 @@ public partial class ColorControlRow : DeviceControlRow
 
         hasPendingEdit = false;
         return send(CurrentValue());
+    }
+
+    public override void CarryInputTo(DeviceControlRow next)
+    {
+        if (hasPendingEdit && next is ColorControlRow color)
+        {
+            color.Pick(Hue, Saturation);
+        }
     }
 
     public void BeginEdit() => hasPendingEdit = true;

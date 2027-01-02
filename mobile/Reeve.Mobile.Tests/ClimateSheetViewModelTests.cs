@@ -292,11 +292,11 @@ public sealed class ClimateSheetViewModelTests
     [Fact]
     public async Task A_push_while_full_controls_are_open_keeps_the_control_sheet()
     {
-        var (sut, _, updates, _) = await OpenAsync(ClimateFixtures.AirConditioner(critical: [ClimateKeys.Mode]));
+        var (sut, api, updates, _) = await OpenAsync(ClimateFixtures.AirConditioner(critical: [ClimateKeys.Mode]));
         sut.OpenFullControlsCommand.Execute(null);
         var pushed = ClimateFixtures.AirConditioner(critical: [ClimateKeys.Mode], mode: "heat", running: "heat", target: 22);
 
-        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(sut.Device!.Id, "Climate", pushed.AvailabilityDescriptor, []));
+        updates.Redefine(api, sut.Device! with { AvailabilityDescriptor = pushed.AvailabilityDescriptor });
         updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
             sut.Device!.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Climate", pushed.CanonicalState));
 

@@ -1,3 +1,4 @@
+using Reeve.Api.Contracts.Changes;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Windows.Input;
@@ -1429,6 +1430,24 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
 
     public void On<T>(string methodName, Action<T> handler) => handlers[methodName] = handler;
 
+    public void On(string methodName, Action handler) => handlers[methodName] = handler;
+
+    public void Raise(string methodName)
+    {
+        if (handlers.TryGetValue(methodName, out var handler))
+        {
+            ((Action)handler).Invoke();
+        }
+    }
+
+    public void RaiseJson(string methodName, string json)
+    {
+        var handler = handlers[methodName];
+        var payload = System.Text.Json.JsonSerializer.Deserialize(
+            json, handler.GetType().GetGenericArguments()[0], System.Text.Json.JsonSerializerOptions.Web);
+        handler.DynamicInvoke(payload);
+    }
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         State = HubConnectionState.Connecting;
@@ -1587,7 +1606,7 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
 
     public event Action<DeviceStateChangedEvent>? DeviceStateChanged;
 
-    public event Action<DeviceDefinitionChangedEvent>? DeviceDefinitionChanged;
+    public event Action<ServerChanges>? DataChanged;
     public event Action<DeviceAvailabilityChangedEvent>? DeviceAvailabilityChanged;
     public event Action<DeviceCommandStatusChangedEvent>? DeviceCommandStatusChanged;
     public event Action<AutomationNotificationEvent>? AutomationNotificationReceived;
@@ -1700,7 +1719,16 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
     }
 
     public void RaiseDeviceStateChanged(DeviceStateChangedEvent e) => DeviceStateChanged?.Invoke(e);
-    public void RaiseDeviceDefinitionChanged(DeviceDefinitionChangedEvent e) => DeviceDefinitionChanged?.Invoke(e);
+
+    public void Redefine(FakeReeveApiClient api, TypedDeviceDetailResponse detail)
+    {
+        api.DeviceHandler = (_, _) => Task.FromResult(detail);
+        RaiseDeviceChanged(detail.Id);
+    }
+    public void RaiseChanged(ServerChanges changes) => DataChanged?.Invoke(changes);
+
+    public void RaiseDeviceChanged(params Guid[] deviceIds) =>
+        RaiseChanged(new ServerChanges().Add(ChangeKind.Device, deviceIds));
     public void RaiseDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e) => DeviceAvailabilityChanged?.Invoke(e);
     public void RaiseDeviceCommandStatusChanged(DeviceCommandStatusChangedEvent e) => DeviceCommandStatusChanged?.Invoke(e);
 
