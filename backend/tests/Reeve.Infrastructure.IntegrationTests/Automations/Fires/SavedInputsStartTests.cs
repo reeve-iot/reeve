@@ -32,7 +32,7 @@ public sealed class SavedInputsStartTests
         var trigger = await machine.TriggerAsync(workflowId, BuiltInTriggerTypes.DeviceEvent, "{}");
         var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(DateTimeOffset.UtcNow),
             TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]),
-            modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            findings: new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
         await service.UpdateAutomationAsync(WorkflowRunWorld.Owner, trigger.AutomationId,
             new UpdateAutomationRequest("Porch light", null, workflowId, WithRemovedInput));

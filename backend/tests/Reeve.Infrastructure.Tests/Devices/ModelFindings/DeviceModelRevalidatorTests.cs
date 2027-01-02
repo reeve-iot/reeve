@@ -281,19 +281,6 @@ public sealed class ModelFindingReplaceSetTests : RevalidatorScenario
     }
 }
 
-public sealed class ObjectSaveScanTests : RevalidatorScenario
-{
-    [Fact]
-    public async Task The_devices_an_object_references_are_read_from_its_own_sources_only()
-    {
-        var device = Guid.NewGuid();
-        var (revalidator, _) = Build(new("scene", ObjectId, "action:key", device, "light.isOn", null, null, DeviceReferenceKind.Write));
-
-        (await revalidator.ReadReferencedDeviceIdsAsync("scene", ObjectId, CancellationToken.None)).Should().Equal(device);
-        (await revalidator.ReadReferencedDeviceIdsAsync("automation", ObjectId, CancellationToken.None)).Should().BeEmpty();
-    }
-}
-
 public sealed class ChangedCapabilityModelFindingsTests : RevalidatorScenario
 {
     [Fact]

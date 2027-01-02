@@ -12,13 +12,6 @@ public sealed class DeviceModelRevalidator(
 {
     private readonly IDeviceReferenceSource[] sources = referenceSources.ToArray();
 
-    public async Task<IReadOnlyList<Guid>> ReadReferencedDeviceIdsAsync(string objectType, Guid objectId, CancellationToken cancellationToken)
-    {
-        var deviceIds = new HashSet<Guid>();
-        foreach (var reference in await ReadReferencesAsync(objectType, objectId, cancellationToken)) deviceIds.Add(reference.DeviceId);
-        return deviceIds.ToArray();
-    }
-
     public async Task RevalidateDeviceAsync(Guid deviceId, RevalidationMode mode, Guid? modelEventId,
         IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken)
     {
@@ -97,8 +90,7 @@ public sealed class DeviceModelRevalidator(
         return reference.ButtonIndex.HasValue && changedKeys.Any(key => key.EndsWith(".channels", StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task RevalidateObjectAsync(string objectType, Guid objectId, IReadOnlyCollection<Guid> deviceIdsBeforeWrite,
-        CancellationToken cancellationToken) =>
+    public async Task RevalidateObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken) =>
         await store.SettleObjectsAsync([new FindingObject(objectType, objectId)],
             token => ReadReferencesAsync(objectType, objectId, token), clock.UtcNow, cancellationToken);
 
@@ -106,7 +98,7 @@ public sealed class DeviceModelRevalidator(
     {
         foreach (var source in sources)
             foreach (var objectId in await source.ReadCallersOfWorkflowAsync(workflowId, cancellationToken))
-                await RevalidateObjectAsync(source.ObjectType, objectId, [], cancellationToken);
+                await RevalidateObjectAsync(source.ObjectType, objectId, cancellationToken);
     }
 
     public async Task ReapplyBlockingAsync(Guid workflowId, CancellationToken cancellationToken) =>

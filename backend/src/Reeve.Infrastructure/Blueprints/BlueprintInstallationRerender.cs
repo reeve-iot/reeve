@@ -58,7 +58,7 @@ internal sealed class BlueprintInstallationRerender(
 
         if (outcome.Rerendered is { } rerendered)
         {
-            await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, installation.WorkflowId, outcome.DevicesBefore, CancellationToken.None);
+            await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, installation.WorkflowId, CancellationToken.None);
             await WorkflowSecretBindingAudit.WriteAsync(
                 auditWriter, rerender.UserId, installation.WorkflowId, rerendered.BoundReferences, rerendered.DroppedReferences, CancellationToken.None);
         }
@@ -66,13 +66,11 @@ internal sealed class BlueprintInstallationRerender(
         return new BlueprintRerendered(historyRow, outcome.Published);
     }
 
-    private sealed record WorkflowRerenderOutcome(
-        IReadOnlyCollection<Guid> DevicesBefore, WorkflowSecretAdmission? Rerendered, BlueprintPublishedVersion? Published);
+    private sealed record WorkflowRerenderOutcome(WorkflowSecretAdmission? Rerendered, BlueprintPublishedVersion? Published);
 
     private async Task<WorkflowRerenderOutcome> RerenderWorkflowAsync(BlueprintRerender rerender, CancellationToken cancellationToken)
     {
         var installation = rerender.Installation;
-        IReadOnlyCollection<Guid> devicesBefore = [];
         WorkflowSecretAdmission? rerendered = null;
         BlueprintPublishedVersion? published = null;
         await using var workflowScope = await workflowTransaction.BeginAsync(cancellationToken).ConfigureAwait(false);
@@ -85,7 +83,6 @@ internal sealed class BlueprintInstallationRerender(
 
             if (!BlueprintWorkflowRerender.IsUnchanged(workflow, rerender.ResolvedExport))
             {
-                devicesBefore = await modelRevalidator.ReadReferencedDeviceIdsAsync("workflow", installation.WorkflowId, cancellationToken);
                 rerendered = await workflowRerender.PersistAsync(
                     rerender.UserId, workflow, rerender.ResolvedExport, rerender.DiscardDraft, cancellationToken);
                 published = new BlueprintPublishedVersion(workflow.CurrentVersion!.Id, workflow.CurrentVersion.VersionNumber);
@@ -94,6 +91,6 @@ internal sealed class BlueprintInstallationRerender(
         }
 
         await workflowScope.CommitAsync(cancellationToken);
-        return new WorkflowRerenderOutcome(devicesBefore, rerendered, published);
+        return new WorkflowRerenderOutcome(rerendered, published);
     }
 }

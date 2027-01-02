@@ -71,7 +71,7 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
         stored.Name.Should().Be("Bedtime");
         stored.CreatedByUserId.Should().Be(importer);
         stored.DeviceActions.Should().ContainSingle().Which.LogicalDeviceId.Should().Be(mapped);
-        await revalidator.Received(1).RevalidateObjectAsync("scene", sceneId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+        await revalidator.Received(1).RevalidateObjectAsync("scene", sceneId, Arg.Any<CancellationToken>());
     }
 
     [Fact]

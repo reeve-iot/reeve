@@ -88,7 +88,7 @@ public sealed class WorkflowDraftPublisherOutcomeTests : IDisposable
         await Publisher().PublishAsync(UserId, [workflowId]);
 
         await modelRevalidator.Received(1).RevalidateObjectAsync(
-            "workflow", workflowId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+            "workflow", workflowId, Arg.Any<CancellationToken>());
         await modelRevalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflowId, Arg.Any<CancellationToken>());
     }
 
@@ -103,7 +103,7 @@ public sealed class WorkflowDraftPublisherOutcomeTests : IDisposable
         await Publisher().PublishAsync(UserId, [workflowId]);
 
         await modelRevalidator.DidNotReceive().RevalidateObjectAsync(
-            "workflow", Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+            "workflow", Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         await modelRevalidator.DidNotReceive().RevalidateCallersOfWorkflowAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
@@ -148,7 +148,7 @@ public sealed class WorkflowDraftPublisherOutcomeTests : IDisposable
         editor.PublishAsync(UserId, workflowId, Arg.Any<CancellationToken>())
             .Returns(new WorkflowEditResult(Shown(workflowId), Guid.NewGuid(), 1, VersionPublished: true));
         modelRevalidator.RevalidateObjectAsync(
-            "workflow", Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            "workflow", Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Scan failed"));
 
         var outcomes = await Publisher().PublishAsync(UserId, [workflowId]);

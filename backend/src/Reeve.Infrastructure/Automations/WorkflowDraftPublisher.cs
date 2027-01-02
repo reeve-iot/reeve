@@ -76,7 +76,7 @@ public sealed class WorkflowDraftPublisher(
             try
             {
                 await WorkflowPublishModelRescanner.RescanAsync(
-                    db, modelRevalidator, draft.WorkflowId, [], CancellationToken.None).ConfigureAwait(false);
+                    db, modelRevalidator, draft.WorkflowId, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception scanFault)
             {

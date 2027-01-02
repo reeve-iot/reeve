@@ -22,7 +22,7 @@ public sealed class AutomationPropertyBindingSaveTests
     private (AutomationService Service, ReeveDbContext Db) CreateService(string dbName)
     {
         var db = TestDbContextFactory.Create(dbName);
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), findings: new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
         return (service, db);
     }
 

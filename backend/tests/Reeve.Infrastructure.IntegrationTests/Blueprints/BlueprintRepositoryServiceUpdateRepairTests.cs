@@ -796,9 +796,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
         await service.UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
 
-        probe.DefinitionWhenReferencesRead.Should().Contain("v1-node", "the devices the workflow named are read before the write");
         probe.DefinitionWhenScanned.Should().Contain("v2-node", "the scan runs on what the update committed");
-        probe.DevicesBeforePassedToScan.Should().Equal(probe.ReferencedBefore);
         await probe.Revalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflowId, Arg.Any<CancellationToken>());
     }
 
@@ -816,9 +814,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
             OwnerUserId, Guid.Empty, installationId,
             new RepairInstallationRequest(new Dictionary<string, object?> { ["threshold"] = 99L }));
 
-        ThresholdOf(probe.DefinitionWhenReferencesRead!).Should().Be(10, "the devices the workflow named are read before the write");
         ThresholdOf(probe.DefinitionWhenScanned!).Should().Be(99, "the scan runs on what the repair committed");
-        probe.DevicesBeforePassedToScan.Should().Equal(probe.ReferencedBefore);
         await probe.Revalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflowId, Arg.Any<CancellationToken>());
     }
 
@@ -843,9 +839,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
             .CountAsync(v => v.WorkflowId == workflowId);
         versionCountAfter.Should().Be(versionCountBefore, "an identical repair must not create a workflow version");
         await probe.Revalidator.DidNotReceiveWithAnyArgs()
-            .ReadReferencedDeviceIdsAsync(default!, default, default);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs()
-            .RevalidateObjectAsync(default!, default, default!, default);
+            .RevalidateObjectAsync(default!, default, default);
         await probe.Revalidator.DidNotReceiveWithAnyArgs()
             .RevalidateCallersOfWorkflowAsync(default, default);
     }
@@ -865,8 +859,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
         (await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId))
             .Should().Be(versionCountBefore);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().ReadReferencedDeviceIdsAsync(default!, default, default);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default!, default);
+        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
         await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateCallersOfWorkflowAsync(default, default);
     }
 
@@ -888,8 +881,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
         (await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId))
             .Should().Be(versionCountBefore);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().ReadReferencedDeviceIdsAsync(default!, default, default);
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default!, default);
+        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
     }
 
     [Fact]
@@ -909,8 +901,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
             await db.BlueprintInstallations.AsNoTracking().Where(i => i.WorkflowId == workflowId).Select(i => i.Id).SingleAsync());
 
         (await db.WorkflowStore().WorkflowVersions.AsNoTracking().CountAsync(v => v.WorkflowId == workflowId)).Should().Be(2);
-        await probe.Revalidator.Received(1).ReadReferencedDeviceIdsAsync("workflow", workflowId, Arg.Any<CancellationToken>());
-        await probe.Revalidator.Received(1).RevalidateObjectAsync("workflow", workflowId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+        await probe.Revalidator.Received(1).RevalidateObjectAsync("workflow", workflowId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -928,7 +919,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         var act = async () => await service.UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
 
         await act.Should().ThrowAsync<WorkflowDoesNotCompileException>();
-        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default!, default);
+        await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
         await probe.Revalidator.DidNotReceiveWithAnyArgs().RevalidateCallersOfWorkflowAsync(default, default);
     }
 
@@ -938,30 +929,14 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
         public IDeviceModelRevalidator Revalidator { get; } = Substitute.For<IDeviceModelRevalidator>();
 
-        public IReadOnlyList<Guid> ReferencedBefore { get; } = [Guid.NewGuid()];
-
-        public string? DefinitionWhenReferencesRead { get; private set; }
-
         public string? DefinitionWhenScanned { get; private set; }
-
-        public IReadOnlyCollection<Guid>? DevicesBeforePassedToScan { get; private set; }
 
         public void Reset(Guid workflowId)
         {
             _workflowId = workflowId;
             Revalidator.ClearReceivedCalls();
-            Revalidator.ReadReferencedDeviceIdsAsync("workflow", workflowId, Arg.Any<CancellationToken>())
-                .Returns(async _ =>
-                {
-                    DefinitionWhenReferencesRead = await CommittedDefinitionAsync();
-                    return ReferencedBefore;
-                });
-            Revalidator.RevalidateObjectAsync("workflow", workflowId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-                .Returns(async call =>
-                {
-                    DefinitionWhenScanned = await CommittedDefinitionAsync();
-                    DevicesBeforePassedToScan = call.ArgAt<IReadOnlyCollection<Guid>>(2);
-                });
+            Revalidator.RevalidateObjectAsync("workflow", workflowId, Arg.Any<CancellationToken>())
+                .Returns(async _ => DefinitionWhenScanned = await CommittedDefinitionAsync());
         }
 
         private async Task<string> CommittedDefinitionAsync()

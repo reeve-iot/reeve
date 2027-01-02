@@ -79,18 +79,19 @@ public sealed class AutomationHoldSettlementTests
         await RemoveTriggerDeviceAsync(stage);
         await SweepAsync(stage);
         var ranDuringTheScan = true;
-        var revalidator = Substitute.For<IDeviceModelRevalidator>();
-        revalidator.ReadReferencedDeviceIdsAsync("automation", stage.AutomationId, Arg.Any<CancellationToken>()).Returns([]);
-        revalidator.RevalidateObjectAsync("automation", stage.AutomationId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
+        var findings = Substitute.For<IObjectFindings>();
+        findings.SettleAsync(Arg.Any<IReadOnlyCollection<FindingObject>>(), Arg.Any<IReadOnlyCollection<DeviceReference>>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(async Task<IReadOnlyList<FindingObject>> (_) =>
             {
                 ranDuringTheScan = await RunsAsync(stage);
                 await AddErrorAsync(stage);
+                return Array.Empty<FindingObject>();
             });
         var events = new RecordedEvents();
         await using var db = Open(stage);
 
-        await ServiceOver(db, revalidator, events).UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+        await ServiceOver(db, findings, events).UpdateAutomationAsync(stage.UserId, stage.AutomationId,
             new UpdateAutomationRequest("Auto", null, stage.WorkflowId, null, Triggers:
             [
                 new UpdateAutomationTriggerItem(null, BuiltInTriggerTypes.StateChange,
@@ -105,6 +106,45 @@ public sealed class AutomationHoldSettlementTests
     }
 
     [Fact]
+    public async Task An_unchanged_save_of_a_held_automation_writes_announces_and_audits_nothing()
+    {
+        var stage = await SeedAsync();
+        await RemoveTriggerDeviceAsync(stage);
+        await SweepAsync(stage);
+        await using var db = Open(stage);
+        var before = await db.StoredAutomationAsync(stage.AutomationId);
+        var events = new RecordedEvents();
+        var audit = Substitute.For<IAuditWriter>();
+
+        await ServiceOver(db, RealFindings(db), events, audit).UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest(before.Name, before.Description, before.WorkflowId, null, FolderId: before.FolderId));
+
+        await using var check = Open(stage);
+        (await check.StoredAutomationAsync(stage.AutomationId)).UpdatedAtUtc.Should().Be(before.UpdatedAtUtc);
+        events.All.Should().BeEmpty();
+        audit.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_rename_keeps_the_hold_and_reports_it_so_the_alert_can_name_the_new_name()
+    {
+        var stage = await SeedAsync();
+        await RemoveTriggerDeviceAsync(stage);
+        await SweepAsync(stage);
+        await using var db = Open(stage);
+        var events = new RecordedEvents();
+
+        await ServiceOver(db, RealFindings(db), events).UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Renamed", null, stage.WorkflowId, null));
+
+        var reported = events.Of<AutomationHoldsChanged>().Should().ContainSingle().Which;
+        reported.AutomationIds.Should().Equal(stage.AutomationId);
+        reported.Resumed.Should().BeEmpty();
+        await using var check = Open(stage);
+        (await check.StoredAutomationAsync(stage.AutomationId)).HeldFor().Should().Equal(Removed);
+    }
+
+    [Fact]
     public async Task Removing_the_dead_trigger_starts_the_automation()
     {
         var stage = await SeedAsync();
@@ -113,7 +153,7 @@ public sealed class AutomationHoldSettlementTests
         (await RunsAsync(stage)).Should().BeFalse();
         await using var db = Open(stage);
 
-        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>())
+        await ServiceOver(db, RealFindings(db), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>())
             .DeleteTriggerAsync(stage.UserId, stage.AutomationId, stage.TriggerId);
 
         (await RunsAsync(stage)).Should().BeTrue();
@@ -132,7 +172,7 @@ public sealed class AutomationHoldSettlementTests
             .Do(_ => caller.Cancel());
         await using var db = Open(stage);
 
-        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter)
+        await ServiceOver(db, RealFindings(db), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter)
             .DeleteTriggerAsync(stage.UserId, stage.AutomationId, stage.TriggerId, caller.Token);
 
         caller.IsCancellationRequested.Should().BeTrue();
@@ -278,14 +318,17 @@ public sealed class AutomationHoldSettlementTests
     }
 
     private static async Task SwitchOffAsync(ReeveDbContext db, Stage stage) =>
-        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>())
+        await ServiceOver(db, RealFindings(db), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>())
             .SetEnabledAsync(stage.UserId, stage.AutomationId, false);
 
-    private static AutomationService ServiceOver(ReeveDbContext db, IDeviceModelRevalidator revalidator,
+    private static IObjectFindings RealFindings(ReeveDbContext db) =>
+        new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+
+    private static AutomationService ServiceOver(ReeveDbContext db, IObjectFindings findings,
         Reeve.Infrastructure.BusinessEvents.IBusinessEvents events,
         IAuditWriter? auditWriter = null) =>
         new(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
-            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, events: events,
+            new TriggerStateConditionRegistry([]), findings: findings, events: events,
             auditWriter: auditWriter ?? Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
 
     private static async Task<bool> RunsAsync(Stage stage)

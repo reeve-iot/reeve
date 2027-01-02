@@ -660,7 +660,7 @@ deadlocking with it.
 ### Alerts follow the write
 
 The transaction that changes which Error findings are open stores the event `devices.findings-changed` with the ids of
-the devices. The transaction that stops or resumes an automation, changes its reasons or switches a held one on or off
+the devices. The transaction that stops or resumes an automation, changes its reasons, or renames or switches a held one
 stores `automations.holds-changed`. The alerts domain then reads the present state of exactly these devices and
 automations and raises or clears their alerts ([business events](cluster.md#business-events)). An alert whose severity,
 message and detail are unchanged is not written.

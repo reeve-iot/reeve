@@ -743,7 +743,7 @@ public sealed class WorkflowServiceTests
         var events = new RecordedEvents();
         await using var delivery = TestDbContextFactory.Create(db.Database.GetDbConnection().Database, ensureFresh: false);
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock);
-        await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, [], CancellationToken.None);
+        await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, CancellationToken.None);
         (await RunsAsync(db, automationId)).Should().BeFalse();
         await events.DeliverAsync(delivery, _clock.UtcNow);
         events.Clear();
@@ -810,7 +810,7 @@ public sealed class WorkflowServiceTests
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, events,
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
         var automations = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
-            new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), events: events,
+            new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, events), events: events,
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
         await workflows.UpdateWorkflowAsync(userId, workflow.Id,
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, published, null, AutoPublish: true));

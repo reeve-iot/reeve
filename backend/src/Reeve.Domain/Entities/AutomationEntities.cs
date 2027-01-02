@@ -218,6 +218,9 @@ public sealed class Automation
         UpdatedAtUtc = updatedAtUtc;
     }
 
+    public bool HasLabels(string name, string? description, Guid? folderId) =>
+        Name == NormalizeRequired(name, nameof(name)) && Description == NormalizeOptional(description) && FolderId == folderId;
+
     public void SetEnabled(bool enabled, DateTimeOffset updatedAtUtc)
     {
         IsEnabled = enabled;

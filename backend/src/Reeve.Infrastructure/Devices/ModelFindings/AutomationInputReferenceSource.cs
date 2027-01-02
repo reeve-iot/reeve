@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.EntityFrameworkCore;
 
@@ -28,6 +29,9 @@ public sealed class AutomationInputReferenceSource(ReeveDbContext db, WorkflowDb
             .Select(automation => new BoundAutomation(automation.Id, automation.WorkflowId, automation.InputParametersJson)).ToListAsync(cancellationToken);
         return await ReadAsync(automations, cancellationToken);
     }
+
+    internal Task<IReadOnlyList<DeviceReference>> ReadForAsync(Automation automation, CancellationToken cancellationToken) =>
+        ReadAsync([new BoundAutomation(automation.Id, automation.WorkflowId, automation.InputParametersJson)], cancellationToken);
 
     public async Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken)
     {

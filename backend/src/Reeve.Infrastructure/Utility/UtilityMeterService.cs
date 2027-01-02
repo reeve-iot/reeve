@@ -75,7 +75,7 @@ internal sealed class UtilityMeterService(
 
         dbContext.UtilityMeters.Add(meter);
         await sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => dbContext.SaveChangesAsync(ct), ct);
-        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meter.Id, [], ct);
+        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meter.Id, ct);
 
         if (meter.LocationId.HasValue)
         {
@@ -94,7 +94,6 @@ internal sealed class UtilityMeterService(
         await EnsureReferencesExistAsync(request.SourceDeviceId, request.LocationId, request.ParentMeterId, ct);
         await EnsureNotItsOwnAncestorAsync(meterId, request.ParentMeterId, ct);
 
-        var devicesBeforeWrite = await modelRevalidator.ReadReferencedDeviceIdsAsync(UtilityMeterReferenceSource.ReferenceObjectType, meterId, ct);
         var repointed = meter.SourceDeviceId != request.SourceDeviceId;
         meter.Update(
             request.Name,
@@ -115,7 +114,7 @@ internal sealed class UtilityMeterService(
             await sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => dbContext.SaveChangesAsync(ct), ct);
         else
             await dbContext.SaveChangesAsync(ct);
-        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meter.Id, devicesBeforeWrite, ct);
+        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meter.Id, ct);
 
         if (meter.LocationId.HasValue)
         {
@@ -143,10 +142,9 @@ internal sealed class UtilityMeterService(
             .FirstOrDefaultAsync(m => m.Id == meterId, ct)
             ?? throw new UtilityMeterNotFoundException(meterId);
 
-        var devicesBeforeWrite = await modelRevalidator.ReadReferencedDeviceIdsAsync(UtilityMeterReferenceSource.ReferenceObjectType, meterId, ct);
         dbContext.UtilityMeters.Remove(meter);
         await dbContext.SaveChangesAsync(ct);
-        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meterId, devicesBeforeWrite, ct);
+        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meterId, ct);
     }
 
     private async Task EnsureReferencesExistAsync(Guid sourceDeviceId, Guid? locationId, Guid? parentMeterId, CancellationToken ct)

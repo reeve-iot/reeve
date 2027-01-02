@@ -29,7 +29,7 @@ public sealed class AutomationServiceTests
     private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db) CreateService(string dbName, RecordedEvents? events = null, IMachineRunStore? machineRuns = null)
     {
         var db = TestDbContextFactory.Create(dbName);
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), events: events ?? new RecordedEvents(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), findings: new ObjectFindings(db, events ??= new RecordedEvents()), events: events, auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
         return (service, db);
     }
 
@@ -64,7 +64,7 @@ public sealed class AutomationServiceTests
         await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
         var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
-            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             auditWriter: Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: MachineRuns());
         await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflow.Id, null));
         var state = await db.DeviceCurrentStates.SingleAsync();

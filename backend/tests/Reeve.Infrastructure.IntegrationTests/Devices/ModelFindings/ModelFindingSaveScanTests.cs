@@ -40,22 +40,23 @@ public sealed class ModelFindingSaveScanTests
         (await OpenFindings(db)).Should().ContainSingle(finding => finding.Severity == FindingSeverity.Error);
         (await db.StoredAutomationAsync(automation.Id)).HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
 
-        var before = await revalidator.ReadReferencedDeviceIdsAsync("automation", automation.Id, CancellationToken.None);
+        var service = NewService(db);
         switch (edit)
         {
-            case "repair": trigger.Update("StateChange", TriggerJson(device, "light.isOn")); break;
-            case "delete": db.AutomationTriggers.Remove(trigger); break;
-            default: trigger.Update("StateChange", TriggerJson(other, "light.brightness")); break;
+            case "repair":
+                await service.UpdateTriggerAsync(userId, automation.Id, trigger.Id,
+                    new UpdateAutomationTriggerRequest("StateChange", TriggerJson(device, "light.isOn")));
+                break;
+            case "delete":
+                await service.DeleteTriggerAsync(userId, automation.Id, trigger.Id);
+                break;
+            default:
+                await service.UpdateTriggerAsync(userId, automation.Id, trigger.Id,
+                    new UpdateAutomationTriggerRequest("StateChange", TriggerJson(other, "light.brightness")));
+                break;
         }
-        await db.SaveChangesAsync();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, before, CancellationToken.None);
 
         (await OpenFindings(db)).Should().BeEmpty();
-        (await db.StoredAutomationAsync(automation.Id)).HeldFor().Should().Equal([AutomationDisabledReasons.DeviceModel], "an object scan only places");
-
-        await NewService(db, revalidator).UpdateAutomationAsync(userId, automation.Id,
-            new UpdateAutomationRequest(automation.Name, null, automation.WorkflowId, null));
-
         AutomationRun.RunsNow(await db.StoredAutomationAsync(automation.Id)).Should().BeTrue();
     }
 
@@ -71,11 +72,10 @@ public sealed class ModelFindingSaveScanTests
         var revalidator = NewRevalidator(db);
         await revalidator.RevalidateDeviceAsync(original, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await OpenFindings(db)).Should().ContainSingle(finding => finding.DeviceId == original);
-        var before = await revalidator.ReadReferencedDeviceIdsAsync("automation", automation.Id, CancellationToken.None);
 
         trigger.Update("StateChange", TriggerJson(brokenTarget, "light.brightness"));
         await db.SaveChangesAsync();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, before, CancellationToken.None);
+        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
 
         (await OpenFindings(db)).Should().ContainSingle(finding => finding.DeviceId == brokenTarget
             && finding.Code == "device.capability.missing");
@@ -115,10 +115,9 @@ public sealed class ModelFindingSaveScanTests
         (await OpenFindings(db)).Should().ContainSingle().Which.Should().Match<DeviceModelFinding>(finding =>
             finding.Id == renumbered.Id && finding.Code == "device.channel.renumbered" && finding.Message == renumbered.Message);
 
-        var before = await revalidator.ReadReferencedDeviceIdsAsync("automation", automation.Id, CancellationToken.None);
         trigger.Update("StateChange", TriggerJson(device, "switch.channels[5].isOn"));
         await db.SaveChangesAsync();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, before, CancellationToken.None);
+        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
 
         (await OpenFindings(db)).Should().BeEmpty();
     }
@@ -132,9 +131,8 @@ public sealed class ModelFindingSaveScanTests
         var device = await SeedRemoteAsync(db, withButton: null);
         var (automation, trigger) = await SeedButtonAutomationAsync(db, userId, device, 2);
         var revalidator = NewRevalidator(db);
-        var before = await revalidator.ReadReferencedDeviceIdsAsync("automation", automation.Id, CancellationToken.None);
 
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, before, CancellationToken.None);
+        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
         await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await OpenFindings(db)).Should().BeEmpty();
 
@@ -150,7 +148,7 @@ public sealed class ModelFindingSaveScanTests
 
         trigger.Update("DeviceEvent", ButtonTriggerJson(device, 2));
         await db.SaveChangesAsync();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, before, CancellationToken.None);
+        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
         (await OpenFindings(db)).Should().ContainSingle().Which.Id.Should().Be(dropped.Id);
 
         await DescribeRemoteAsync(db, device, withButton: 2);
@@ -300,7 +298,7 @@ public sealed class ModelFindingSaveScanTests
         warning.Severity.Should().Be(FindingSeverity.Warning);
         await DescribeAsync(db, device, "light.isOn");
 
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, [], CancellationToken.None);
+        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
 
         (await OpenFindings(db)).Single().Should().Match<DeviceModelFinding>(finding => finding.Id == warning.Id && finding.Severity == FindingSeverity.Warning);
 
@@ -333,7 +331,7 @@ public sealed class ModelFindingSaveScanTests
         {
             [own.Id] = (true, 1), [viaWorkflow.Id] = (true, 1), [both.Id] = (true, 2), [warningsOnly.Id] = (false, 0), [clean.Id] = (false, 0),
         };
-        var service = NewService(db, Substitute.For<IDeviceModelRevalidator>());
+        var service = NewService(db);
 
         await new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.References)), null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
@@ -382,7 +380,7 @@ public sealed class ModelFindingSaveScanTests
         await scanDb.SaveChangesAsync();
         await AutomationModelBlock.LockAsync(scanDb, [automation.Id], CancellationToken.None);
 
-        var enable = NewService(enableDb, NewRevalidator(enableDb)).SetEnabledAsync(userId, automation.Id, true);
+        var enable = NewService(enableDb).SetEnabledAsync(userId, automation.Id, true);
 
         (await Task.WhenAny(enable, Task.Delay(TimeSpan.FromMilliseconds(500)))).Should().NotBeSameAs(enable, "the enable queues on the row the scan holds");
         await scan.CommitAsync();
@@ -421,24 +419,28 @@ public sealed class ModelFindingSaveScanTests
         stored.HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
     }
 
-    [Fact]
-    public async Task Updating_deleting_a_trigger_and_deleting_an_automation_scan_the_devices_referenced_before_the_write()
+    [Theory]
+    [InlineData("trigger")]
+    [InlineData("automation")]
+    public async Task Deleting_the_broken_reference_closes_its_finding(string deleted)
     {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Updating_deleting_a_trigger_and_deleting_an_automation_scan_the_devices_referenced_before_the_write)}-{Guid.NewGuid():N}");
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Deleting_the_broken_reference_closes_its_finding)}-{deleted}-{Guid.NewGuid():N}");
         var userId = Guid.NewGuid();
         await db.SeedUserAsync(userId);
         var device = await SeedDeviceAsync(db, "light.isOn");
-        var (workflowId, automation, trigger) = await SeedAutomationAsync(db, userId, device, "light.isOn");
-        var revalidator = Substitute.For<IDeviceModelRevalidator>();
-        revalidator.ReadReferencedDeviceIdsAsync("automation", automation.Id, Arg.Any<CancellationToken>()).Returns(new[] { device });
-        var service = NewService(db, revalidator);
+        var (workflowId, automation, trigger) = await SeedAutomationAsync(db, userId, device, "light.brightness");
+        await NewRevalidator(db).RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
+        var service = NewService(db);
 
         await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflowId, null));
-        await service.DeleteTriggerAsync(userId, automation.Id, trigger.Id);
-        await service.DeleteAutomationAsync(userId, automation.Id);
+        (await OpenFindings(db)).Should().ContainSingle();
 
-        await revalidator.Received(3).RevalidateObjectAsync("automation", automation.Id,
-            Arg.Is<IReadOnlyCollection<Guid>>(devices => devices.SequenceEqual(new[] { device })), Arg.Any<CancellationToken>());
+        if (deleted == "trigger")
+            await service.DeleteTriggerAsync(userId, automation.Id, trigger.Id);
+        else
+            await service.DeleteAutomationAsync(userId, automation.Id);
+
+        (await OpenFindings(db)).Should().BeEmpty();
     }
 
     [Fact]
@@ -453,7 +455,7 @@ public sealed class ModelFindingSaveScanTests
         var clean = await SeedBareAutomationAsync(db, userId);
         db.DeviceModelFindings.Add(Finding(device, "workflow", broken.WorkflowId, FindingSeverity.Error, "wf"));
         await db.SaveChangesAsync();
-        var service = NewService(db, Substitute.For<IDeviceModelRevalidator>());
+        var service = NewService(db);
 
         await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, broken.WorkflowId, null));
         (await db.StoredAutomationAsync(automation.Id)).HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
@@ -602,7 +604,7 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
 
         await using var updateDb = GatedContext(dbName, null);
         var pid = await PinnedPidAsync(updateDb);
-        var update = Task.Run(() => NewService(updateDb, Substitute.For<IDeviceModelRevalidator>())
+        var update = Task.Run(() => NewService(updateDb)
             .UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest(automation.Name, null, w2, null)));
         var first = await Task.WhenAny(update, WaitingOnAdvisoryLockAsync(dbName, pid));
         scanGate.Release.TrySetResult();
@@ -631,7 +633,7 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
 
         var updateGate = new CommitGate();
         await using var updateDb = GatedContext(dbName, updateGate);
-        var update = Task.Run(() => NewService(updateDb, Substitute.For<IDeviceModelRevalidator>())
+        var update = Task.Run(() => NewService(updateDb)
             .UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest(automation.Name, null, w2, null)));
         await updateGate.ReachedBy(update);
 
@@ -675,9 +677,9 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
         return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), [new AutomationTriggerReferenceSource(db)], clock);
     }
 
-    private static AutomationService NewService(ReeveDbContext db, IDeviceModelRevalidator revalidator)
+    private static AutomationService NewService(ReeveDbContext db)
     {
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     internal static async Task<Guid> SeedDeviceAsync(ReeveDbContext db, params string[]? descriptorKeys)

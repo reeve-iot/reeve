@@ -64,7 +64,7 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
 
         await sut.CreateWorkflowAsync(userId, CreateRequest());
 
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflowId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflowId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -267,31 +267,25 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
     {
         var workflow = await SeedDraftOnlyAsync(publishedInputs: RoomAsNumberInput, draftInputs: RoomInput);
         var automation = await SeedAutomationAsync(workflow.Id, "{\"Room\":\"porch\"}");
-        var deviceId = Guid.NewGuid();
-        modelRevalidator.ReadReferencedDeviceIdsAsync("workflow", workflow.Id, Arg.Any<CancellationToken>()).Returns(new[] { deviceId });
         editor.PublishAsync(userId, workflow.Id, Arg.Any<CancellationToken>())
             .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 1, VersionPublished: true));
 
         await sut.PublishWorkflowAsync(userId, workflow.Id);
 
         (await EnabledAsync(automation.Id)).Should().BeTrue("the draft declared Room as String, as the published version does");
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,
-            Arg.Is<IReadOnlyCollection<Guid>>(devices => devices.SequenceEqual(new[] { deviceId })), Arg.Any<CancellationToken>());
+        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Deleting_a_workflow_clears_its_model_findings()
     {
         var workflow = await SeedPublishedAsync(RoomInput);
-        var deviceId = Guid.NewGuid();
-        modelRevalidator.ReadReferencedDeviceIdsAsync("workflow", workflow.Id, Arg.Any<CancellationToken>()).Returns(new[] { deviceId });
         editor.DeleteAsync(userId, workflow.Id, Arg.Any<CancellationToken>())
             .Returns(Unpublished(Response(workflow.Id, RoomInput)));
 
         await sut.DeleteWorkflowAsync(userId, workflow.Id);
 
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,
-            Arg.Is<IReadOnlyCollection<Guid>>(devices => devices.SequenceEqual(new[] { deviceId })), Arg.Any<CancellationToken>());
+        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -324,18 +318,15 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task Updating_a_workflow_scans_the_devices_it_referenced_before_the_write()
+    public async Task Updating_a_workflow_scans_it()
     {
         var workflow = await SeedPublishedAsync(RoomInput);
-        var deviceId = Guid.NewGuid();
-        modelRevalidator.ReadReferencedDeviceIdsAsync("workflow", workflow.Id, Arg.Any<CancellationToken>()).Returns(new[] { deviceId });
         editor.UpdateAsync(userId, workflow.Id, Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
             .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 2, VersionPublished: true));
 
         await sut.UpdateWorkflowAsync(userId, workflow.Id, UpdateRequest(autoPublish: true));
 
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,
-            Arg.Is<IReadOnlyCollection<Guid>>(devices => devices.SequenceEqual(new[] { deviceId })), Arg.Any<CancellationToken>());
+        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -386,10 +377,8 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
 
     private async Task AssertOnlyBoundRescannedAsync((Automation Bound, Automation Other) automations)
     {
-        await modelRevalidator.Received(1).RevalidateObjectAsync("automation", automations.Bound.Id,
-            Arg.Is<IReadOnlyCollection<Guid>>(devices => devices.Count == 0), Arg.Any<CancellationToken>());
-        await modelRevalidator.DidNotReceive().RevalidateObjectAsync(Arg.Any<string>(), automations.Other.Id,
-            Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+        await modelRevalidator.Received(1).RevalidateObjectAsync("automation", automations.Bound.Id,  Arg.Any<CancellationToken>());
+        await modelRevalidator.DidNotReceive().RevalidateObjectAsync(Arg.Any<string>(), automations.Other.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -414,8 +403,7 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
             .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 2, VersionPublished: false));
 
         await sut.UpdateWorkflowAsync(userId, workflow.Id, UpdateRequest(autoPublish: false));
-        await modelRevalidator.DidNotReceive().RevalidateObjectAsync("automation", Arg.Any<Guid>(),
-            Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+        await modelRevalidator.DidNotReceive().RevalidateObjectAsync("automation", Arg.Any<Guid>(), Arg.Any<CancellationToken>());
 
         editor.UpdateAsync(userId, workflow.Id, Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
             .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 3, VersionPublished: true));
@@ -426,19 +414,16 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task Rolling_back_scans_the_workflow_against_the_devices_it_held_and_then_its_bound_automations()
+    public async Task Rolling_back_scans_the_workflow_and_then_its_bound_automations()
     {
         var workflow = await SeedPublishedAsync(RoomInput);
         var automations = await SeedBoundAndUnboundAutomationsAsync(workflow.Id);
-        var deviceId = Guid.NewGuid();
-        modelRevalidator.ReadReferencedDeviceIdsAsync("workflow", workflow.Id, Arg.Any<CancellationToken>()).Returns(new[] { deviceId });
         editor.RollbackAsync(userId, workflow.Id, 1, Arg.Any<CancellationToken>())
             .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 3, VersionPublished: true));
 
         await sut.RollbackWorkflowAsync(userId, workflow.Id, 1);
 
-        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,
-            Arg.Is<IReadOnlyCollection<Guid>>(devices => devices.SequenceEqual(new[] { deviceId })), Arg.Any<CancellationToken>());
+        await modelRevalidator.Received(1).RevalidateObjectAsync("workflow", workflow.Id,  Arg.Any<CancellationToken>());
         await AssertOnlyBoundRescannedAsync(automations);
         await modelRevalidator.Received(1).RevalidateCallersOfWorkflowAsync(workflow.Id, Arg.Any<CancellationToken>());
     }

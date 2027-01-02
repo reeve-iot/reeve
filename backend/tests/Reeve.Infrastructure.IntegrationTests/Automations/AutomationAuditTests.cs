@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using AwesomeAssertions;
 using NSubstitute;
@@ -18,13 +19,13 @@ public sealed class AutomationAuditTests
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly List<AuditEntry> _entries = [];
 
-    private AutomationService CreateService(ReeveDbContext db, IDeviceModelRevalidator? revalidator = null)
+    private AutomationService CreateService(ReeveDbContext db, IObjectFindings? findings = null)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         auditWriter.WriteAsync(Arg.Do<AuditEntry>(_entries.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         return new AutomationService(
             db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
-            new TriggerStateConditionRegistry([]), revalidator ?? Substitute.For<IDeviceModelRevalidator>(), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            new TriggerStateConditionRegistry([]), findings ?? new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             auditWriter, NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
@@ -121,22 +122,27 @@ public sealed class AutomationAuditTests
     }
 
     [Fact]
-    public async Task A_change_that_fails_after_its_commit_is_still_audited()
+    public async Task A_change_that_fails_inside_its_transaction_stores_and_audits_nothing()
     {
-        var db = TestDbContextFactory.Create(nameof(A_change_that_fails_after_its_commit_is_still_audited));
+        var db = TestDbContextFactory.Create(nameof(A_change_that_fails_inside_its_transaction_stores_and_audits_nothing));
         var (userId, workflowId) = await SeedOwnerAsync(db);
-        var revalidator = Substitute.For<IDeviceModelRevalidator>();
-        var service = CreateService(db, revalidator);
+        var findings = Substitute.For<IObjectFindings>();
+        var service = CreateService(db, findings);
         var automation = await service.CreateAutomationAsync(userId, new CreateAutomationRequest("Auto", null, workflowId, null, null));
         _entries.Clear();
-        revalidator.RevalidateObjectAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("revalidation failed")));
+        findings.SettleAsync(Arg.Any<IReadOnlyCollection<FindingObject>>(), Arg.Any<IReadOnlyCollection<DeviceReference>>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<FindingObject>>(new InvalidOperationException("settling failed")));
 
-        var update = () => service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflowId, null));
+        var update = () => service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflowId, null, Triggers:
+            [new UpdateAutomationTriggerItem(null, "Cron", """{"cronExpression":"0 12 * * *"}""")]));
         await update.Should().ThrowAsync<InvalidOperationException>();
+        db.ChangeTracker.Clear();
         var delete = () => service.DeleteAutomationAsync(userId, automation.Id);
         await delete.Should().ThrowAsync<InvalidOperationException>();
 
-        _entries.Select(e => e.Action).Should().Equal("automation.updated", "automation.deleted");
+        db.ChangeTracker.Clear();
+        (await db.Automations.AsNoTracking().SingleAsync(row => row.Id == automation.Id)).Name.Should().Be("Auto");
+        _entries.Should().BeEmpty();
     }
 }

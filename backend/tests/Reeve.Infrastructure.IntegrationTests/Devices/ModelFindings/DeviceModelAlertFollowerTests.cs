@@ -115,7 +115,7 @@ public sealed class DeviceModelAlertFollowerTests
         await seed.SaveChangesAsync();
         await using var saveDb = ModelFindingSaveScanTests.GatedContext(database, null);
         var pid = await ModelFindingSaveScanTests.PinnedPidAsync(saveDb);
-        var save = Task.Run(() => Revalidator(saveDb).RevalidateObjectAsync("automation", automation.Id, [], CancellationToken.None));
+        var save = Task.Run(() => Revalidator(saveDb).RevalidateObjectAsync("automation", automation.Id, CancellationToken.None));
         await ModelFindingSaveScanTests.WaitingOnAdvisoryLockAsync(database, pid);
 
         gate.Release.TrySetResult();

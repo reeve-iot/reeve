@@ -57,37 +57,30 @@ public sealed class BabyMonitorProfileServiceRevalidationTests : IDisposable
     {
         var created = await _service.CreateAsync(_manager, Request("Nursery", _camera), CancellationToken.None);
 
-        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, created.Id,
-            Arg.Is<IReadOnlyCollection<Guid>>(before => before.Count == 0), Arg.Any<CancellationToken>());
+        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, created.Id,  Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Updating_a_profile_scans_it_with_the_cameras_it_named_before_so_the_old_finding_is_cleared()
+    public async Task Updating_a_profile_scans_it_so_the_old_finding_is_cleared()
     {
         var id = (await _service.CreateAsync(_manager, Request("Nursery", _camera), CancellationToken.None)).Id;
         _revalidator.ClearReceivedCalls();
-        _revalidator.ReadReferencedDeviceIdsAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id, Arg.Any<CancellationToken>())
-            .Returns(new[] { _camera });
 
         await _service.UpdateAsync(_manager, id, Request("Nursery", _other), CancellationToken.None);
 
-        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id,
-            Arg.Is<IReadOnlyCollection<Guid>>(before => before.SequenceEqual(new[] { _camera })), Arg.Any<CancellationToken>());
+        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id,  Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Deleting_a_profile_scans_it_with_the_cameras_it_named_so_its_finding_does_not_outlive_it()
+    public async Task Deleting_a_profile_scans_it_so_its_finding_does_not_outlive_it()
     {
         var id = (await _service.CreateAsync(_manager, Request("Nursery", _camera), CancellationToken.None)).Id;
         _revalidator.ClearReceivedCalls();
-        _revalidator.ReadReferencedDeviceIdsAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id, Arg.Any<CancellationToken>())
-            .Returns(new[] { _camera });
 
         await _service.DeleteAsync(_manager, id, CancellationToken.None);
 
         _db.BabyMonitorProfiles.Any(profile => profile.Id == id).Should().BeFalse();
-        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id,
-            Arg.Is<IReadOnlyCollection<Guid>>(before => before.SequenceEqual(new[] { _camera })), Arg.Any<CancellationToken>());
+        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id,  Arg.Any<CancellationToken>());
     }
 
     [Fact]

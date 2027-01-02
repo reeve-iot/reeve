@@ -73,6 +73,10 @@ public static class AutomationHoldSettlement
         (await SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, closures, nameOf, null).ConfigureAwait(false))
         .Changes;
 
+    internal static Task<Settlement> SettleDetailedAsync(ReeveDbContext db, IBusinessEvents events,
+        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken) =>
+        SettleRowsAsync(db, events, automationIds, settling, now, cancellationToken, null, null, null);
+
     internal static async Task<IReadOnlyList<DisabledAutomationInfo>> PlaceWorkflowInputsAsync(ReeveDbContext db, IBusinessEvents events,
         Guid workflowId, string? previousInputs, DateTimeOffset now, CancellationToken cancellationToken)
     {

@@ -68,7 +68,7 @@ public sealed class BabyMonitorProfileService(
             new { profile.Id, profile.Name, profile.CameraDeviceId, MemberUserIds = memberIds }));
         await SaveAsync(profile.Name, cancellationToken);
         await TellRoomAsync(profile.Id);
-        await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, [], cancellationToken);
+        await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, cancellationToken);
 
         return await GetAsync(actorUserId, profile.Id, cancellationToken);
     }
@@ -89,7 +89,6 @@ public sealed class BabyMonitorProfileService(
             dbContext.Entry(profile).Property(p => p.Version).OriginalValue = expectedVersion;
         }
 
-        var devicesBeforeWrite = await modelRevalidator.ReadReferencedDeviceIdsAsync(ReferenceObjectType, profileId, cancellationToken);
         var previousCamera = profile.CameraDeviceId;
         profile.Configure(ToSettings(request), systemClock.UtcNow);
         var change = profile.SetMembers(memberIds);
@@ -103,7 +102,7 @@ public sealed class BabyMonitorProfileService(
             }));
         await SaveAsync(profile.Name, cancellationToken);
         await TellRoomAsync(profile.Id);
-        await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, devicesBeforeWrite, cancellationToken);
+        await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, cancellationToken);
 
         return await GetAsync(actorUserId, profile.Id, cancellationToken);
     }
@@ -114,13 +113,12 @@ public sealed class BabyMonitorProfileService(
         var profile = await dbContext.BabyMonitorProfiles
             .SingleOrDefaultAsync(entity => entity.Id == profileId, cancellationToken)
             ?? throw new BabyMonitorProfileNotFoundException(profileId);
-        var devicesBeforeWrite = await modelRevalidator.ReadReferencedDeviceIdsAsync(ReferenceObjectType, profileId, cancellationToken);
         dbContext.BabyMonitorProfiles.Remove(profile);
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "babymonitor.profile.deleted", $"Baby monitor profile '{profile.Name}' deleted.",
             new { profile.Id, profile.Name }));
         await dbContext.SaveChangesAsync(cancellationToken);
         await TellRoomAsync(profile.Id);
-        await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, devicesBeforeWrite, cancellationToken);
+        await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, cancellationToken);
     }
 
     public async Task<IReadOnlyCollection<BabyMonitorCandidateResponse>> GetCandidatesAsync(Guid actorUserId, Guid cameraDeviceId, CancellationToken cancellationToken = default)

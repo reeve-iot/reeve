@@ -225,7 +225,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
         await act.Should().ThrowAsync<UtilityMeterSourceBeingDeletedException>();
         _dbContext.ChangeTracker.Clear();
         (await _dbContext.UtilityMeters.AnyAsync()).Should().BeFalse();
-        await _revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default!, default);
+        await _revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
     }
 
     [Fact]
@@ -261,17 +261,16 @@ public sealed class UtilityMeterServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Saving_a_meter_runs_its_object_scan_and_the_update_carries_the_device_it_pointed_at_before()
+    public async Task Creating_and_updating_a_meter_each_run_its_object_scan()
     {
         const string type = UtilityMeterReferenceSource.ReferenceObjectType;
         var created = await _service.CreateMeterAsync(_userId, CreateRequest());
-        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0), Arg.Any<CancellationToken>());
-        var before = new[] { Guid.NewGuid() };
-        _revalidator.ReadReferencedDeviceIdsAsync(type, created.Id, Arg.Any<CancellationToken>()).Returns(before);
+        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>());
+        _revalidator.ClearReceivedCalls();
 
         await _service.UpdateMeterAsync(_userId, created.Id, UpdateRequest(_sourceDeviceId));
 
-        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, before, Arg.Any<CancellationToken>());
+        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -279,15 +278,14 @@ public sealed class UtilityMeterServiceTests : IDisposable
     {
         const string type = UtilityMeterReferenceSource.ReferenceObjectType;
         var created = await _service.CreateMeterAsync(_userId, CreateRequest());
-        var before = new[] { _sourceDeviceId };
-        _revalidator.ReadReferencedDeviceIdsAsync(type, created.Id, Arg.Any<CancellationToken>()).Returns(before);
+        _revalidator.ClearReceivedCalls();
         var meterStillStored = true;
-        _revalidator.When(r => r.RevalidateObjectAsync(type, created.Id, before, Arg.Any<CancellationToken>()))
+        _revalidator.When(r => r.RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>()))
             .Do(_ => meterStillStored = _dbContext.UtilityMeters.Any(m => m.Id == created.Id));
 
         await _service.DeleteMeterAsync(_userId, created.Id);
 
-        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, before, Arg.Any<CancellationToken>());
+        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>());
         meterStillStored.Should().BeFalse();
     }
 
@@ -297,7 +295,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
         var act = () => _service.CreateMeterAsync(_userId, CreateRequest(locationId: Guid.NewGuid()));
 
         await act.Should().ThrowAsync<RoomNotFoundException>();
-        await _revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default!, default);
+        await _revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
     }
 
     [Fact]

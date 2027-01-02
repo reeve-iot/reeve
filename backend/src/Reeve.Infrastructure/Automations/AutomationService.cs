@@ -41,7 +41,7 @@ public sealed class AutomationService(
     ISystemClock clock,
     TriggerConfigProtector triggerConfigProtector,
     TriggerStateConditionRegistry stateConditions,
-    IDeviceModelRevalidator modelRevalidator,
+    IObjectFindings findings,
     IBusinessEvents events,
     Reeve.Application.Auditing.IAuditWriter auditWriter,
     IMachineRunStore machineRuns) : IAutomationService
@@ -50,6 +50,12 @@ public sealed class AutomationService(
     private const string AutomationObjectType = "automation";
 
     private readonly AutomationAuditTrail audit = new(auditWriter);
+    private readonly AutomationInputReferenceSource inputReferences = new(db, workflowDb);
+
+    private sealed record Written(Automation Automation, AutomationHoldResponse[] Holds, IReadOnlyList<TriggerChange> Changes)
+    {
+        public static Written Untouched(Automation automation) => new(automation, HoldsOf(automation), []);
+    }
 
     public async Task<IReadOnlyCollection<AutomationSummaryResponse>> GetAutomationsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -102,19 +108,34 @@ public sealed class AutomationService(
 
     public async Task<AutomationResponse> GetAutomationAsync(Guid userId, Guid automationId, CancellationToken cancellationToken = default)
     {
-        var automation = await db.Automations
+        var automation = await ReadAsync(userId, automationId, cancellationToken).ConfigureAwait(false)
+            ?? throw new AutomationNotFoundException(automationId);
+        return await AnswerAsync(automation, HoldsOf(automation), cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<Automation?> ReadAsync(Guid userId, Guid automationId, CancellationToken cancellationToken) =>
+        db.Automations
             .AsNoTracking()
             .Include(a => a.Triggers)
             .Include(a => a.Holds)
             .AsSingleQuery()
-            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AutomationNotFoundException(automationId);
+            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken);
 
-        var findingCount = (await AutomationModelBlock.CountAsync(db, [automationId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automationId);
+    private Task<Automation?> LoadForWriteAsync(Guid userId, Guid automationId, CancellationToken cancellationToken) =>
+        db.Automations
+            .Include(a => a.Triggers)
+            .Include(a => a.Holds)
+            .AsSingleQuery()
+            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken);
+
+    private async Task<AutomationResponse> AnswerAsync(Automation automation, AutomationHoldResponse[] holds,
+        CancellationToken cancellationToken)
+    {
+        var findingCount = (await AutomationModelBlock.CountAsync(db, [automation.Id], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automation.Id);
         var missing = (await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, [automation], cancellationToken).ConfigureAwait(false))[automation.Id].ToArray();
         var warningCount = (await AutomationModelBlock.CountWarningsAsync(db, [automation.Id], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automation.Id);
-        return MapToResponse(automation, await WorkflowNameAsync(automation.WorkflowId, cancellationToken).ConfigureAwait(false), missing,
-            findingCount, warningCount);
+        return MapToResponse(automation, holds, await WorkflowNameAsync(automation.WorkflowId, cancellationToken).ConfigureAwait(false),
+            missing, findingCount, warningCount);
     }
 
     public async Task<AutomationResponse> CreateAutomationAsync(Guid userId, CreateAutomationRequest request, CancellationToken cancellationToken = default)
@@ -153,256 +174,330 @@ public sealed class AutomationService(
             }
         }
 
-        var devicesBeforeWrite = await ReadReferencedDevicesAsync(automation.Id, cancellationToken).ConfigureAwait(false);
         db.Automations.Add(automation);
+        var holds = Array.Empty<AutomationHoldResponse>();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false))
         {
-            await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
-            if (request.FolderId is { } folderId)
-                await AutomationFolderLock.TakeForMoveInAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false);
+            await findings.LockAsync(cancellationToken).ConfigureAwait(false);
+            await TakeFolderAsync(userId, request.FolderId, cancellationToken).ConfigureAwait(false);
             automation.RewriteInputsForHost(
                 await AdmitInputsAsync(automation.WorkflowId, request.InputParametersJson, cancellationToken).ConfigureAwait(false), now);
             await ClaimWebhookIdsAsync(userId,
                 (request.Triggers ?? []).Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson, (Guid?)null)),
                 cancellationToken).ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await AutomationHoldSettlement.SettleAsync(db, events, [automation.Id], HoldSettling.PlaceOnly, now, cancellationToken)
-                .ConfigureAwait(false);
+            holds = (await SettleDerivedAsync(automation, now, cancellationToken).ConfigureAwait(false)).Holds;
+            await audit.CreatedAsync(userId, automation, addedTriggers, cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await audit.CreatedAsync(userId, automation, addedTriggers, CancellationToken.None).ConfigureAwait(false);
-
-        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-        await SettleSavedAsync(automation.Id).ConfigureAwait(false);
-
-        return await GetAutomationAsync(userId, automation.Id, cancellationToken).ConfigureAwait(false);
+        return await AnswerAsync(automation, holds, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AutomationResponse> UpdateAutomationAsync(Guid userId, Guid automationId, UpdateAutomationRequest request, CancellationToken cancellationToken = default)
     {
-        var automation = await db.Automations
-            .Include(a => a.Triggers)
-            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
+        var current = await ReadAsync(userId, automationId, cancellationToken).ConfigureAwait(false)
             ?? throw new AutomationNotFoundException(automationId);
+        var matchMode = ParseMatchMode(request.TriggerMatchMode, nameof(request.TriggerMatchMode));
+        TriggerDraft triggers = request.Triggers is null ? new TriggerDraft.Keep() : new TriggerDraft.Replace(request.Triggers);
 
-        var workflowExists = await workflowDb.Workflows.AsNoTracking().AnyAsync(w => w.Id == request.WorkflowId && w.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false);
-        if (!workflowExists)
-            throw new WorkflowNotFoundException(request.WorkflowId);
+        var written = await ChangeAsync(userId, current, automation => new AutomationDraft(
+                request.Name, request.Description, request.FolderId, request.WorkflowId, request.InputParametersJson,
+                matchMode ?? automation.TriggerMatchMode, triggers),
+            () => new AutomationNotFoundException(automationId), cancellationToken).ConfigureAwait(false);
 
-        await ValidateFolderAsync(userId, request.FolderId, cancellationToken).ConfigureAwait(false);
-
-        var requestedMatchMode = ParseMatchMode(request.TriggerMatchMode, nameof(request.TriggerMatchMode));
-        EnsureTriggerSetIsSatisfiable(
-            requestedMatchMode ?? automation.TriggerMatchMode,
-            request.Triggers is not null
-                ? request.Triggers.Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson))
-                : automation.Triggers.Where(t => t.IsEnabled).Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson)),
-            nameof(request.Triggers));
-
-        var devicesBeforeWrite = await ReadReferencedDevicesAsync(automation.Id, cancellationToken).ConfigureAwait(false);
-        var now = clock.UtcNow;
-        var triggerChanges = new List<TriggerChange>();
-        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken,
-                         async () =>
-                         {
-                             await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
-                             if (request.FolderId is { } folderId)
-                                 await AutomationFolderLock.TakeForMoveInAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false);
-                         }).ConfigureAwait(false))
-        {
-            var inputs = await AdmitInputsAsync(request.WorkflowId, request.InputParametersJson, cancellationToken).ConfigureAwait(false);
-            automation.Update(request.Name, request.Description, request.WorkflowId, inputs, now, request.FolderId, requestedMatchMode);
-            await db.AutomationHolds
-                .Where(hold => hold.AutomationId == automationId && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(hold => hold.InputsBaselineJson, (string?)null), cancellationToken)
-                .ConfigureAwait(false);
-
-            if (request.Triggers is not null)
-            {
-                triggerChanges = await ReconcileTriggersAsync(userId, automation, request.Triggers, now, cancellationToken).ConfigureAwait(false);
-            }
-
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await AutomationHoldSettlement.SettleAsync(db, events, [automationId], HoldSettling.PlaceOnly, now, cancellationToken)
-                .ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        await audit.UpdatedAsync(userId, automation, triggerChanges, CancellationToken.None).ConfigureAwait(false);
-
-        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-        await SettleSavedAsync(automation.Id).ConfigureAwait(false);
-
-        return await GetAutomationAsync(userId, automation.Id, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task DeleteAutomationAsync(Guid userId, Guid automationId, CancellationToken cancellationToken = default)
-    {
-        var automation = await db.Automations
-            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AutomationNotFoundException(automationId);
-
-        var devicesBeforeWrite = await ReadReferencedDevicesAsync(automation.Id, cancellationToken).ConfigureAwait(false);
-        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
-        {
-            await RaiseIfHeldAsync(automationId, cancellationToken).ConfigureAwait(false);
-            db.Automations.Remove(automation);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        await audit.DeletedAsync(userId, automation, CancellationToken.None).ConfigureAwait(false);
-
-        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-    }
-
-    public async Task<AutomationResponse> SetEnabledAsync(Guid userId, Guid automationId, bool isEnabled, CancellationToken cancellationToken = default)
-    {
-        var automation = await db.Automations
-            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AutomationNotFoundException(automationId);
-
-        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
-        {
-            var switched = automation.IsEnabled != isEnabled;
-            automation.SetEnabled(isEnabled, clock.UtcNow);
-            if (switched) await RaiseIfHeldAsync(automationId, cancellationToken).ConfigureAwait(false);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        await audit.EnabledChangedAsync(userId, automationId, isEnabled, CancellationToken.None).ConfigureAwait(false);
-
-        return await GetAutomationAsync(userId, automationId, cancellationToken).ConfigureAwait(false);
-    }
-
-    private Task SettleSavedAsync(Guid automationId) =>
-        AutomationHoldSettlement.SettleLockedAsync(db, events, [automationId], HoldSettling.PlaceAndLift, clock.UtcNow, CancellationToken.None);
-
-    private async Task RaiseIfHeldAsync(Guid automationId, CancellationToken cancellationToken)
-    {
-        if (await db.AutomationHolds.AnyAsync(hold => hold.AutomationId == automationId, cancellationToken).ConfigureAwait(false))
-            events.Raise(db, new AutomationHoldsChanged([automationId], [], clock.UtcNow));
-    }
-
-    private async Task<IReadOnlyCollection<Guid>> ReadReferencedDevicesAsync(Guid automationId, CancellationToken cancellationToken) =>
-        modelRevalidator is null ? [] : await modelRevalidator.ReadReferencedDeviceIdsAsync(AutomationObjectType, automationId, cancellationToken).ConfigureAwait(false);
-
-    public async Task<AutomationResponse> SetDebugModeAsync(Guid userId, Guid automationId, bool isDebugMode, CancellationToken cancellationToken = default)
-    {
-        var automation = await db.Automations
-            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AutomationNotFoundException(automationId);
-
-        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
-        {
-            automation.SetDebugMode(isDebugMode, clock.UtcNow);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        return await GetAutomationAsync(userId, automationId, cancellationToken).ConfigureAwait(false);
+        return await AnswerAsync(written.Automation, written.Holds, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AutomationTriggerResponse> AddTriggerAsync(Guid userId, Guid automationId, CreateAutomationTriggerRequest request, CancellationToken cancellationToken = default)
     {
-        var automation = await db.Automations
-            .Include(a => a.Triggers)
-            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
+        var current = await ReadAsync(userId, automationId, cancellationToken).ConfigureAwait(false)
             ?? throw new AutomationNotFoundException(automationId);
+        var item = new UpdateAutomationTriggerItem(null, request.TriggerTypeId, request.ConfigurationJson);
 
-        EnsureTriggerSetIsSatisfiable(
-            automation.TriggerMatchMode,
-            automation.Triggers.Where(t => t.IsEnabled).Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson))
-                .Append((request.TriggerTypeId, request.ConfigurationJson)),
-            nameof(request.ConfigurationJson));
+        var written = await ChangeAsync(userId, current, automation => AutomationDraft.Of(automation, new TriggerDraft.Add(item)),
+            () => new AutomationNotFoundException(automationId), cancellationToken).ConfigureAwait(false);
 
-        await ValidateTriggerAsync(request.TriggerTypeId, request.ConfigurationJson, cancellationToken).ConfigureAwait(false);
-        await EnsureWebhookIdAvailableAsync(userId, request.TriggerTypeId, request.ConfigurationJson, null, cancellationToken).ConfigureAwait(false);
-
-        var devicesBeforeWrite = await ReadReferencedDevicesAsync(automationId, cancellationToken).ConfigureAwait(false);
-        var now = clock.UtcNow;
-        var trigger = new AutomationTrigger(
-            Guid.NewGuid(), automationId, request.TriggerTypeId,
-            triggerConfigProtector.ProtectNew(request.TriggerTypeId, request.ConfigurationJson), true, now);
-
-        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
-        {
-            await ClaimWebhookIdsAsync(userId, [(request.TriggerTypeId, request.ConfigurationJson, null)], cancellationToken)
-                .ConfigureAwait(false);
-            db.AutomationTriggers.Add(trigger);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerAdded, automationId, trigger.Id, trigger.TriggerTypeId, CancellationToken.None).ConfigureAwait(false);
-
-        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-        await SettleSavedAsync(automationId).ConfigureAwait(false);
-
-        return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
+        var added = written.Changes.Single(change => change.Action == AutomationAuditTrail.TriggerAdded).TriggerId;
+        return await TriggerAnswerAsync(written.Automation, added, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AutomationTriggerResponse> UpdateTriggerAsync(Guid userId, Guid automationId, Guid triggerId, UpdateAutomationTriggerRequest request, CancellationToken cancellationToken = default)
     {
-        var trigger = await db.AutomationTriggers
-            .Include(t => t.Automation)
-            .FirstOrDefaultAsync(t => t.Id == triggerId && t.AutomationId == automationId && t.Automation.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AutomationTriggerNotFoundException(triggerId);
+        var current = await ReadAsync(userId, automationId, cancellationToken).ConfigureAwait(false);
+        if (current?.Triggers.Any(trigger => trigger.Id == triggerId) != true)
+            throw new AutomationTriggerNotFoundException(triggerId);
+        var item = new UpdateAutomationTriggerItem(triggerId, request.TriggerTypeId, request.ConfigurationJson);
 
-        var configurationJson = StripSensitiveTriggerMask(request.TriggerTypeId, request.ConfigurationJson, trigger.ConfigurationJson);
+        var written = await ChangeAsync(userId, current, automation => AutomationDraft.Of(automation, new TriggerDraft.Edit(item)),
+            () => new AutomationTriggerNotFoundException(triggerId), cancellationToken).ConfigureAwait(false);
 
-        await ValidateTriggerAsync(request.TriggerTypeId, configurationJson, cancellationToken).ConfigureAwait(false);
-        await EnsureWebhookIdAvailableAsync(userId, request.TriggerTypeId, configurationJson, triggerId, cancellationToken).ConfigureAwait(false);
-
-        var siblings = await db.AutomationTriggers
-            .AsNoTracking()
-            .Where(t => t.AutomationId == automationId && t.Id != triggerId && t.IsEnabled)
-            .Select(t => new { t.TriggerTypeId, t.ConfigurationJson })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        EnsureTriggerSetIsSatisfiable(
-            trigger.Automation.TriggerMatchMode,
-            siblings.Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson))
-                .Append((request.TriggerTypeId, configurationJson)),
-            nameof(request.ConfigurationJson));
-
-        var devicesBeforeWrite = await ReadReferencedDevicesAsync(automationId, cancellationToken).ConfigureAwait(false);
-        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
-        {
-            await ClaimWebhookIdsAsync(userId, [(request.TriggerTypeId, configurationJson, triggerId)], cancellationToken)
-                .ConfigureAwait(false);
-            trigger.Update(request.TriggerTypeId, triggerConfigProtector.ProtectEdited(
-                trigger.Id, request.TriggerTypeId, configurationJson, trigger.ConfigurationJson));
-            trigger.Automation.NoteRunChange(clock.UtcNow);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerUpdated, automationId, trigger.Id, trigger.TriggerTypeId, CancellationToken.None).ConfigureAwait(false);
-
-        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-        await SettleSavedAsync(automationId).ConfigureAwait(false);
-
-        return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
+        return await TriggerAnswerAsync(written.Automation, triggerId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteTriggerAsync(Guid userId, Guid automationId, Guid triggerId, CancellationToken cancellationToken = default)
     {
-        var trigger = await db.AutomationTriggers
-            .Include(t => t.Automation)
-            .FirstOrDefaultAsync(t => t.Id == triggerId && t.AutomationId == automationId && t.Automation.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AutomationTriggerNotFoundException(triggerId);
+        var current = await ReadAsync(userId, automationId, cancellationToken).ConfigureAwait(false);
+        if (current?.Triggers.Any(trigger => trigger.Id == triggerId) != true)
+            throw new AutomationTriggerNotFoundException(triggerId);
 
-        var devicesBeforeWrite = await ReadReferencedDevicesAsync(automationId, cancellationToken).ConfigureAwait(false);
+        await ChangeAsync(userId, current, automation => AutomationDraft.Of(automation, new TriggerDraft.Remove(triggerId)),
+            () => new AutomationTriggerNotFoundException(triggerId), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<AutomationTriggerResponse> TriggerAnswerAsync(Automation automation, Guid triggerId,
+        CancellationToken cancellationToken)
+    {
+        var trigger = automation.Triggers.Single(candidate => candidate.Id == triggerId);
+        return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
+    }
+
+    public async Task DeleteAutomationAsync(Guid userId, Guid automationId, CancellationToken cancellationToken = default)
+    {
+        await using var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken,
+            () => findings.LockAsync(cancellationToken)).ConfigureAwait(false);
+        var automation = await db.Automations
+            .Include(a => a.Holds)
+            .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
+            ?? throw new AutomationNotFoundException(automationId);
+
+        var now = clock.UtcNow;
+        if (automation.Holds.Count > 0)
+            events.Raise(db, new AutomationHoldsChanged([automationId], [], now));
+        db.Automations.Remove(automation);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await findings.SettleAsync([new FindingObject(AutomationObjectType, automationId)], [], now, cancellationToken)
+            .ConfigureAwait(false);
+        await audit.DeletedAsync(userId, automation, cancellationToken).ConfigureAwait(false);
+        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<AutomationResponse> SetEnabledAsync(Guid userId, Guid automationId, bool isEnabled, CancellationToken cancellationToken = default)
+    {
+        Automation automation;
         await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
         {
-            db.AutomationTriggers.Remove(trigger);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            automation = await LoadForWriteAsync(userId, automationId, cancellationToken).ConfigureAwait(false)
+                ?? throw new AutomationNotFoundException(automationId);
+            if (automation.IsEnabled != isEnabled)
+            {
+                var now = clock.UtcNow;
+                automation.SetEnabled(isEnabled, now);
+                if (automation.Holds.Count > 0)
+                    events.Raise(db, new AutomationHoldsChanged([automationId], [], now));
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                await audit.EnabledChangedAsync(userId, automationId, isEnabled, cancellationToken).ConfigureAwait(false);
+            }
+
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerRemoved, automationId, trigger.Id, trigger.TriggerTypeId, CancellationToken.None).ConfigureAwait(false);
 
-        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
-        await SettleSavedAsync(automationId).ConfigureAwait(false);
+        return await AnswerAsync(automation, HoldsOf(automation), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<AutomationResponse> SetDebugModeAsync(Guid userId, Guid automationId, bool isDebugMode, CancellationToken cancellationToken = default)
+    {
+        Automation automation;
+        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
+        {
+            automation = await LoadForWriteAsync(userId, automationId, cancellationToken).ConfigureAwait(false)
+                ?? throw new AutomationNotFoundException(automationId);
+            if (automation.IsDebugMode != isDebugMode)
+            {
+                automation.SetDebugMode(isDebugMode, clock.UtcNow);
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return await AnswerAsync(automation, HoldsOf(automation), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Written> ChangeAsync(Guid userId, Automation current, Func<Automation, AutomationDraft> propose,
+        Func<Exception> gone, CancellationToken cancellationToken)
+    {
+        var draft = propose(current);
+        var planned = draft.Against(current, Keeps);
+        switch (planned)
+        {
+            case AutomationChange.Nothing:
+                return Written.Untouched(current);
+            case AutomationChange.Labels:
+                await ValidateFolderAsync(userId, draft.FolderId, cancellationToken).ConfigureAwait(false);
+                break;
+            case AutomationChange.Behaviour:
+                await CheckAsync(userId, current, draft, cancellationToken).ConfigureAwait(false);
+                break;
+            default:
+                throw new InvalidOperationException($"The automation change {planned} has no rule.");
+        }
+
+        var movesInto = draft.Triggers.SavesTheAutomation ? draft.FolderId : null;
+        return await WriteAsync(userId, current.Id, movesInto, propose, planned, gone, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Written> WriteAsync(Guid userId, Guid automationId, Guid? movesInto, Func<Automation, AutomationDraft> propose,
+        AutomationChange planned, Func<Exception> gone, CancellationToken cancellationToken)
+    {
+        var behaves = planned == AutomationChange.Behaviour;
+        await using var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken, async () =>
+        {
+            if (behaves) await findings.LockAsync(cancellationToken).ConfigureAwait(false);
+            await TakeFolderAsync(userId, movesInto, cancellationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        var automation = await LoadForWriteAsync(userId, automationId, cancellationToken).ConfigureAwait(false) ?? throw gone();
+        var draft = propose(automation);
+        if (behaves && draft.Triggers.SavesTheAutomation)
+            draft = draft with
+            {
+                InputParametersJson = await AdmitInputsAsync(draft.WorkflowId, draft.InputParametersJson, cancellationToken).ConfigureAwait(false),
+            };
+        var change = behaves ? draft.Against(automation, Keeps) : draft.LabelsAgainst(automation);
+        var written = change switch
+        {
+            AutomationChange.Nothing => Written.Untouched(automation),
+            AutomationChange.Labels => await RelabelAsync(userId, automation, draft, cancellationToken).ConfigureAwait(false),
+            AutomationChange.Behaviour => await RebuildAsync(userId, automation, draft, cancellationToken).ConfigureAwait(false),
+            _ => throw new InvalidOperationException($"The automation change {change} has no rule."),
+        };
+        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return written;
+    }
+
+    private async Task<Written> RelabelAsync(Guid userId, Automation automation, AutomationDraft draft, CancellationToken cancellationToken)
+    {
+        var now = clock.UtcNow;
+        var previousName = automation.Name;
+        automation.Update(draft.Name, draft.Description, automation.WorkflowId, automation.InputParametersJson, now, draft.FolderId);
+        if (automation.Name != previousName && automation is { IsEnabled: true, Holds.Count: > 0 })
+            events.Raise(db, new AutomationHoldsChanged([automation.Id], [], now));
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await audit.UpdatedAsync(userId, automation, [], cancellationToken).ConfigureAwait(false);
+        return Written.Untouched(automation);
+    }
+
+    private async Task<Written> RebuildAsync(Guid userId, Automation automation, AutomationDraft draft, CancellationToken cancellationToken)
+    {
+        var now = clock.UtcNow;
+        var previousName = automation.Name;
+        if (draft.ForgetsInputsBaseline(automation))
+            await db.AutomationHolds
+                .Where(hold => hold.AutomationId == automation.Id && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(hold => hold.InputsBaselineJson, (string?)null), cancellationToken)
+                .ConfigureAwait(false);
+        var changes = await ApplyTriggersAsync(userId, automation, draft.Triggers, now, cancellationToken).ConfigureAwait(false);
+        Stamp(automation, draft, now);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        var (holds, settled) = await SettleDerivedAsync(automation, now, cancellationToken).ConfigureAwait(false);
+        if (automation.Name != previousName && automation.IsEnabled && holds.Length > 0 && !settled)
+        {
+            events.Raise(db, new AutomationHoldsChanged([automation.Id], [], now));
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await AuditAsync(userId, automation, draft.Triggers, changes, cancellationToken).ConfigureAwait(false);
+        return new Written(automation, holds, changes);
+    }
+
+    private static void Stamp(Automation automation, AutomationDraft draft, DateTimeOffset now)
+    {
+        switch (draft.Triggers)
+        {
+            case TriggerDraft.Keep or TriggerDraft.Replace:
+                automation.Update(draft.Name, draft.Description, draft.WorkflowId, draft.InputParametersJson, now, draft.FolderId,
+                    draft.MatchMode);
+                break;
+            case TriggerDraft.Edit:
+                automation.NoteRunChange(now);
+                break;
+            case TriggerDraft.Add or TriggerDraft.Remove:
+                break;
+            default:
+                throw new InvalidOperationException($"The trigger change {draft.Triggers.GetType().Name} has no rule for the automation.");
+        }
+    }
+
+    private async Task AuditAsync(Guid userId, Automation automation, TriggerDraft triggers, IReadOnlyList<TriggerChange> changes,
+        CancellationToken cancellationToken)
+    {
+        if (triggers.SavesTheAutomation)
+        {
+            await audit.UpdatedAsync(userId, automation, changes, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var change in changes)
+            await audit.TriggerAsync(userId, change.Action, automation.Id, change.TriggerId, change.TriggerTypeId, cancellationToken)
+                .ConfigureAwait(false);
+    }
+
+    private async Task<(AutomationHoldResponse[] Holds, bool Announced)> SettleDerivedAsync(Automation automation, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        DeviceReference[] references =
+        [
+            .. AutomationTriggerReferenceSource.Read(automation.Triggers, null),
+            .. await inputReferences.ReadForAsync(automation, cancellationToken).ConfigureAwait(false),
+        ];
+        await findings.SettleAsync([new FindingObject(AutomationObjectType, automation.Id)], references, now, cancellationToken)
+            .ConfigureAwait(false);
+        var settlement = await AutomationHoldSettlement
+            .SettleDetailedAsync(db, events, [automation.Id], HoldSettling.PlaceAndLift, now, cancellationToken).ConfigureAwait(false);
+        return (HoldsAfter(automation, settlement, now), settlement.Changes.Count > 0);
+    }
+
+    private static AutomationHoldResponse[] HoldsAfter(Automation loaded, AutomationHoldSettlement.Settlement settlement, DateTimeOffset now)
+    {
+        var plan = settlement.Plans.SingleOrDefault(candidate => candidate.Automation.Id == loaded.Id);
+        if (plan is null) return HoldsOf(loaded);
+        var placedAt = plan.Automation.Holds.ToDictionary(hold => hold.Reason, hold => hold.PlacedAtUtc);
+        return plan.HoldsAfter()
+            .Select(fact => new AutomationHoldResponse(fact.Reason, fact.Detail, placedAt.TryGetValue(fact.Reason, out var at) ? at : now))
+            .ToArray();
+    }
+
+    private async Task TakeFolderAsync(Guid userId, Guid? folderId, CancellationToken cancellationToken)
+    {
+        if (folderId is { } folder)
+            await AutomationFolderLock.TakeForMoveInAsync(db, userId, folder, cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool Keeps(AutomationTrigger trigger, UpdateAutomationTriggerItem item) =>
+        string.Equals(trigger.TriggerTypeId, item.TriggerTypeId, StringComparison.Ordinal)
+        && AutomationDraft.SameJson(
+            StripSensitiveTriggerMask(item.TriggerTypeId, item.ConfigurationJson, trigger.ConfigurationJson), trigger.ConfigurationJson);
+
+    private string ResolvedConfiguration(AutomationTrigger? current, UpdateAutomationTriggerItem item) =>
+        current is null
+            ? RejectUnresolvedSensitiveMask(item.TriggerTypeId, item.ConfigurationJson)
+            : StripSensitiveTriggerMask(item.TriggerTypeId, item.ConfigurationJson, current.ConfigurationJson);
+
+    private async Task CheckAsync(Guid userId, Automation current, AutomationDraft draft, CancellationToken cancellationToken)
+    {
+        if (draft.Triggers.SavesTheAutomation)
+        {
+            var workflowExists = await workflowDb.Workflows.AsNoTracking()
+                .AnyAsync(w => w.Id == draft.WorkflowId && w.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false);
+            if (!workflowExists)
+                throw new WorkflowNotFoundException(draft.WorkflowId);
+            await ValidateFolderAsync(userId, draft.FolderId, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (draft.Triggers.SatisfiabilitySet(current) is { } satisfiability)
+            EnsureTriggerSetIsSatisfiable(draft.MatchMode, satisfiability,
+                draft.Triggers.SavesTheAutomation ? nameof(UpdateAutomationRequest.Triggers) : nameof(CreateAutomationTriggerRequest.ConfigurationJson));
+
+        var existing = current.Triggers.ToDictionary(trigger => trigger.Id);
+        var listed = draft.Triggers.Listed;
+        RefuseInvalidClaims(existing, listed);
+        foreach (var item in listed)
+        {
+            var configurationJson = ResolvedConfiguration(item.Id is { } id ? existing[id] : null, item);
+            await ValidateTriggerAsync(item.TriggerTypeId, configurationJson, cancellationToken).ConfigureAwait(false);
+            await EnsureWebhookIdAvailableAsync(userId, item.TriggerTypeId, configurationJson, item.Id, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyCollection<WorkflowExecutionResponse>> GetExecutionsAsync(Guid userId, Guid automationId, bool? hasErrors = null, string? status = null, CancellationToken cancellationToken = default)
@@ -515,59 +610,59 @@ public sealed class AutomationService(
         };
     }
 
-    private async Task<List<TriggerChange>> ReconcileTriggersAsync(
+    private async Task<List<TriggerChange>> ApplyTriggersAsync(
         Guid userId,
         Automation automation,
-        IReadOnlyCollection<UpdateAutomationTriggerItem> incoming,
+        TriggerDraft triggers,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         var existing = automation.Triggers.ToDictionary(trigger => trigger.Id);
-
-        RefuseInvalidClaims(existing, incoming);
-
-        if (incoming.Any(item => IsWebhook(item.TriggerTypeId)))
-            await db.Database.AdvisoryXactLockAsync(WebhookIdClaimsKey, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var listed = triggers.Listed;
+        RefuseInvalidClaims(existing, listed);
+        var resolved = listed
+            .Select(item => (Item: item, Current: item.Id is { } id ? existing[id] : null))
+            .Select(pair => (pair.Item, pair.Current, Configuration: ResolvedConfiguration(pair.Current, pair.Item)))
+            .ToArray();
+        await ClaimWebhookIdsAsync(userId,
+            resolved.Select(entry => (entry.Item.TriggerTypeId, (string?)entry.Configuration, entry.Item.Id)), cancellationToken)
+            .ConfigureAwait(false);
 
         var changes = new List<TriggerChange>();
-        var kept = new HashSet<Guid>();
-        foreach (var item in incoming)
+        foreach (var (item, current, configurationJson) in resolved)
         {
-            var current = item.Id.HasValue ? existing[item.Id.Value] : null;
-            var configurationJson = current is null
-                ? RejectUnresolvedSensitiveMask(item.TriggerTypeId, item.ConfigurationJson)
-                : StripSensitiveTriggerMask(item.TriggerTypeId, item.ConfigurationJson, current.ConfigurationJson);
-
-            await ValidateTriggerAsync(item.TriggerTypeId, configurationJson, cancellationToken).ConfigureAwait(false);
-            await EnsureWebhookIdAvailableAsync(userId, item.TriggerTypeId, configurationJson, current?.Id, cancellationToken).ConfigureAwait(false);
-
             if (current is null)
-            {
-                var added = new AutomationTrigger(
-                    Guid.NewGuid(), automation.Id, item.TriggerTypeId,
-                    triggerConfigProtector.ProtectNew(item.TriggerTypeId, configurationJson), true, now);
-                db.AutomationTriggers.Add(added);
-                changes.Add(new TriggerChange(AutomationAuditTrail.TriggerAdded, added.Id, added.TriggerTypeId));
-            }
-            else
-            {
-                var typeBefore = current.TriggerTypeId;
-                var configurationBefore = current.ConfigurationJson;
-                current.Update(item.TriggerTypeId, triggerConfigProtector.ProtectEdited(
-                    current.Id, item.TriggerTypeId, configurationJson, current.ConfigurationJson));
-                kept.Add(current.Id);
-                if (current.TriggerTypeId != typeBefore || current.ConfigurationJson != configurationBefore)
-                    changes.Add(new TriggerChange(AutomationAuditTrail.TriggerUpdated, current.Id, current.TriggerTypeId));
-            }
+                changes.Add(AddTrigger(automation.Id, item.TriggerTypeId, configurationJson, now));
+            else if (EditTrigger(current, item.TriggerTypeId, configurationJson) is { } edited)
+                changes.Add(edited);
         }
 
-        foreach (var dropped in existing.Values.Where(trigger => !kept.Contains(trigger.Id)))
+        foreach (var droppedId in triggers.Dropped(automation))
         {
+            var dropped = existing.GetValueOrDefault(droppedId) ?? throw new AutomationTriggerNotFoundException(droppedId);
             db.AutomationTriggers.Remove(dropped);
             changes.Add(new TriggerChange(AutomationAuditTrail.TriggerRemoved, dropped.Id, dropped.TriggerTypeId));
         }
 
         return changes;
+    }
+
+    private TriggerChange AddTrigger(Guid automationId, string triggerTypeId, string configurationJson, DateTimeOffset now)
+    {
+        var added = new AutomationTrigger(Guid.NewGuid(), automationId, triggerTypeId,
+            triggerConfigProtector.ProtectNew(triggerTypeId, configurationJson), true, now);
+        db.AutomationTriggers.Add(added);
+        return new TriggerChange(AutomationAuditTrail.TriggerAdded, added.Id, added.TriggerTypeId);
+    }
+
+    private TriggerChange? EditTrigger(AutomationTrigger current, string triggerTypeId, string configurationJson)
+    {
+        var protectedJson = triggerConfigProtector.ProtectEdited(current.Id, triggerTypeId, configurationJson, current.ConfigurationJson);
+        if (current.TriggerTypeId == triggerTypeId && AutomationDraft.SameJson(current.ConfigurationJson, protectedJson))
+            return null;
+
+        current.Update(triggerTypeId, protectedJson);
+        return new TriggerChange(AutomationAuditTrail.TriggerUpdated, current.Id, current.TriggerTypeId);
     }
 
     private static void RefuseInvalidClaims(
@@ -1006,9 +1101,9 @@ public sealed class AutomationService(
             .FirstOrDefaultAsync(cancellationToken);
 #pragma warning restore CS8602
 
-    private AutomationResponse MapToResponse(Automation a, string workflowName, IReadOnlyList<MissingReference> missing, int findingCount, int warningCount)
+    private AutomationResponse MapToResponse(Automation a, AutomationHoldResponse[] holds, string workflowName,
+        IReadOnlyList<MissingReference> missing, int findingCount, int warningCount)
     {
-        var holds = HoldsOf(a);
         var first = holds.FirstOrDefault();
         return new AutomationResponse(
             a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, workflowName,

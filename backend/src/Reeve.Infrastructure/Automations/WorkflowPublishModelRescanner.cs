@@ -10,12 +10,11 @@ internal static class WorkflowPublishModelRescanner
         ReeveDbContext db,
         IDeviceModelRevalidator modelRevalidator,
         Guid workflowId,
-        IReadOnlyCollection<Guid> devicesBeforeWrite,
         CancellationToken cancellationToken)
     {
         try
         {
-            await modelRevalidator.RevalidateObjectAsync("workflow", workflowId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+            await modelRevalidator.RevalidateObjectAsync("workflow", workflowId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -34,7 +33,7 @@ internal static class WorkflowPublishModelRescanner
             .Select(automation => automation.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var automationId in automationIds)
-            await modelRevalidator.RevalidateObjectAsync("automation", automationId, [], cancellationToken).ConfigureAwait(false);
+            await modelRevalidator.RevalidateObjectAsync("automation", automationId, cancellationToken).ConfigureAwait(false);
         await modelRevalidator.RevalidateCallersOfWorkflowAsync(workflowId, CancellationToken.None).ConfigureAwait(false);
         await modelRevalidator.ReapplyBlockingAsync(workflowId, CancellationToken.None).ConfigureAwait(false);
     }

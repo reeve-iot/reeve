@@ -359,7 +359,7 @@ public sealed partial class WorkflowBundleService(
             })
             .ToList();
         foreach (var sceneId in importedSceneIds)
-            await modelRevalidator.RevalidateObjectAsync("scene", sceneId, [], cancellationToken);
+            await modelRevalidator.RevalidateObjectAsync("scene", sceneId, cancellationToken);
         return new BundleBulkImportResult(importedWorkflowIds, importedSceneIds, publications);
     }
 

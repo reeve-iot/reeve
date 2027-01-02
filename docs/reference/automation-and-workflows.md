@@ -1204,6 +1204,9 @@ the old inputs back lifts it. Saving the automation drops that memory, also when
 required input without a value holds it, until a later publish changes something under the saved values, which is
 remembered again. A save also drops the values for inputs that the published workflow does not have.
 
+Saving an automation, a trigger, the switch or a scene as it already is writes nothing, audits nothing and keeps the time
+of the last change, unless the save drops the memory of an inputs hold.
+
 In the API, `isSwitchedOn` is the switch, `holds` lists the holds (`reason`, `detail`, `placedAtUtc`) and `isEnabled`
 says whether the automation runs now. `PUT /api/automations/{id}/enabled` sets the switch only.
 `modelDisabled`, `disabledReason` and `disabledDetail` are derived from the holds, and `repairable` is always false.
