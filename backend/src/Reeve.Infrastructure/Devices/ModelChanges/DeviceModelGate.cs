@@ -61,9 +61,6 @@ public sealed class DeviceModelGate(
         await LockDevicesAndTheirSourceRowsAsync(owners.Concat(deviceIds), cancellationToken).ConfigureAwait(false);
     }
 
-    public Task LockChannelLabelsAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
-        changes.LockLabelsAsync(deviceIds, cancellationToken);
-
     public Task SettleChannelLabelsAsync(CancellationToken cancellationToken) => changes.SettleLabelsAsync(cancellationToken);
 
     public async Task RecordSourceRemovedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken)
@@ -72,6 +69,7 @@ public sealed class DeviceModelGate(
             throw new InvalidOperationException("Source removal events must share the removal transaction.");
         await LockSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
         await LockDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         await RecordSourceRemovedEventAsync(deviceId, sourceId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -100,6 +98,7 @@ public sealed class DeviceModelGate(
             throw new InvalidOperationException("Source attach events must share the attach transaction.");
         await LockSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
         await LockDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         var json = await db.DeviceCurrentStates.AsNoTracking().Where(state => state.DeviceSourceId == sourceId)
             .Select(state => state.CapabilityDescriptorJson).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (DeviceProjection.DeserializeAvailabilityDescriptor(json) is not { } descriptor) return false;
@@ -154,8 +153,8 @@ public sealed class DeviceModelGate(
         var annotation = ExposureAnnotator.Annotate(stored, matched, logicalType, snapshot.Device, snapshot.Device, path.Kind, bridged, bridged);
         var typeAssigned = diff.Deltas.Any(delta => delta.Kind == DescriptorDeltaKind.DeviceTypeAssigned)
             && matched.DeviceType != DeviceType.Unknown;
-        var (eventId, deltas, renumbered) = await PrepareRenumberAsync(snapshot, path, diff, replaced.Count, cancellationToken).ConfigureAwait(false);
-        await LockLabelsOfChangeAsync(snapshot.Device, path, collapse, cancellationToken).ConfigureAwait(false);
+        await LockModelForReportAsync(path, replaced.Count, cancellationToken).ConfigureAwait(false);
+        var (eventId, deltas, renumbered) = PrepareRenumber(path, diff, replaced.Count);
         var descriptorPersisted = await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
         await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, cancellationToken)
             .ConfigureAwait(false);
@@ -205,23 +204,20 @@ public sealed class DeviceModelGate(
             && await GateExposure.IsExposedAsync(db, snapshot.Device, cancellationToken).ConfigureAwait(false)
             && await GateExposure.IsActiveSourceAsync(db, snapshot.Device, snapshot.Source, snapshot.SourceCount, cancellationToken).ConfigureAwait(false);
 
-    private async Task<(Guid? EventId, string? Deltas, IReadOnlyDictionary<ChannelRenumberKey, int?> Renumbered)> PrepareRenumberAsync(
-        GateSnapshot snapshot, ModelChangePathResult path, DescriptorDiffResult diff, int replacedCount, CancellationToken cancellationToken)
+    private static (Guid? EventId, string? Deltas, IReadOnlyDictionary<ChannelRenumberKey, int?> Renumbered) PrepareRenumber(
+        ModelChangePathResult path, DescriptorDiffResult diff, int replacedCount)
     {
         Guid? eventId = path.Kind == ModelChangePathKind.Structural ? Guid.NewGuid() : null;
         var deltas = eventId is null ? null : JsonSerializer.Serialize(diff.Deltas, CapabilityDescriptorSerialization.Options);
         var renumbered = deltas is null || replacedCount > 0 ? new Dictionary<ChannelRenumberKey, int?>()
             : ChannelRenumberMapReader.Read(deltas, eventId!.Value, null);
-        if (renumbered.Values.Any(number => number is not null))
-            await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         return (eventId, deltas, renumbered);
     }
 
-    private async Task LockLabelsOfChangeAsync(Guid deviceId, ModelChangePathResult path, CollapseRequest? collapse,
-        CancellationToken cancellationToken)
+    private async Task LockModelForReportAsync(ModelChangePathResult path, int replacedCount, CancellationToken cancellationToken)
     {
-        if (collapse is null && path.Kind is ModelChangePathKind.Structural or ModelChangePathKind.Passthrough)
-            await changes.LockLabelsAsync([deviceId], cancellationToken).ConfigureAwait(false);
+        if (path.Kind is ModelChangePathKind.Structural or ModelChangePathKind.Passthrough || replacedCount > 0)
+            await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RaiseAfterReportAsync(Guid deviceId, ModelChangePathResult path, ModelChangeOrigin origin,
@@ -423,6 +419,7 @@ public sealed class DeviceModelGate(
         if (ownerId is not { } owner) return null;
         await LockDevicesAndTheirSourceRowsAsync(replaced.Select(item => item.Source.DeviceId).Append(owner), cancellationToken)
             .ConfigureAwait(false);
+        if (replaced.Count > 0) await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         var rawJson = await db.DeviceCurrentStates.AsNoTracking().Where(state => state.DeviceSourceId == sourceId)
             .Select(state => state.CapabilityDescriptorJson).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (DeviceProjection.DeserializeAvailabilityDescriptor(rawJson) is not { } descriptor) return null;
@@ -457,8 +454,7 @@ public sealed class DeviceModelGate(
     {
         var oldDeviceId = snapshot.Device;
         var returnId = plan.Action == DeviceRehomeAction.ReturnTo ? candidateId : null;
-        await changes.LockLabelsAsync(returnId is { } returning ? [oldDeviceId, returning] : [oldDeviceId], cancellationToken)
-            .ConfigureAwait(false);
+        await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         await LockRehomeDevicesAsync(oldDeviceId, returnId, cancellationToken).ConfigureAwait(false);
 
         var sourceOwner = await db.LogicalDevices.AsNoTracking().Where(device => device.Id == oldDeviceId)

@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Scenes;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
@@ -66,17 +67,40 @@ public sealed class ModelChangeDeliveryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_change_of_a_device_nothing_uses_is_delivered_without_the_model_lock()
+    public async Task A_model_change_waits_for_a_save_that_settled_against_the_old_model_and_then_marks_its_object()
     {
         var lamp = await AddLampAsync(Brightness);
-        await using var holder = world.Open();
-        await using var held = await holder.Database.BeginTransactionAsync();
-        await DeviceModelLock.TakeAsync(holder, CancellationToken.None);
+        await using var scope = world.Main.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var findings = new ObjectFindings(db, scope.ServiceProvider.GetRequiredService<IBusinessEvents>());
+        await using var save = await db.Database.BeginTransactionAsync();
+        await findings.LockAsync(CancellationToken.None);
+        var scene = Scene(lamp.DeviceId, Brightness);
+        db.Scenes.Add(scene);
+        await db.SaveChangesAsync();
+        await findings.SettleAsync([new FindingObject("scene", scene.Id)],
+            await new SceneActionReferenceSource(db).ReadForObjectsAsync([scene.Id], CancellationToken.None), DeviceRemovedWorld.Now,
+            CancellationToken.None);
 
-        await RaiseAsync(new DeviceModelChanged(lamp.DeviceId, new ModelChangeCause.Settle()));
+        var report = ReportAsync(lamp, DeviceType.Light, "light.isOn");
+        await Spin.UntilAsync(async () => report.IsCompleted || await AnyWaitsForAnAdvisoryLockAsync(), TimeSpan.FromMinutes(1));
+        report.IsCompleted.Should().BeFalse("the change of the model waits for the save");
+        await save.CommitAsync();
+        await report;
         await world.AllDeliveredAsync();
 
-        (await OpenFindingsAsync(lamp.DeviceId)).Should().BeEmpty();
+        (await OpenFindingsAsync(lamp.DeviceId)).Should().ContainSingle(finding => finding.ObjectType == "scene" && finding.ObjectId == scene.Id);
+    }
+
+    private async Task<bool> AnyWaitsForAnAdvisoryLockAsync()
+    {
+        await using var db = world.Open();
+        return await db.Database.SqlQuery<int>(
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted
+              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            """).SingleAsync() > 0;
     }
 
     [Fact]
@@ -245,12 +269,18 @@ public sealed class ModelChangeDeliveryTests : IAsyncLifetime
         return new Users(direct.Id, through.Id, workflow.Id, scene, meter.Id, profile.Id);
     }
 
-    private async Task<Guid> AddSceneAsync(Guid device, string capabilityKey)
+    private Scene Scene(Guid device, string capabilityKey)
     {
-        await using var db = world.Open();
         var scene = new Scene(Guid.NewGuid(), $"Scene {Guid.NewGuid():N}", null, null, null, true, userId, Earlier);
         scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, device, capabilityKey,
             """{"kind":2,"numberValue":40}""", Earlier));
+        return scene;
+    }
+
+    private async Task<Guid> AddSceneAsync(Guid device, string capabilityKey)
+    {
+        await using var db = world.Open();
+        var scene = Scene(device, capabilityKey);
         db.Scenes.Add(scene);
         await db.SaveChangesAsync();
         return scene.Id;

@@ -1008,7 +1008,7 @@ public sealed partial class PluginManagementService(
         var deviceIds = await dbContext.DeviceSources.AsNoTracking()
             .Where(source => source.PluginInstanceId == instanceId)
             .Select(source => EF.Property<Guid>(source, "LogicalDeviceId")).Distinct().ToListAsync(afterTeardown);
-        await modelGate.LockChannelLabelsAsync(deviceIds, afterTeardown);
+        await DeviceModelLock.TakeAsync(dbContext, afterTeardown);
         foreach (var deviceId in deviceIds.Order())
             await dbContext.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);

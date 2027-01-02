@@ -17,10 +17,10 @@ internal sealed class ModelChangeFindings(ReeveDbContext db, IBusinessEvents eve
         var types = sources.Select(source => source.ObjectType).Distinct().ToArray();
         var open = db.DeviceModelFindings.Where(finding => finding.DeviceId == deviceId && finding.ClearedAtUtc == null
             && types.Contains(finding.ObjectType));
-        if (!await open.AnyAsync(cancellationToken) && (await ReadReferencesAsync(sources, deviceId, cancellationToken)).Count == 0)
-            return [];
         await DeviceModelLock.TakeAsync(db, cancellationToken);
         var findings = await open.ToListAsync(cancellationToken);
+        var references = await ReadReferencesAsync(sources, deviceId, cancellationToken);
+        if (findings.Count == 0 && references.Count == 0) return [];
         var affected = findings.Select(finding => new FindingObject(finding.ObjectType, finding.ObjectId)).ToHashSet();
         var modelEventId = happened.Cause is ModelChangeCause.Structural structural ? structural.ModelEventId : (Guid?)null;
         var inputs = await ScanInputReader.ReadAsync(db, [deviceId], findings,
@@ -28,8 +28,7 @@ internal sealed class ModelChangeFindings(ReeveDbContext db, IBusinessEvents eve
         bool errorsChanged;
         if (inputs.TryGetValue(deviceId, out var input))
         {
-            var evaluation = DeviceModelRevalidator.EvaluateChange(input,
-                await ReadReferencesAsync(sources, deviceId, cancellationToken), happened.Cause);
+            var evaluation = DeviceModelRevalidator.EvaluateChange(input, references, happened.Cause);
             affected.UnionWith(evaluation.Findings.Select(item => new FindingObject(item.Reference.ObjectType, item.Reference.ObjectId)));
             errorsChanged = FindingWriter.Apply(db, deviceId, findings, evaluation, modelEventId, now);
         }

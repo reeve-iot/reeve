@@ -398,7 +398,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await modelGate.LockForModelChangeAsync([sourceId], [logicalDeviceId], cancellationToken);
-        await modelGate.LockChannelLabelsAsync([logicalDeviceId], cancellationToken);
+        await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {logicalDeviceId} FOR NO KEY UPDATE", cancellationToken);
         var aggregate = await dbContext.LogicalDevices
@@ -704,7 +704,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             await modelGate.LockForModelChangeAsync([sourceId], [logicalDeviceId], cancellationToken);
-            await modelGate.LockChannelLabelsAsync([logicalDeviceId], cancellationToken);
+            await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
             await dbContext.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM core.logical_devices WHERE "Id" = {logicalDeviceId} FOR UPDATE""",
                 cancellationToken);

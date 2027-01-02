@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BusinessEvents;
@@ -9,8 +8,6 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 internal sealed class DeviceModelChanges(ReeveDbContext db, IBusinessEvents events, TimeProvider time, ILogger logger)
 {
-    private const string DeviceObjectType = "device";
-
     private readonly HashSet<(Guid Transaction, Guid Device)> raised = [];
     private readonly List<(Guid Transaction, DeviceModelChanged Happened)> unsettled = [];
 
@@ -20,16 +17,7 @@ internal sealed class DeviceModelChanges(ReeveDbContext db, IBusinessEvents even
         if (!raised.Add((transaction, deviceId))) return;
         var happened = new DeviceModelChanged(deviceId, cause);
         events.Raise(db, happened);
-        unsettled.Add((transaction, happened));
-    }
-
-    public async Task LockLabelsAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken)
-    {
-        var ids = deviceIds.Distinct().ToArray();
-        if (await db.DeviceChannelLabels.AnyAsync(label => ids.Contains(label.LogicalDeviceId), cancellationToken).ConfigureAwait(false)
-            || await db.DeviceModelFindings.AnyAsync(finding => finding.ClearedAtUtc == null && finding.ObjectType == DeviceObjectType
-                && ids.Contains(finding.DeviceId), cancellationToken).ConfigureAwait(false))
-            await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
+        if (cause is not ModelChangeCause.Settle) unsettled.Add((transaction, happened));
     }
 
     public async Task SettleLabelsAsync(CancellationToken cancellationToken)

@@ -835,7 +835,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             .FirstOrDefaultAsync(cancellationToken);
         if (ownerId == Guid.Empty) return;
         dbContext.ChangeTracker.Clear();
-        await gate.LockChannelLabelsAsync([ownerId], cancellationToken);
+        await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {ownerId} FOR UPDATE", cancellationToken);
         var logicalDevice = await dbContext.LogicalDevices

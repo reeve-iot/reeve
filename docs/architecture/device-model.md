@@ -632,17 +632,19 @@ channel-less switch has the never-commandable default endpoint 0, and `Unknown` 
 ### Rewrite rules for contributors
 
 Re-home, collapse, renumber and redescribe run in one gate transaction under advisory and row locks in a fixed order:
-the gate's locks, the model lock where findings, references or holds are written, then device rows, then, in a
+the gate's locks, the model lock, then device rows, then, in a
 collapse, the helper rows of the replaced devices, then object and automation rows, each ascending by id. Every path
 that records a source event takes the gate's locks before it locks a logical-device row. The gate never commits the
 transaction it was handed. A new writer of several workflow or automation rows must take them ascending.
 
-**The model lock** is one transaction-scoped advisory lock for the whole home. A write that changes findings, holds or
-the references they are judged from takes it, whatever it touches: a scan, a save that places holds, a label edit, a
-merge, a collapse and a renumber. Deleting a folder that holds automations or workflows takes it too, because it
-locks both kinds of row. Reports of state and health, unchanged discovery, triggers and run starts do not
-take it. Its holder does not take the gate's locks, and nobody takes it after locking a device, object or automation
-row that others can see. Nothing waits for a plugin, a device, another replica or a compilation while it is held.
+**The model lock** is one transaction-scoped advisory lock for the whole home. It orders writes of a model against
+writes of the configuration that refers to it, so that neither is judged against a state the other is replacing. Every
+change of a device model takes it: a structural or passthrough report, an attached or removed source, a re-home and a
+collapse. So does every write that changes findings, holds or the references they are judged from: a save that places
+holds, a label edit, a merge and each domain that [follows a model change](#how-a-change-reaches-references). Deleting a
+folder that holds automations or workflows takes it too, because it locks both kinds of row. Reports of state and
+health, unchanged discovery, triggers and run starts do not take it. Its holder does not take the gate's locks, and
+nobody takes it after locking a device, object or automation row that others can see. Nothing waits for a plugin, a device, another replica or a compilation while it is held.
 
 The gate's locks also lock every source row of the devices they cover, ascending by id, and are therefore taken before
 any device row. A health or discovery write saves its source row and then its device row without the gate; this order
@@ -694,10 +696,10 @@ key), or a settle after an unchanged report. A device raises one per transaction
 nothing.
 
 Each domain follows it for its own objects ([business events](cluster.md#business-events)): automations for automations
-and workflows, scenes, energy for utility meters, and the baby monitor for its profiles. A domain whose objects neither
-refer to the device nor hold an open finding on it writes nothing and takes no lock. Otherwise it takes the model lock,
-reads its references again and judges them against the present model, so a change delivered twice or after a newer one
-ends in the same findings. The channel numbers of an old structural change are followed through every later one. The
+and workflows, scenes, energy for utility meters, and the baby monitor for its profiles. It takes the model lock, so a
+save that was judged against the old model has committed, then reads its references and open findings and judges them
+against the present model. A change delivered twice or after a newer one ends in the same findings, and a domain whose
+objects neither refer to the device nor hold an open finding on it writes nothing. The channel numbers of an old structural change are followed through every later one. The
 automations domain settles the holds of the affected automations, callers included, in the same transaction.
 
 Channel labels belong to the devices domain and are judged in the transaction that changes the model.
