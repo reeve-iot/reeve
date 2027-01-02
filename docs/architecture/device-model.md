@@ -576,8 +576,9 @@ session.
 ### A reported model applies at once
 
 Every descriptor change a plugin reports (by discovery, a capabilities-changed report or a rediscover) is applied
-immediately. It is recorded as a model event when structural and followed by revalidation of everything that references the
-device. Nothing is held for approval and there is no preview.
+immediately. It is recorded as a model event when structural, and everything that references the device is then judged
+against it ([how a change reaches references](#how-a-change-reaches-references)). Nothing is held for approval and there
+is no preview.
 
 A breaking change holds back the dependent automations, through error findings and the device-model hold, never the
 descriptor. An operator repairs the automation, and a switched-on one then starts by itself. The device view shows the diff after the fact. Operator
@@ -590,7 +591,7 @@ that hurt. An added or newly controllable channel breaks no Home-app routine.
 
 When a source reports a concrete device type different from its logical device's concrete type, the host detaches that
 source into a new logical device of the reported type, even when it was the only source. The new device inherits name, pin
-and room but no references. A merged device keeps its other sources and revalidates. `Unknown` is no type: a single-source
+and room but no references. A merged device keeps its other sources and its references are judged again. `Unknown` is no type: a single-source
 logical device of type `Unknown` takes the reported type in place, and a multi-source `Unknown` device is refused as
 ambiguous.
 
@@ -649,7 +650,7 @@ keeps a removal, detach, merge, delete, re-home or collapse that rewrites the ot
 deadlocking with it.
 
 - Row locks are `NO KEY UPDATE`, so a scan's finding insert does not wait.
-- Plans are revalidated under the lock. An automation that gained a reference since the plan was built keeps it and is
+- Plans are checked again under the lock. An automation that gained a reference since the plan was built keeps it and is
   reported by the scan.
 - Rewrites touch only drafts. A published version is immutable. A draft that gains a reference after locking, or one the
   model no longer reads, is skipped, logged and reported, and never fails the collapse. Rewrites are all-or-nothing per
@@ -685,11 +686,26 @@ The other alerts about objects of the home follow events of the same kind:
 | `devices.collapse-job-changed` | rescheduling or ending a collapse row with five or more attempts; claiming one whose fifth or later run never finished; removing or moving a physical device such a row names | `device.collapse_stuck` |
 | `objects.renamed`, sent directly | a new name of a device, physical device, helper, scene, shared dashboard, automation or workflow | the open alerts that show it |
 
+### How a change reaches references
+
+The transaction that changes a device's model stores the event `devices.model-changed` with the id of the device and its
+cause: a structural change with the id of its model event, a passthrough change with the changed keys (none means every
+key), or a settle after an unchanged report. A device raises one per transaction, and a report that changes nothing raises
+nothing.
+
+Each domain follows it for its own objects ([business events](cluster.md#business-events)): automations for automations
+and workflows, scenes, energy for utility meters, and the baby monitor for its profiles. A domain whose objects neither
+refer to the device nor hold an open finding on it writes nothing and takes no lock. Otherwise it takes the model lock,
+reads its references again and judges them against the present model, so a change delivered twice or after a newer one
+ends in the same findings. The channel numbers of an old structural change are followed through every later one. The
+automations domain settles the holds of the affected automations, callers included, in the same transaction.
+
+Channel labels belong to the devices domain and are judged in the transaction that changes the model.
+
 ### Model jobs and retention
 
 - Model jobs are durable rows in `core.device_model_jobs`. Two [maintenance steps](cluster.md#background-work) run them,
-  one job at a time each: `device-model-jobs` takes revalidations, settle scans and collapses, `device-redescribe` takes
-  redescribes. A step runs at once when a job is queued and when the next retry is due, and ends when no job is due.
+  one job at a time each: `device-model-jobs` takes collapses, `device-redescribe` takes redescribes. A step runs at once when a job is queued and when the next retry is due, and ends when no job is due.
 - A job is `running` while its handler works. A job that a stopped replica left `running` is taken again by the next run,
   so every handler can be repeated. For a collapse, that claim records the stopped run as a failure.
 - Every claim counts up `attempts`, and a run ends or reschedules its job only while the row still holds the number of
@@ -698,7 +714,7 @@ The other alerts about objects of the home follow events of the same kind:
 - A failed job is queued again after 10 seconds, and each further failure doubles the delay, up to an hour. A failed
   redescribe ends as failed; it is tried again only while the pool of its plugin is not connected.
 - A job kind written by a newer build stays queued for that build.
-- A job that applied a model event reads pending until its paired revalidation is done. A source whose device link was
+- A source whose device link was
   cleared has nothing to re-describe against.
 - Model events and terminal model jobs are kept for `DeviceModel:EventRetention`, thirty days by default (1 to 3650 days),
   and purged hourly in bounded amounts by the `device-model-retention` maintenance step. Removing a device or source

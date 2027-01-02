@@ -106,9 +106,8 @@ that its current model cannot resolve. Its lifecycle records when the reference 
 classification, deltas, origin and time. Written in the same transaction as the descriptor and kept for
 `DeviceModel:EventRetention`, after the device is gone too.
 
-**Revalidation job** — a durable `revalidate` row in `core.device_model_jobs`, committed with the descriptor
-change it follows. The maintenance step `device-model-jobs` runs it by scanning the device's references and retries it
-until it succeeds.
+**Model change** — the stored business event `devices.model-changed`, committed with the descriptor change it follows.
+Each domain that has objects referring to the device judges them when it receives it.
 
 **Passthrough re-declaration** — a capabilities-changed report that changes only runtime-variable fields, such
 as presence, value domain or controllability. Applied with no model event; its scan covers only the changed

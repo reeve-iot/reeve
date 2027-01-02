@@ -1307,7 +1307,7 @@ calls it from there ([the block](plugins.md#a-block-reaches-its-pool-from-the-re
 
 A manual redescribe is a durable job in the device-model job store. The [step](#background-work) `device-redescribe` runs
 it: it asks the plugin instance in its pool and applies the answer through the instance's event sink, which every replica
-can build. No other replica is asked. A new job starts the step at once, and a retry when it is due. The other model jobs run
+can build. No other replica is asked. A new job starts the step at once, and a retry when it is due. Collapse jobs run
 in `device-model-jobs`, so a plugin that answers slowly does not hold them up
 ([model jobs](device-model.md#model-jobs-and-retention)).
 
