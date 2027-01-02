@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
 using AwesomeAssertions;
+using Reeve.Api.Contracts.Changes;
+using Reeve.Infrastructure.Changes;
+using Reeve.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using System.Text.Json;
@@ -401,7 +405,10 @@ public sealed class DeviceModelGateTests
             await seed.SaveChangesAsync();
         }
 
-        await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+        await using var seeded = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+        var announced = new AnnouncedChanges();
+        await using var db = new ReeveDbContext(
+            TestContextOptions.Watched(seeded.Database.GetConnectionString(), announced).Options);
         var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         var changed = initial with { Capabilities = [initial.Capabilities[0] with { Controllable = true }, initial.Capabilities[1]] };
@@ -410,9 +417,13 @@ public sealed class DeviceModelGateTests
             Capabilities = [changed.Capabilities[0], changed.Capabilities[1] with { Label = "Operating mode" }],
         };
         var applied = await gate.ApplyAsync(sourceId, ModelChangeOrigin.CapabilitiesChanged, changed, CancellationToken.None);
+        var afterApplied = announced.Take();
         var merged = await gate.ApplyAsync(sourceId, ModelChangeOrigin.CapabilitiesChanged, laterChange, CancellationToken.None);
+        announced.Take();
         var unchanged = await gate.ApplyAsync(sourceId, ModelChangeOrigin.CapabilitiesChanged, laterChange, CancellationToken.None);
 
+        afterApplied.Should().Contain([new Change(ChangeKind.Device, deviceId), new Change(ChangeKind.DeviceSource, sourceId)]);
+        announced.Take().Should().BeEmpty();
         applied.Kind.Should().Be(ModelChangePathKind.Passthrough);
         merged.Kind.Should().Be(ModelChangePathKind.Passthrough);
         unchanged.Kind.Should().Be(ModelChangePathKind.Unchanged);
@@ -793,5 +804,27 @@ public sealed class DeviceModelGateTests
     {
         public void Raise<TEvent>(Reeve.Infrastructure.Persistence.ReeveDbContext db, TEvent happened)
             where TEvent : class => throw new InvalidOperationException("raise failed");
+    }
+
+    private sealed class AnnouncedChanges : IChangeChannel
+    {
+        private readonly ConcurrentQueue<Change> announced = new();
+
+        public Task PublishAsync(ChangeSet changes, CancellationToken ct)
+        {
+            foreach (var change in changes.Changes)
+            {
+                announced.Enqueue(change);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public IReadOnlyList<Change> Take()
+        {
+            var taken = announced.ToArray();
+            announced.Clear();
+            return taken;
+        }
     }
 }

@@ -36,15 +36,15 @@ public sealed class DeviceModelGate(
         JsonDocument? storedJson, CapabilityAvailabilityDescriptor candidate, ModelChangePathResult path)
     {
         if (path.Kind is not ModelChangePathKind.Unchanged) return candidate;
-        var raw = CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(storedJson);
-        return raw is not null
-            && string.Equals(
-                JsonSerializer.Serialize(raw, CapabilityDescriptorSerialization.Options),
-                JsonSerializer.Serialize(candidate, CapabilityDescriptorSerialization.Options),
-                StringComparison.Ordinal)
-                ? null
-                : candidate;
+        return DeclaresAnew(storedJson, candidate) ? candidate : null;
     }
+
+    private static bool DeclaresAnew(JsonDocument? storedJson, CapabilityAvailabilityDescriptor candidate) =>
+        CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(storedJson) is not { } stored
+        || !string.Equals(
+            JsonSerializer.Serialize(stored, CapabilityDescriptorSerialization.Options),
+            JsonSerializer.Serialize(candidate, CapabilityDescriptorSerialization.Options),
+            StringComparison.Ordinal);
 
     public async Task LockForModelChangeAsync(IReadOnlyCollection<Guid> sourceIds, IReadOnlyCollection<Guid> deviceIds,
         CancellationToken cancellationToken)
@@ -154,7 +154,7 @@ public sealed class DeviceModelGate(
             && matched.DeviceType != DeviceType.Unknown;
         await LockModelForReportAsync(path, replaced.Count, cancellationToken).ConfigureAwait(false);
         var (eventId, deltas, renumbered) = PrepareRenumber(path, diff, replaced.Count);
-        await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
+        await PersistDescriptorAsync(snapshot, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
         await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, cancellationToken)
             .ConfigureAwait(false);
 
@@ -287,11 +287,12 @@ public sealed class DeviceModelGate(
         return stillCandidate ? candidateId : null;
     }
 
-    private async Task PersistDescriptorAsync(Guid sourceId, JsonDocument? rawStoredJson, CapabilityAvailabilityDescriptor matched,
+    private async Task PersistDescriptorAsync(GateSnapshot snapshot, JsonDocument? rawStoredJson, CapabilityAvailabilityDescriptor matched,
         ModelChangePathResult path, CancellationToken cancellationToken)
     {
         if (SelectDescriptorForPersistence(rawStoredJson, matched, path) is not { } descriptorToPersist) return;
-        await UpsertDescriptorAsync(sourceId, descriptorToPersist, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        await UpsertDescriptorAsync(snapshot.Source, DeclaresAnew(rawStoredJson, matched) ? snapshot.Device : null,
+            descriptorToPersist, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RecordPathAsync(GateSnapshot snapshot, ModelChangePathResult path, ModelChangeOrigin origin,
@@ -479,7 +480,7 @@ public sealed class DeviceModelGate(
             throw new InvalidOperationException($"Device {oldDeviceId} was planned {(plan.RetireOwner ? "retired" : "kept")} but ended the other way.");
         if (result.TargetCreated)
             await AddTargetWithAccessRowsAsync(result.Target, oldDeviceId, now, cancellationToken).ConfigureAwait(false);
-        await UpsertDescriptorAsync(sourceId, descriptor, now, cancellationToken).ConfigureAwait(false);
+        await UpsertDescriptorAsync(sourceId, result.Target.Id, descriptor, now, cancellationToken).ConfigureAwait(false);
 
         var oldJson = stored is null ? null : JsonSerializer.Serialize(stored, CapabilityDescriptorSerialization.Options);
         var newJson = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
@@ -561,12 +562,15 @@ public sealed class DeviceModelGate(
                 row.DayOfWeek, row.StartTime, row.EndTime));
     }
 
-    private async Task UpsertDescriptorAsync(Guid sourceId, CapabilityAvailabilityDescriptor descriptor, DateTimeOffset now,
-        CancellationToken cancellationToken)
+    private async Task UpsertDescriptorAsync(Guid sourceId, Guid? redefinedDeviceId, CapabilityAvailabilityDescriptor descriptor,
+        DateTimeOffset now, CancellationToken cancellationToken)
     {
         var json = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
         await db.WritingAsync(
-            ChangeSet.Of(ConfigGroup.Matter).With(new Change(ChangeKind.DeviceSource, sourceId)), () => db.Database.ExecuteSqlAsync(
+            redefinedDeviceId is { } deviceId
+                ? ChangeSet.Of(ConfigGroup.Matter).With(new Change(ChangeKind.DeviceSource, sourceId), new Change(ChangeKind.Device, deviceId))
+                : ChangeSet.Of(ConfigGroup.Matter).With(new Change(ChangeKind.DeviceSource, sourceId)),
+            () => db.Database.ExecuteSqlAsync(
             $"""
             WITH report AS (
                 INSERT INTO core.device_last_reports (device_source_id, captured_at_utc, last_seen_at_utc, state_version)
