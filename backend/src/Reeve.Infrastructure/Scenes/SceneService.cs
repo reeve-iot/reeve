@@ -3,6 +3,8 @@ using Reeve.Infrastructure.Alerts.Following;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -31,6 +33,8 @@ namespace Reeve.Infrastructure.Scenes;
 
 public sealed partial class SceneService(
     ReeveDbContext db,
+    IConfigView<DeviceState> deviceState,
+    HeldObjects held,
     IBusinessEvents events,
     ISystemClock clock,
     IDeviceService deviceService,
@@ -92,7 +96,7 @@ public sealed partial class SceneService(
         var errors = await modelFindingQuery.CountOpenErrorsByObjectAsync(SceneObjectKind, sceneIds, cancellationToken);
         var warnings = await modelFindingQuery.CountOpenWarningsByObjectAsync(SceneObjectKind, sceneIds, cancellationToken);
         var visible = scenes.ToDictionary(s => s.Id, s => s.DeviceActions.Where(a => hidden?.Contains(a.LogicalDeviceId) != true).ToList());
-        var missing = await MissingReferenceReader.ForScenesAsync(db, visible.Values.SelectMany(actions => actions), cancellationToken);
+        var missing = await MissingReferenceReader.ForScenesAsync(held, visible.Values.SelectMany(actions => actions));
         return scenes.Select(s => new SceneSummaryResponse(
             s.Id, s.Name, s.Description, s.Icon, s.Color, s.IsEnabled, visible[s.Id].Count, s.LastActivatedAtUtc, s.CreatedAtUtc, s.UpdatedAtUtc)
         {
@@ -112,7 +116,7 @@ public sealed partial class SceneService(
             ?? throw new SceneNotFoundException(sceneId);
         await EnsureCanAccessSceneAsync(userId, sceneId, cancellationToken);
 
-        var devices = await ReadDevicesAsync(scene.DeviceActions.Select(a => a.LogicalDeviceId), cancellationToken);
+        var devices = HeldDevices(scene.DeviceActions.Select(a => a.LogicalDeviceId));
         return await AnswerAsync(userId, scene, devices, cancellationToken);
     }
 
@@ -320,6 +324,13 @@ public sealed partial class SceneService(
             .ToDictionaryAsync(d => d.Id, d => new SceneDevice(d.FriendlyName, d.DeviceType), cancellationToken);
     }
 
+    private Dictionary<Guid, SceneDevice> HeldDevices(IEnumerable<Guid> deviceIds)
+    {
+        var devices = deviceState.Current.Devices;
+        return deviceIds.Distinct().Where(devices.ContainsKey)
+            .ToDictionary(id => id, id => new SceneDevice(devices[id].FriendlyName, devices[id].DeviceType));
+    }
+
     private static void EnsureAllExist(IEnumerable<Guid> deviceIds, Dictionary<Guid, SceneDevice> devices)
     {
         if (!deviceIds.All(devices.ContainsKey))
@@ -350,16 +361,17 @@ public sealed partial class SceneService(
             return hidden;
         }
 
-        var ids = deviceIds.Distinct().ToArray();
+        var devices = deviceState.Current.Devices;
+        var ids = deviceIds.Distinct().Where(devices.ContainsKey).ToArray();
         if (ids.Length == 0)
         {
             return hidden;
         }
 
         var accessible = await authorizationService.GetAccessibleDevicesFilterAsync(userId, cancellationToken);
-        var devices = db.LogicalDevices.AsNoTracking().Where(d => ids.Contains(d.Id));
-        hidden.UnionWith(await devices.Select(d => d.Id).ToListAsync(cancellationToken));
-        hidden.ExceptWith(await devices.Where(accessible).Select(d => d.Id).ToListAsync(cancellationToken));
+        hidden.UnionWith(ids);
+        hidden.ExceptWith(await db.LogicalDevices.AsNoTracking().Where(d => ids.Contains(d.Id))
+            .Where(accessible).Select(d => d.Id).ToListAsync(cancellationToken));
         return hidden;
     }
 

@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
+using Reeve.Application.Generations;
 using System.Linq.Expressions;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -64,7 +66,6 @@ public sealed class MatterBridgeIntegrationServiceTests
         IAuthorizationService Authz,
         IMatterBridgeIntegrationHost Host,
         BridgeSessions Sessions,
-        IDeviceService DeviceService,
         FakeReplicaRequests Requests);
 
     private static Harness Build(bool seedStatusRow = true) => Build(NewDbContext(), seedStatusRow);
@@ -84,18 +85,22 @@ public sealed class MatterBridgeIntegrationServiceTests
         var host = Substitute.For<IMatterBridgeIntegrationHost>();
         var sessions = new BridgeSessions { Location = new AdapterSessionLocation.Here() };
         var requests = new FakeReplicaRequests();
-        var deviceService = Substitute.For<IDeviceService>();
+        authz.GetAccessibleDevicesFilterAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Expression<Func<LogicalDevice, bool>>>(_ => true));
 
         var service = new MatterBridgeIntegrationService(
-            db, store, authz, clock, host, deviceService,
+            db, store, authz, clock, host,
             new Reeve.Infrastructure.Tests.Fakes.InMemoryDeviceExposureMetadataStore(db),
             sessions.Registry,
             sessions.Workloads,
             new MatterBridgeLinkRequestHandler(host),
             requests,
             capabilities ?? DeploymentCapabilities.All,
-            NullLogger<MatterBridgeIntegrationService>.Instance);
-        return new Harness(service, db, store, authz, host, sessions, deviceService, requests);
+            NullLogger<MatterBridgeIntegrationService>.Instance,
+            StoredViews.Devices(db),
+            new StoredBridgeOptions(db),
+            NobodySignedIn());
+        return new Harness(service, db, store, authz, host, sessions, requests);
     }
 
     private static void DenyPermission(IAuthorizationService authz) =>
@@ -109,12 +114,33 @@ public sealed class MatterBridgeIntegrationServiceTests
         return user;
     }
 
-    private static TypedDeviceSummaryResponse Summary(Guid id, string name, DeviceType type, string? room = null) =>
-        new(
-            id, "src-" + id.ToString("N")[..6], name, type.ToString(), "Online",
-            null, room, null, null, null, null, null, "Fresh", true,
-            new EffectiveDeviceAccessResponse(Guid.Empty, true, true, "default", null),
-            []);
+    private static ICurrentUserAccessor NobodySignedIn()
+    {
+        var currentUser = Substitute.For<ICurrentUserAccessor>();
+        currentUser.Principal.Returns((System.Security.Claims.ClaimsPrincipal?)null);
+        return currentUser;
+    }
+
+    private sealed class StoredBridgeOptions(ReeveDbContext db) : IConfigView<MatterBridgeState>
+    {
+        public MatterBridgeState TryGet()
+        {
+            var stored = db.IntegrationSettings.AsNoTracking().SingleOrDefault(setting =>
+                setting.IntegrationKey == MatterBridgeWellKnownIds.SettingsKey && setting.SettingKey == "config");
+            var options = stored is null
+                ? null
+                : JsonSerializer.Deserialize<MatterBridgeOptions>(stored.ValueJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            return MatterBridgeState.Build(new MatterBridgeRows(options, [], []));
+        }
+    }
+
+    private static void PutInRoom(ReeveDbContext db, LogicalDevice device, string name)
+    {
+        var room = new Room(Guid.NewGuid(), Guid.NewGuid(), name, 0, null, DateTimeOffset.UtcNow);
+        db.Rooms.Add(room);
+        device.AssignRoom(room.Id, DateTimeOffset.UtcNow);
+        db.SaveChanges();
+    }
 
     private static LogicalDevice SeedDevice(ReeveDbContext db, Guid id, string name, DeviceType type)
     {
@@ -326,8 +352,8 @@ public sealed class MatterBridgeIntegrationServiceTests
 
         var lightId = Guid.NewGuid();
         var lockId = Guid.NewGuid();
-        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
-            .Returns(new[] { Summary(lightId, "Lamp", DeviceType.Light, "Den"), Summary(lockId, "Door", DeviceType.Lock) });
+        PutInRoom(h.Db, SeedDevice(h.Db, lightId, "Lamp", DeviceType.Light), "Den");
+        SeedDevice(h.Db, lockId, "Door", DeviceType.Lock);
 
         SeedExposure(h.Db, lightId, isExposed: true);
 
@@ -339,7 +365,8 @@ public sealed class MatterBridgeIntegrationServiceTests
         response.Devices.Single(d => d.LogicalDeviceId == lightId).IsExposed.Should().BeTrue();
         response.Devices.Single(d => d.LogicalDeviceId == lightId).RoomName.Should().Be("Den");
         response.Devices.Single(d => d.LogicalDeviceId == lockId).IsExposed.Should().BeFalse();
-        await h.DeviceService.Received().GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>());
+        response.Devices.Select(d => d.FriendlyName).Should().Equal("Door", "Lamp");
+        await h.Authz.Received().GetAccessibleDevicesFilterAsync(admin.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -352,16 +379,19 @@ public sealed class MatterBridgeIntegrationServiceTests
         var applied = Guid.NewGuid();
         var overridden = Guid.NewGuid();
         var fan = Guid.NewGuid();
-        TypedDeviceSummaryResponse ShownAs(TypedDeviceSummaryResponse device, Reeve.Contracts.Devices.BasicTilePresentation presentsAs) =>
-            device with { BasicTilePreferences = new Reeve.Contracts.Devices.BasicTilePreferencesDto("auto", Reeve.Contracts.Devices.BasicTileStateLineDto.Auto, Reeve.Contracts.Devices.BasicTileVisibility.Auto) { PresentsAs = presentsAs } };
-        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>()).Returns(new[]
+        void Seed(Guid id, string name, DeviceType type, BasicTilePresentation? showsAs = null)
         {
-            Summary(plain, "Wall", DeviceType.Switch),
-            ShownAs(Summary(movedToLight, "Lamp socket", DeviceType.Switch), Reeve.Contracts.Devices.BasicTilePresentation.Light),
-            ShownAs(Summary(applied, "Pump", DeviceType.Switch), Reeve.Contracts.Devices.BasicTilePresentation.Outlet),
-            ShownAs(Summary(overridden, "Heater", DeviceType.Outlet), Reeve.Contracts.Devices.BasicTilePresentation.Light),
-            Summary(fan, "Fan", DeviceType.Fan),
-        });
+            var device = SeedDevice(h.Db, id, name, type);
+            if (showsAs is not { } shown) return;
+            device.SetBasicTilePreferences(new BasicTilePreferences(presentsAs: shown), DateTimeOffset.UtcNow);
+            h.Db.SaveChanges();
+        }
+
+        Seed(plain, "Wall", DeviceType.Switch);
+        Seed(movedToLight, "Lamp socket", DeviceType.Switch, BasicTilePresentation.Light);
+        Seed(applied, "Pump", DeviceType.Switch, BasicTilePresentation.Outlet);
+        Seed(overridden, "Heater", DeviceType.Outlet, BasicTilePresentation.Light);
+        Seed(fan, "Fan", DeviceType.Fan);
         SeedExposure(h.Db, applied, isExposed: true, appliedAutoKind: "plug");
         SeedExposure(h.Db, overridden, isExposed: true, onOffKind: "plug");
         await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
@@ -473,8 +503,8 @@ public sealed class MatterBridgeIntegrationServiceTests
         var admin = SeedAdmin(h.Db);
         var coordId = Guid.NewGuid();
         var unknownId = Guid.NewGuid();
-        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
-            .Returns(new[] { Summary(coordId, "Hub", DeviceType.Coordinator), Summary(unknownId, "Mystery", DeviceType.Unknown) });
+        SeedDevice(h.Db, coordId, "Hub", DeviceType.Coordinator);
+        SeedDevice(h.Db, unknownId, "Mystery", DeviceType.Unknown);
         await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
 
         var response = await h.Service.GetDevicesAsync(actorUserId);
@@ -685,8 +715,6 @@ public sealed class MatterBridgeIntegrationServiceTests
         var admin = SeedAdmin(h.Db);
         var deviceId = Guid.NewGuid();
         SeedDevice(h.Db, deviceId, "Światło Korytarz", DeviceType.Switch);
-        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
-            .Returns(new[] { Summary(deviceId, "Światło Korytarz", DeviceType.Switch) });
         await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
         await h.Service.SetDeviceNameAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceNameRequest("Korytarz"));
 
@@ -1094,8 +1122,6 @@ public sealed class MatterBridgeIntegrationServiceTests
         var away = new Scene(Guid.NewGuid(), "Away", null, null, null, true, admin.Id, DateTimeOffset.UtcNow);
         h.Db.Scenes.AddRange(evening, away);
         await h.Db.SaveChangesAsync();
-        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
-            .Returns(new[] { Summary(lamp.Id, "Lamp", DeviceType.Light), Summary(door.Id, "Door", DeviceType.Lock) });
         h.Authz.GetAccessibleDevicesFilterAsync(actorUserId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Expression<Func<LogicalDevice, bool>>>(device => device.Id == lamp.Id));
         h.Authz.GetAccessibleScenesFilterAsync(actorUserId, Arg.Any<CancellationToken>())

@@ -106,7 +106,7 @@ public sealed class WriteSettlementTests
     }
 
     private static SceneService Scenes(ReeveDbContext db) =>
-        new(db, Substitute.For<IBusinessEvents>(), Clock(), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+        new(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), Substitute.For<IBusinessEvents>(), Clock(), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
             findings: Findings(db), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<IServiceScopeFactory>());
 

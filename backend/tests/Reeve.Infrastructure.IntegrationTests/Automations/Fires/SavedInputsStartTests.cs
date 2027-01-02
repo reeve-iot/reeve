@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -33,7 +34,7 @@ public sealed class SavedInputsStartTests
         var service = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), new TestClock(DateTimeOffset.UtcNow),
             TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]),
             findings: new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), events: Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
-            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
+            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>(), held: StoredViews.HeldObjects(db, WorkflowContextForTests.SharingStoreWith(db)));
         await service.UpdateAutomationAsync(WorkflowRunWorld.Owner, trigger.AutomationId,
             new UpdateAutomationRequest("Porch light", null, workflowId, WithRemovedInput));
         await using var replica = await AutomationReplica.StartAsync(machine);

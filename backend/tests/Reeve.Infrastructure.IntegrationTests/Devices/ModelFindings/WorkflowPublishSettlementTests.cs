@@ -134,7 +134,7 @@ public sealed class WorkflowPublishSettlementTests
     private static AutomationService Automations(ReeveDbContext db, IBusinessEvents events) =>
         new(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, events), events: events,
-            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>(), held: StoredViews.HeldObjects(db, WorkflowContextForTests.SharingStoreWith(db)));
 
     private static Task<UpdateWorkflowResponse> SaveAsync(Stage stage, Guid workflowId, string definition, string? inputs = null,
         bool publish = true, string name = "Lights") =>

@@ -50,7 +50,7 @@ public sealed class HomeAlertEventsTests
             Substitute.For<Reeve.Infrastructure.Changes.IChangeChannel>()).Options);
 
     private static SceneService Scenes(ReeveDbContext db, IBusinessEvents events) =>
-        new(db, events, new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+        new(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), events, new TestClock(Now), Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
             findings: new ObjectFindings(db, events), modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(),
             scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
 

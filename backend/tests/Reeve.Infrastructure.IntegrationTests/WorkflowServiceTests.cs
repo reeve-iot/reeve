@@ -862,7 +862,7 @@ public sealed class WorkflowServiceTests
             WorkflowContextForTests.NamesFor(db));
         var automations = new AutomationService(db, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.HomeConfig>>(), WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, events), events: events,
-            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
+            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>(), held: StoredViews.HeldObjects(db, WorkflowContextForTests.SharingStoreWith(db)));
         if (switchedOff)
             await automations.SetEnabledAsync(userId, automationId, false);
         await workflows.UpdateWorkflowAsync(userId, workflow.Id,

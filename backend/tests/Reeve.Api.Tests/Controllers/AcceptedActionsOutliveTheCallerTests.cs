@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Json;
@@ -93,7 +94,7 @@ public sealed class AcceptedActionsOutliveTheCallerTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         await using var services = new ServiceCollection().AddSingleton(devices).AddSingleton(preflight).BuildServiceProvider();
-        var scenes = new SceneService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, devices, Substitute.For<IAuditWriter>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
+        var scenes = new SceneService(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock, devices, Substitute.For<IAuditWriter>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             Substitute.For<IDeviceModelFindingQuery>(), services.GetRequiredService<IServiceScopeFactory>());
 
         var result = await new ScenesController(scenes) { ControllerContext = context }.ActivateScene(scene.Id);

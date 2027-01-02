@@ -62,7 +62,7 @@ public sealed class HomeAlertDeliveryTests : IAsyncLifetime
     {
         var db = scope.GetRequiredService<ReeveDbContext>();
         var events = world.Main.GetRequiredService<IBusinessEvents>();
-        return new SceneService(db, events, new TestClock(Now), Substitute.For<Reeve.Application.Devices.IDeviceService>(),
+        return new SceneService(db, StoredViews.Devices(db), StoredViews.HeldObjects(db), events, new TestClock(Now), Substitute.For<Reeve.Application.Devices.IDeviceService>(),
             Substitute.For<IAuditWriter>(), findings: new ObjectFindings(db, events),
             modelFindingQuery: Substitute.For<IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<IServiceScopeFactory>());
     }
