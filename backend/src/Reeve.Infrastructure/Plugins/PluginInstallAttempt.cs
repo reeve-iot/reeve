@@ -56,6 +56,8 @@ internal sealed class PluginInstallAttempt(
 
     public List<PluginInstance> InstancesWithWorkloads { get; } = [];
 
+    public IReadOnlySet<string>? StoredContainerValues { get; set; }
+
     public bool InterceptForWorkloadUpdate { get; set; }
 
     public IReadOnlyList<Guid> IntentIds { get; set; } = [];

@@ -362,6 +362,25 @@ reserved keys, which yields the provider-independent posture. The prospective sp
 and the response says it was computed for no provider. The privilege items are always judged on the
 effective provider, because that is the provider the install records consent for.
 
+## Values are stored with what they belong to
+
+A new plugin instance is stored in one transaction with its settings, its workload rows and the values given for its
+containers, and so is an [application](applications.md), with or without a plugin pool, with its workload rows and
+values. Either everything is there or nothing is, so no container starts on the author's defaults because the backend
+stopped halfway. The reconciler is told after the commit.
+
+An instance created with values is refused when its containers cannot be created or a value is not accepted; nothing is
+stored, and the answer says why. An instance created without values is stored even when its containers cannot be created
+yet, and the consent enforcer creates them later.
+
+An install or update that brings an instance its first containers, with values, commits the version, the workload rows and
+the values in one transaction. A value that is not accepted, a pending provider switch or any other failure refuses the
+install, and nothing of the new version stays. Without values the containers are created after the version is installed,
+with the defaults. Values given for containers that exist already are stored after the install; when one of them is not
+accepted, the containers keep the values they had, and a volume restore that fails keeps its workload waiting. Values
+given for an instance without containers, in an update that runs through the containers of other instances of the type,
+are not stored: its containers are created with the defaults.
+
 ## Tokens
 
 Each workload instance authenticates with a 256-bit random token prefixed `rwt_`, distinct from the
@@ -851,8 +870,10 @@ Adoption, drift and teardown key on the workload-instance label, never on a reco
 - A retained name is single-owner: at most one instance may restore it.
 - Restore is install-time only: the install of a plugin and the deployment of a Reeve application offer it. A retained
   volume of an application carries the application type as its plugin type.
-- An application whose restore names no volume it can claim is not deployed: the request is refused, its workload is torn
-  down and a retained volume can be restored by the next deployment. A plugin instance stays, with its workload held.
+- A deploy, a new plugin instance, or an install that brings an instance its first containers, whose restore names no
+  volume it can claim, is refused: nothing is stored and the retained volume stays on offer. A restore of a volume id that
+  more than one workload declares is refused too. A plugin instance that has containers already stays, with its workload
+  held.
 - Whether a claimed volume still exists is known only at the apply. When it was deleted outside Reeve, the application or
   the plugin is deployed, its workload fails to apply and no volume is created.
 - Restore binds only a volume with an active retained-volume row. The teardown of a workload writes one (an uninstall, or

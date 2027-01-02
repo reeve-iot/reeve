@@ -350,7 +350,7 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
             repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            timeProvider: time);
+            timeProvider: time, workloadWrites: new Reeve.Infrastructure.IntegrationTests.Workloads.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 
     private static byte[] Assembly(string name, int major)

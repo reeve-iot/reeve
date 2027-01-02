@@ -28,6 +28,7 @@ using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Abstractions.Update;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.Domain;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Domain.Permissions;
@@ -56,6 +57,7 @@ public sealed class WorkloadApplicationServiceTests
     private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
     private readonly IWorkloadUpdateIntentRepository intents = Substitute.For<IWorkloadUpdateIntentRepository>();
     private readonly IAttachmentPinBuilder pins = Substitute.For<IAttachmentPinBuilder>();
+    private readonly IWorkloadReconcileNudge reconcileNudge = Substitute.For<IWorkloadReconcileNudge>();
 
     public WorkloadApplicationServiceTests()
     {
@@ -352,36 +354,41 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_deploy_whose_parameters_could_not_be_stored_tears_its_workloads_down_without_deleting_a_volume()
+    public async Task A_deploy_tells_the_reconciler_once_the_application_is_committed()
     {
-        await using var db = TestDbContextFactory.Create(nameof(A_deploy_whose_parameters_could_not_be_stored_tears_its_workloads_down_without_deleting_a_volume));
-        workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(call => [Row(Guid.NewGuid(), call.Arg<Guid>())]);
-        Guid? materialized = null;
-        lifecycle.MaterializeAsync(Arg.Do<WorkloadGroupInstall>(install => materialized = install.GroupInstanceId), Arg.Any<CancellationToken>())
-            .Returns(WorkloadMaterializeResult.Materialized);
-        lifecycle.SetParametersAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<CancellationToken>())
-            .Returns<Task>(_ => throw new WorkloadParameterValidationException("The volume is not kept."));
+        var name = nameof(A_deploy_tells_the_reconciler_once_the_application_is_committed);
+        await using var db = TestDbContextFactory.Create(name);
+        await using var observer = TestDbContextFactory.Create(name, ensureFresh: false, ensureCreated: false);
+        var committedWhenTold = false;
+        reconcileNudge.NudgeAllAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(async _ => committedWhenTold = await observer.WorkloadApplications.AsNoTracking().AnyAsync());
 
-        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
 
-        await deploy.Should().ThrowAsync<WorkloadParameterValidationException>();
-        await lifecycle.Received(1).BeginUninstallAsync(materialized!.Value, WorkloadRetention.RetainAll, CancellationToken.None);
+        committedWhenTold.Should().BeTrue();
     }
 
     [Fact]
-    public async Task A_failed_deploy_whose_teardown_fails_too_reports_the_deploy_failure_and_records_no_application()
+    public async Task A_plugin_pool_deploy_whose_parameters_could_not_be_stored_leaves_no_pool_and_no_application()
     {
-        await using var db = TestDbContextFactory.Create(nameof(A_failed_deploy_whose_teardown_fails_too_reports_the_deploy_failure_and_records_no_application));
-        lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
-            .Returns<WorkloadMaterializeResult>(_ => throw new InvalidOperationException("The deploy failed."));
-        lifecycle.BeginUninstallAsync(Arg.Any<Guid>(), Arg.Any<WorkloadRetention>(), Arg.Any<CancellationToken>())
-            .Returns<Task>(_ => throw new InvalidOperationException("The teardown failed."));
+        var name = nameof(A_plugin_pool_deploy_whose_parameters_could_not_be_stored_leaves_no_pool_and_no_application);
+        await using var db = TestDbContextFactory.Create(name);
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => [WorkloadInstance.Create(
+                Guid.NewGuid(), call.Arg<Guid>(), PluginPoolApplication.TypeId,
+                catalog.Find(PluginPoolApplication.TypeId)!.Deployment.Workloads[0].Id, clock.UtcNow)]);
+        lifecycle.SetParametersAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new WorkloadParameterValidationException("The volume is not kept."));
+        var applicationId = Guid.NewGuid();
 
-        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        var deploy = () => Service(db).DeployPluginPoolAsync(
+            ActorId, applicationId, Request(Fingerprint), _ => PoolRowAsync(db, applicationId), CancellationToken.None);
 
-        (await deploy.Should().ThrowAsync<InvalidOperationException>()).WithMessage("The deploy failed.");
-        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+        await deploy.Should().ThrowAsync<WorkloadParameterValidationException>();
+        await using var observer = TestDbContextFactory.Create(name, ensureFresh: false, ensureCreated: false);
+        (await observer.PluginPools.AsNoTracking().AnyAsync(pool => pool.ApplicationId == applicationId)).Should().BeFalse();
+        (await observer.WorkloadApplications.AsNoTracking().AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -493,7 +500,7 @@ public sealed class WorkloadApplicationServiceTests
         var applicationId = await PoolRowAsync(db);
 
         var deployed = await Service(db).DeployPluginPoolAsync(
-            ActorId, applicationId, new ApplicationDeployRequest { DisplayName = "Garage", RequirementsFingerprint = Fingerprint }, CancellationToken.None);
+            ActorId, applicationId, new ApplicationDeployRequest { DisplayName = "Garage", RequirementsFingerprint = Fingerprint }, _ => Task.CompletedTask, CancellationToken.None);
 
         deployed.Id.Should().Be(applicationId);
         await lifecycle.Received(1).MaterializeAsync(
@@ -513,7 +520,7 @@ public sealed class WorkloadApplicationServiceTests
         TearingDownAPool();
 
         var poolApplicationId = await PoolRowAsync(db);
-        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), CancellationToken.None);
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
 
         (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
             .Which.Code.Should().Be(ApplicationRefusedException.Busy);
@@ -528,7 +535,7 @@ public sealed class WorkloadApplicationServiceTests
         await SeedPoolAsync(db, "garage", Version);
         TearingDownAPool();
 
-        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
 
         await lifecycle.Received(1).MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
     }
@@ -547,8 +554,8 @@ public sealed class WorkloadApplicationServiceTests
         await using var db = TestDbContextFactory.Create(nameof(Two_plugin_pools_are_deployed_side_by_side));
         RequireTheTypeOf(PluginPoolApplication.TypeId);
 
-        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
-        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
 
         (await db.WorkloadApplications.CountAsync(application => application.TypeId == PluginPoolApplication.TypeId)).Should().Be(2);
     }
@@ -560,7 +567,7 @@ public sealed class WorkloadApplicationServiceTests
         RequireTheTypeOf(PluginPoolApplication.TypeId);
         var applicationId = Guid.NewGuid();
         await PoolRowAsync(db, applicationId);
-        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
 
         var remove = () => Service(db).RemoveAsync(ActorId, applicationId, purgeData: true, CancellationToken.None);
 
@@ -578,7 +585,7 @@ public sealed class WorkloadApplicationServiceTests
         RequireTheTypeOf(PluginPoolApplication.TypeId);
         var applicationId = Guid.NewGuid();
         await PoolRowAsync(db, applicationId);
-        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
 
         var removed = await Service(db).RemovePluginPoolAsync(ActorId, applicationId, _ => Task.CompletedTask, CancellationToken.None);
 
@@ -602,27 +609,13 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_plugin_pool_whose_row_was_deleted_meanwhile_is_not_deployed()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_whose_row_was_deleted_meanwhile_is_not_deployed));
-        RequireTheTypeOf(PluginPoolApplication.TypeId);
-
-        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
-
-        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
-            .Which.Message.Should().Contain("deleted while Reeve was deploying it");
-        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
-        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task Removing_a_plugin_pool_runs_the_step_before_the_teardown_and_never_when_the_change_is_refused()
     {
         await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_runs_the_step_before_the_teardown_and_never_when_the_change_is_refused));
         RequireTheTypeOf(PluginPoolApplication.TypeId);
         var applicationId = Guid.NewGuid();
         await PoolRowAsync(db, applicationId);
-        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
         var steps = new List<string>();
         lifecycle.BeginUninstallAsync(applicationId, Arg.Any<WorkloadRetention>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -1368,7 +1361,7 @@ public sealed class WorkloadApplicationServiceTests
         RequireTheTypeOf(PluginPoolApplication.TypeId);
 
         var poolApplicationId = await PoolRowAsync(db);
-        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), CancellationToken.None);
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
 
         (await deploy.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Held);
         await lifecycle.DidNotReceiveWithAnyArgs().MaterializeAsync(default!, default);
@@ -1382,7 +1375,7 @@ public sealed class WorkloadApplicationServiceTests
         await SeedPoolAsync(db, "garage", RunningVersion, manifest: catalog.Find(PluginPoolApplication.TypeId)!.DeploymentJson);
         RequireTheTypeOf(PluginPoolApplication.TypeId);
 
-        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), _ => Task.CompletedTask, CancellationToken.None);
 
         await lifecycle.Received(1).MaterializeAsync(
             Arg.Is<WorkloadGroupInstall>(install => install.GroupId == PluginPoolApplication.TypeId && install.Version == RunningVersion),
@@ -1732,6 +1725,13 @@ public sealed class WorkloadApplicationServiceTests
 
     private static ApplicationDeployRequest Request(string fingerprint) => new() { RequirementsFingerprint = fingerprint };
 
+    private static WorkloadWriteTransaction Writes(ReeveDbContext db) => new(
+        db,
+        new WorkloadsDbContext(
+            new DbContextOptionsBuilder<WorkloadsDbContext>().UseNpgsql(db.Database.GetConnectionString()).Options,
+            new WorkloadsStoreOptions()),
+        NullLogger<WorkloadWriteTransaction>.Instance);
+
     private WorkloadApplicationService Service(ReeveDbContext db, IAuthorizationService? authorization = null)
     {
         var settings = Substitute.For<IWorkloadOrchestratorSettingsService>();
@@ -1766,6 +1766,8 @@ public sealed class WorkloadApplicationServiceTests
             capabilities,
             Substitute.For<IAuditWriter>(),
             clock,
+            Writes(db),
+            reconcileNudge,
             NullLogger<WorkloadApplicationService>.Instance);
     }
 }

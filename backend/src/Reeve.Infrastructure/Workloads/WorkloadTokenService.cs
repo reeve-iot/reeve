@@ -411,7 +411,7 @@ public class WorkloadTokenService(
         Func<CancellationToken, Task<T>> core,
         CancellationToken cancellationToken)
     {
-        if (IsRelational(dbContext))
+        if (IsRelational(dbContext) && dbContext.Database.CurrentTransaction is null)
         {
             await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
             await AcquireRotateSerializationLockAsync(instanceId, cancellationToken);

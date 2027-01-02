@@ -35,7 +35,13 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer, Reeve.Infrastructure.Applications.ApplicationConsentEnforcer>();
         services.AddScoped<Reeve.Infrastructure.Applications.IWorkloadApplicationService, Reeve.Infrastructure.Applications.WorkloadApplicationService>();
         services.AddSingleton<Reeve.Infrastructure.Applications.PluginPoolFollower>();
-        services.AddScoped<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
+        services.AddScoped(provider => new Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource(
+            provider.GetRequiredService<Reeve.Infrastructure.Workloads.IPluginReleaseManifests>(),
+            new Reeve.Infrastructure.Plugins.TransactionPluginInstallationRecords(
+                provider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>(),
+                provider.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstallationRecords>()),
+            provider.GetRequiredService<Reeve.Infrastructure.Workloads.WorkloadManifestParseMemo>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>>()));
     }
 
     private static ReeveWorkloadsBuilder RegisterWorkloadEngine(IServiceCollection services, IConfiguration configuration, string boundConnectionString)

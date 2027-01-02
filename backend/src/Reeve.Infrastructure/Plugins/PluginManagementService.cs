@@ -68,6 +68,8 @@ public sealed partial class PluginManagementService(
     IActiveSourceSwitches switches,
     PluginOAuthClientTokenStore oauthTokenStore,
     OAuthReauthAlert reauthAlert,
+    Reeve.Infrastructure.Workloads.Consent.IWorkloadWriteTransaction workloadWrites,
+    Reeve.Workloads.Abstractions.IWorkloadReconcileNudge reconcileNudge,
     ILogger<PluginManagementService>? logger = null,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
@@ -508,8 +510,7 @@ public sealed partial class PluginManagementService(
 
         var integrationStatus = new IntegrationStatus(Guid.NewGuid(), instance.Id, IntegrationHealthStatus.Unknown, null, null);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-        try
+        async Task<CreatedWorkloads> StoreAsync()
         {
             dbContext.PluginInstances.Add(instance);
             dbContext.IntegrationStatuses.Add(integrationStatus);
@@ -521,31 +522,27 @@ public sealed partial class PluginManagementService(
 
             await dbContext.SaveChangesAsync(ct);
 
-        var sensitiveFields = SecretBearingFields.Of(factory.ConfigurationSchema,
-            PluginSensitiveFields.Union(null, serialisedJson)).Names;
-        await ValidateSecretBindingsAsync(actorUserId, config, new Dictionary<string, string>(), factory.ConfigurationSchema, sensitiveFields, config, ct);
+            var sensitiveFields = SecretBearingFields.Of(factory.ConfigurationSchema,
+                PluginSensitiveFields.Union(null, serialisedJson)).Names;
+            await ValidateSecretBindingsAsync(actorUserId, config, new Dictionary<string, string>(), factory.ConfigurationSchema, sensitiveFields, config, ct);
             await settingsStore.SaveInstanceConfigAsync(instance.Id, config, sensitiveFields, now, ct);
             if (oauthTokens is not null)
                 await oauthTokenStore.WriteAsync(dbContext, instance.Id, oauthTokens, ct);
 
-            await transaction.CommitAsync(ct);
+            return await CreateWorkloadsAsync(
+                instance.Id, factory.PluginTypeId, request.DeploymentParameters, createDeployment, ct);
         }
-        catch
-        {
-            await transaction.RollbackAsync(ct);
-            throw;
-        }
+
+        var workloads = await workloadWrites.RunAsync(StoreAsync, _ => true, ct);
+
+        if (workloads.Materialized)
+            await reconcileNudge.NudgeAllAsync("plugin-instance-created", CancellationToken.None);
 
         await AuditSecretBindingChangesAsync(actorUserId, instance.Id, new Dictionary<string, string>(), config, CancellationToken.None);
 
-        IReadOnlySet<string> appliedWorkloads = new HashSet<string>(StringComparer.Ordinal);
-        if (workloadLifecycle is not null)
-            appliedWorkloads = await MaterializeAndApplyDeploymentParametersAsync(
-                workloadLifecycle, instance.Id, request.DeploymentParameters, createDeployment, createCandidates);
-
-        if (createDeployment is not null && appliedWorkloads.Count > 0)
+        if (createDeployment is not null && workloads.StoredValues.Count > 0)
         {
-            var changes = WorkloadSecretBindingPolicy.Changes(createDeployment.Workloads, createCandidates, appliedWorkloads);
+            var changes = WorkloadSecretBindingPolicy.Changes(createDeployment.Workloads, createCandidates, workloads.StoredValues);
             await AuditWorkloadBindingChangesAsync(actorUserId, instance.Id, changes, CancellationToken.None);
         }
 
@@ -686,57 +683,46 @@ public sealed partial class PluginManagementService(
             throw new PluginWorkloadConsentNotCoveredException(pluginTypeId, judged.Uncovered, judged.Message);
     }
 
-    private async Task<IReadOnlySet<string>> MaterializeAndApplyDeploymentParametersAsync(
-        Reeve.Workloads.Abstractions.IWorkloadLifecycleService lifecycle,
+    private async Task<CreatedWorkloads> CreateWorkloadsAsync(
         Guid instanceId,
+        string pluginTypeId,
         IReadOnlyDictionary<string, string?>? deploymentParameters,
-        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? resolvedDeployment,
-        IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> candidates)
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment,
+        CancellationToken ct)
     {
-        var deployment = resolvedDeployment;
-        if (deployment is null && deploymentParameters is { Count: > 0 })
-            logger.LogWarning(
-                "Plugin instance {InstanceId} was created with deployment parameters, but no deployment manifest is available; the values cannot be applied.",
-                instanceId);
-        var carriesParameters = deploymentParameters is { Count: > 0 };
-        var materializeParameters = deployment is not null && carriesParameters
-            ? WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, deploymentParameters!)
-            : null;
+        if (workloadLifecycle is null || consentEnforcer is null)
+            return CreatedWorkloads.None;
 
-        var materialized = false;
-        try
+        var values = deploymentParameters is { Count: > 0 } ? deploymentParameters : null;
+        var materializeParameters = deployment is not null && values is not null
+            ? WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, values)
+            : NoDeploymentParameters;
+        var materialized = await consentEnforcer.MaterializeAsync(
+            instanceId, materializeParameters, suppressReconcileNudge: true, ct).ConfigureAwait(false);
+        if (materialized.Outcome != Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.Materialized)
+            return values is null ? CreatedWorkloads.None : throw RefusedValues(pluginTypeId, materialized);
+
+        if (deployment is null || values is null)
+            return new CreatedWorkloads(Materialized: true, CreatedWorkloads.None.StoredValues);
+
+        var stored = await WorkloadDeploymentParameters.StoreCreationParametersAsync(
+            workloadInstanceRepository, workloadLifecycle, instanceId, deployment, values, ct).ConfigureAwait(false);
+        return new CreatedWorkloads(Materialized: true, stored);
+    }
+
+    private static Exception RefusedValues(
+        string pluginTypeId, Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeResult materialized) =>
+        materialized.Outcome switch
         {
-            materialized = consentEnforcer is not null
-                && (await consentEnforcer.MaterializeAsync(
-                    instanceId,
-                    materializeParameters ?? NoDeploymentParameters,
-                    suppressReconcileNudge: materializeParameters is not null,
-                    CancellationToken.None).ConfigureAwait(false)).Outcome
-                    == Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.Materialized;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Materializing deployment workloads for created plugin instance {InstanceId} failed (best-effort); the consent enforcer will converge them.",
-                instanceId);
-        }
+            Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.NotAccepted
+                or Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.Refused =>
+                new PluginWorkloadConsentNotCoveredException(pluginTypeId, materialized.Uncovered, materialized.Message),
+            _ => new PluginWorkloadsNotCreatedException(pluginTypeId, materialized.Message),
+        };
 
-        if (!materialized)
-        {
-            return new HashSet<string>(StringComparer.Ordinal);
-        }
-
-        if (deployment is null)
-        {
-            return new HashSet<string>(StringComparer.Ordinal);
-        }
-
-        if (!carriesParameters)
-            return new HashSet<string>(StringComparer.Ordinal);
-
-        return await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
-            workloadInstanceRepository, lifecycle, instanceId, deployment,
-            deploymentParameters!, candidates, logger, CancellationToken.None).ConfigureAwait(false);
+    private sealed record CreatedWorkloads(bool Materialized, IReadOnlySet<string> StoredValues)
+    {
+        public static CreatedWorkloads None { get; } = new(false, new HashSet<string>(StringComparer.Ordinal));
     }
 
     private static readonly IReadOnlyDictionary<string, string?> NoDeploymentParameters =

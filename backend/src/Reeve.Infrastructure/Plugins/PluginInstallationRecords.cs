@@ -31,3 +31,15 @@ internal sealed class EfPluginInstallationRecords(IServiceScopeFactory scopes) :
         return await db.FindInstallationAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
     }
 }
+
+internal sealed class TransactionPluginInstallationRecords(ReeveDbContext db, IPluginInstallationRecords committed)
+    : IPluginInstallationRecords
+{
+    public Task<IReadOnlyList<PluginInstallation>> ReadAllAsync(CancellationToken cancellationToken)
+        => committed.ReadAllAsync(cancellationToken);
+
+    public Task<PluginInstallation?> FindAsync(string pluginTypeId, CancellationToken cancellationToken)
+        => db.Database.CurrentTransaction is null
+            ? committed.FindAsync(pluginTypeId, cancellationToken)
+            : db.FindInstallationAsync(pluginTypeId, cancellationToken);
+}

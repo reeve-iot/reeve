@@ -67,7 +67,8 @@ public interface IWorkloadApplicationService
     Task RemoveAsync(Guid actorUserId, Guid id, bool purgeData, CancellationToken cancellationToken);
 
     Task<ApplicationDto> DeployPluginPoolAsync(
-        Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, CancellationToken cancellationToken);
+        Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, Func<CancellationToken, Task> recordThePool,
+        CancellationToken cancellationToken);
 
     Task<bool> RemovePluginPoolAsync(
         Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken,
@@ -105,6 +106,8 @@ public sealed partial class WorkloadApplicationService(
     IDeploymentCapabilities capabilities,
     IAuditWriter auditWriter,
     ISystemClock clock,
+    IWorkloadWriteTransaction workloadWrites,
+    IWorkloadReconcileNudge reconcileNudge,
     ILogger<WorkloadApplicationService> logger) : IWorkloadApplicationService
 {
     private const string AuditEntityType = "WorkloadApplication";
@@ -226,15 +229,17 @@ public sealed partial class WorkloadApplicationService(
             throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, PoolDeployedByPoolsText);
         }
 
-        return DeployAsync(actorUserId, type, Guid.NewGuid(), request, cancellationToken);
+        return DeployAsync(actorUserId, type, Guid.NewGuid(), request, _ => Task.CompletedTask, cancellationToken);
     }
 
     public Task<ApplicationDto> DeployPluginPoolAsync(
-        Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, CancellationToken cancellationToken)
-        => DeployAsync(actorUserId, RequireType(PluginPoolApplication.TypeId), applicationId, request, cancellationToken);
+        Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, Func<CancellationToken, Task> recordThePool,
+        CancellationToken cancellationToken)
+        => DeployAsync(actorUserId, RequireType(PluginPoolApplication.TypeId), applicationId, request, recordThePool, cancellationToken);
 
     private async Task<ApplicationDto> DeployAsync(
-        Guid actorUserId, ApplicationType type, Guid id, ApplicationDeployRequest request, CancellationToken cancellationToken)
+        Guid actorUserId, ApplicationType type, Guid id, ApplicationDeployRequest request,
+        Func<CancellationToken, Task> recordFirst, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
@@ -288,31 +293,29 @@ public sealed partial class WorkloadApplicationService(
         var pins = await attachmentPins.PinsAsync(
                 WorkloadConsentEnforcer.ConsentedOperatorNetworkNames(read.After, profile), cancellationToken)
             .ConfigureAwait(false);
-        await RecordOwnerAsync(type, application, cancellationToken).ConfigureAwait(false);
-        try
+        var install = new WorkloadGroupInstall
         {
-            await MaterializeAsync(
-                type,
-                new WorkloadGroupInstall
+            GroupInstanceId = id,
+            GroupId = type.TypeId,
+            SourceKey = ApplicationManifestSource.SourceKey,
+            Version = version,
+            Parameters = parameters,
+            AttachmentPins = pins,
+            RequirementsFingerprint = read.Fingerprint,
+            SuppressReconcileNudge = true,
+        };
+        await workloadWrites.RunAsync(
+                async () =>
                 {
-                    GroupInstanceId = id,
-                    GroupId = type.TypeId,
-                    SourceKey = ApplicationManifestSource.SourceKey,
-                    Version = version,
-                    Parameters = parameters,
-                    AttachmentPins = pins,
-                    RequirementsFingerprint = read.Fingerprint,
-                    SuppressReconcileNudge = true,
+                    await recordFirst(cancellationToken).ConfigureAwait(false);
+                    await RecordOwnerAsync(type, application, cancellationToken).ConfigureAwait(false);
+                    await MaterializeAsync(type, install, parameters, cancellationToken).ConfigureAwait(false);
+                    return true;
                 },
-                parameters,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            await TearDownUndeployedAsync(id).ConfigureAwait(false);
-            await ForgetOwnerAsync(application).ConfigureAwait(false);
-            throw;
-        }
+                _ => true,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await reconcileNudge.NudgeAllAsync("application-deployed", CancellationToken.None).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.deployed", AuditEntityType, id, new
@@ -341,32 +344,6 @@ public sealed partial class WorkloadApplicationService(
         }
 
         await StoreParametersAsync(type, install.GroupInstanceId, parameters, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task TearDownUndeployedAsync(Guid id)
-    {
-        try
-        {
-            await lifecycle.BeginUninstallAsync(id, WorkloadRetention.RetainAll, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            LogUndeployedNotTornDown(logger, exception, id);
-        }
-    }
-
-    private async Task ForgetOwnerAsync(WorkloadApplication application)
-    {
-        try
-        {
-            db.Entry(application).State = EntityState.Detached;
-            await db.WorkloadApplications.Where(candidate => candidate.Id == application.Id)
-                .ExecuteDeleteAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            LogOwnerNotForgotten(logger, exception, application.Id);
-        }
     }
 
     public async Task<ApplicationUpdatePreviewResponse> PreviewUpdateAsync(
@@ -960,17 +937,6 @@ public sealed partial class WorkloadApplicationService(
         return application is not null;
     }
 
-    private async Task RefuseADeletedPoolAsync(ApplicationType type, Guid id, CancellationToken cancellationToken)
-    {
-        if (string.Equals(type.TypeId, PluginPoolApplication.TypeId, StringComparison.Ordinal)
-            && !await db.PluginPools.AnyAsync(pool => pool.ApplicationId == id, cancellationToken).ConfigureAwait(false))
-        {
-            throw new ApplicationRefusedException(
-                ApplicationRefusedException.Invalid,
-                "The pool was deleted while Reeve was deploying it, so nothing was deployed.");
-        }
-    }
-
     private static Task RunAsync(Func<CancellationToken, Task>? step, CancellationToken cancellationToken) =>
         step is null ? Task.CompletedTask : step(cancellationToken);
 
@@ -1019,7 +985,6 @@ public sealed partial class WorkloadApplicationService(
 
     private async Task RecordOwnerAsync(ApplicationType type, WorkloadApplication application, CancellationToken cancellationToken)
     {
-        await using var write = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         if (type.Singleton)
         {
             await db.Database.AdvisoryXactLockAsync(
@@ -1028,10 +993,8 @@ public sealed partial class WorkloadApplicationService(
             await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
         }
 
-        await RefuseADeletedPoolAsync(type, application.Id, cancellationToken).ConfigureAwait(false);
         db.WorkloadApplications.Add(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RefuseASecondSingletonAsync(ApplicationType type, CancellationToken cancellationToken)
@@ -1366,12 +1329,6 @@ public sealed partial class WorkloadApplicationService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The update of application {ApplicationId} did not start, and the consent it recorded could not be put back; it stays recorded.")]
     private static partial void LogConsentNotPutBack(ILogger logger, Exception exception, Guid applicationId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and its record could not be removed; remove the application before deploying it again.")]
-    private static partial void LogOwnerNotForgotten(ILogger logger, Exception exception, Guid applicationId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and the teardown of its workloads could not be started. They can hold a retained volume until the background step 'workload-orphans' removes them. If the step is switched off, set Workloads:OrphanSweep:Enabled to true; if it refuses, its warning says why.")]
-    private static partial void LogUndeployedNotTornDown(ILogger logger, Exception exception, Guid applicationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started the update of application {ApplicationId} of type '{TypeId}' from version {FromVersion} to {ToVersion}.")]
     private static partial void LogUpdateStarted(ILogger logger, Guid applicationId, string typeId, string fromVersion, string toVersion);

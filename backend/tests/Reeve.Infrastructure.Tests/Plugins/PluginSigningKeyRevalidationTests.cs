@@ -177,7 +177,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
             repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             signatureRevalidation: new InstalledSignatureRevalidation(
-                db, builds, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledSignatureRevalidation>.Instance));
+                db, builds, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledSignatureRevalidation>.Instance), workloadWrites: new Reeve.Infrastructure.Tests.Workloads.Consent.UntransactedWorkloadWrites(), reconcileNudge: NSubstitute.Substitute.For<Reeve.Workloads.Abstractions.IWorkloadReconcileNudge>());
     }
 
     private async Task<SignatureStatus> StatusAfterAsync(string? newKey)

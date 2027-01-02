@@ -105,6 +105,11 @@ public sealed class PluginPoolServiceTests : IDisposable
             await call.ArgAt<Func<CancellationToken, Task>>(2)(call.ArgAt<CancellationToken>(3));
             return true;
         });
+        applications.DeployPluginPoolAsync(default, default, null!, null!, default).ReturnsForAnyArgs(async call =>
+        {
+            await call.ArgAt<Func<CancellationToken, Task>>(3)(call.ArgAt<CancellationToken>(4));
+            return null!;
+        });
         clock.UtcNow.Returns(Now);
         stateView.Unload();
         verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.CompletedTask);
@@ -817,7 +822,7 @@ public sealed class PluginPoolServiceTests : IDisposable
             Arg.Is<ApplicationDeployRequest>(request =>
                 request.DisplayName == "Garage" && request.RequirementsFingerprint == "fingerprint"
                 && ReferenceEquals(request.Parameters, DeployParameters)),
-            Arg.Any<CancellationToken>());
+            Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.CreatedAuditEvent);
         entry.UserId.Should().Be(actor);
@@ -828,9 +833,9 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_deploy_whose_application_is_refused_removes_the_pool_row_and_passes_the_refusal_on()
+    public async Task A_deploy_whose_application_is_refused_leaves_no_pool_and_passes_the_refusal_on()
     {
-        applications.DeployPluginPoolAsync(default, default, null!, default)
+        applications.DeployPluginPoolAsync(default, default, null!, null!, default)
             .ReturnsForAnyArgs(Task.FromException<ApplicationDto>(
                 new ApplicationRefusedException(ApplicationRefusedException.RequirementsChanged, "Review it again.")));
 
@@ -840,29 +845,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         await AssertNoPoolRowAsync("garage");
         (await db.AuditEntries.AsNoTracking().CountAsync(entry => entry.EventType == PluginPoolService.CreatedAuditEvent))
             .Should().Be(0, "a pool whose application was refused was never created");
-    }
-
-    [Fact]
-    public async Task A_deploy_that_fails_after_its_application_was_recorded_keeps_the_pool_row_and_records_it_created()
-    {
-        applications.DeployPluginPoolAsync(default, default, null!, default).ReturnsForAnyArgs(call =>
-        {
-            db.WorkloadApplications.Add(new Reeve.Domain.Applications.WorkloadApplication(
-                call.ArgAt<Guid>(1), PluginPoolApplication.TypeId, "Garage",
-                new Reeve.Domain.Workloads.ConsentedDeploymentProfile(
-                    new Dictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements>(StringComparer.Ordinal)),
-                actor, Now));
-            db.SaveChanges();
-            return Task.FromException<ApplicationDto>(new OperationCanceledException());
-        });
-
-        var act = () => DeployAsync(Sut(), "garage", "Garage").WaitAsync(HangGuard);
-
-        await act.Should().ThrowAsync<OperationCanceledException>();
-        var row = await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "garage");
-        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).Id.Should().Be(row.ApplicationId!.Value);
-        (await db.AuditEntries.AsNoTracking().CountAsync(entry => entry.EventType == PluginPoolService.CreatedAuditEvent))
-            .Should().Be(1, "the pool exists with its application, so the panel shows it and it can be deleted");
     }
 
     [Fact]
@@ -1070,7 +1052,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         await applications.Received(1).DeployPluginPoolAsync(
             actor, Arg.Any<Guid>(),
             Arg.Is<ApplicationDeployRequest>(request => !request.Parameters!.ContainsKey(WorkloadParameterResolver.ReplicasParameterName)),
-            Arg.Any<CancellationToken>());
+            Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1087,7 +1069,7 @@ public sealed class PluginPoolServiceTests : IDisposable
             Arg.Is<ApplicationDeployRequest>(request =>
                 request.Parameters![WorkloadParameterResolver.ReplicasParameterName] == "3"
                 && request.Parameters.Count == DeployParameters.Count + 1),
-            Arg.Any<CancellationToken>());
+            Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
         (await db.AuditEntries.AsNoTracking().SingleAsync()).MetadataJson.Should().Contain("\"replicas\":3");
     }
 
@@ -1109,7 +1091,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         await applications.Received(1).DeployPluginPoolAsync(
             actor, Arg.Any<Guid>(),
             Arg.Is<ApplicationDeployRequest>(deployed => deployed.Parameters![WorkloadParameterResolver.ReplicasParameterName] == "2"),
-            Arg.Any<CancellationToken>());
+            Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -1152,7 +1134,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         refused.Code.Should().Be("pool_replicas_unsupported");
         refused.Message.Should().Contain("'Docker'");
         await AssertNoPoolRowAsync("garage");
-        await applications.DidNotReceiveWithAnyArgs().DeployPluginPoolAsync(default, default, default!, default);
+        await applications.DidNotReceiveWithAnyArgs().DeployPluginPoolAsync(default, default, default!, default!, default);
     }
 
     [Fact]
