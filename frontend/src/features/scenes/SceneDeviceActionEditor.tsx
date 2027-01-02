@@ -481,7 +481,7 @@ export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, de
             getOptionLabel={(option) => option.friendlyName}
             getOptionKey={(option) => option.id}
             isOptionEqualToValue={(option, value) => option.id === value.id}
-            value={selectedDevice || null}
+            value={selectedDevice ?? null}
             onChange={(_, newValue) => newValue && handleDeviceChange(newValue.id)}
             renderInput={(params) => <TextField {...params} label="Device" />}
             renderOption={(props, option) => (

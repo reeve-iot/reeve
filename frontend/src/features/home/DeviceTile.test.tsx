@@ -3753,6 +3753,11 @@ describe('a button or scene tile says its last press', () => {
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
   const line = () => screen.getByTestId('basic-device-state').textContent
 
+  afterEach(() => {
+    useAuthStore.setState({ status: 'unknown', user: null })
+    appQueryClient.clear()
+  })
+
   it('says No recent presses for a device with no stored press', () => {
     renderTile(remote())
     expect(line()).toBe('No recent presses')
@@ -3798,11 +3803,6 @@ describe('a button or scene tile says its last press', () => {
     return (eventType: string, payload: object) =>
       act(() => handler({ deviceId: DEVICE_ID, eventType, payload, occurredAtUtc: new Date().toISOString() }))
   }
-
-  afterEach(() => {
-    useAuthStore.setState({ status: 'unknown', user: null })
-    appQueryClient.clear()
-  })
 
   it('picks up a press that arrives while the tile is on screen', async () => {
     const occur = await renderLive(remote())
