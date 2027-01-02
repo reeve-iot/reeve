@@ -34,7 +34,7 @@ internal sealed partial class ChangeCatalogue
         switch (tracked.State)
         {
             case EntityState.Added:
-                Added(tracked.Metadata, property => Current(tracked, property), changes);
+                Added(tracked.Metadata, property => Current(tracked, property), changes, column => [tracked.Property(column).CurrentValue]);
                 break;
             case EntityState.Modified when entries.ContainsKey(tracked.Metadata.ClrType):
                 Modified(
@@ -42,22 +42,25 @@ internal sealed partial class ChangeCatalogue
                     tracked.Properties.Where(property => property.IsModified).Select(property => property.Metadata.Name).ToHashSet(),
                     property => Current(tracked, property),
                     property => Original(tracked, property),
-                    changes);
+                    changes,
+                    column => [tracked.Property(column).CurrentValue, tracked.Property(column).OriginalValue]);
                 break;
             case EntityState.Deleted:
-                Deleted(tracked.Metadata, property => Original(tracked, property), changes);
+                Deleted(tracked.Metadata, property => Original(tracked, property), changes, column => [tracked.Property(column).OriginalValue]);
                 break;
         }
     }
 
-    public void Added(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> current, ChangeSet changes)
+    public void Added(
+        IEntityType entity, Func<string?, IReadOnlyList<Guid?>> current, ChangeSet changes,
+        Func<string, IReadOnlyList<object?>>? row = null)
     {
         if (!entries.TryGetValue(entity.ClrType, out var entry))
         {
             return;
         }
 
-        foreach (var rule in entry.Groups)
+        foreach (var rule in entry.Groups.Where(rule => Reads(rule, row)))
         {
             changes.Add(rule.Group, entry.Entity);
         }
@@ -73,14 +76,15 @@ internal sealed partial class ChangeCatalogue
         IReadOnlySet<string> modified,
         Func<string?, IReadOnlyList<Guid?>> current,
         Func<string?, IReadOnlyList<Guid?>> original,
-        ChangeSet changes)
+        ChangeSet changes,
+        Func<string, IReadOnlyList<object?>>? row = null)
     {
         if (!entries.TryGetValue(entity.ClrType, out var entry))
         {
             return;
         }
 
-        foreach (var rule in entry.Groups.Where(rule => rule.Properties.Any(modified.Contains)))
+        foreach (var rule in entry.Groups.Where(rule => rule.Properties.Any(modified.Contains) && Reads(rule, row)))
         {
             changes.Add(rule.Group, entry.Entity);
         }
@@ -98,20 +102,24 @@ internal sealed partial class ChangeCatalogue
         }
     }
 
-    public void Deleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
+    public void Deleted(
+        IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes,
+        Func<string, IReadOnlyList<object?>>? row = null)
     {
-        RowDeleted(entity, original, changes);
+        RowDeleted(entity, original, changes, row);
         DependentsDeleted(entity, original, changes);
     }
 
-    private void RowDeleted(IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes)
+    private void RowDeleted(
+        IEntityType entity, Func<string?, IReadOnlyList<Guid?>> original, ChangeSet changes,
+        Func<string, IReadOnlyList<object?>>? row)
     {
         if (!entries.TryGetValue(entity.ClrType, out var entry))
         {
             return;
         }
 
-        foreach (var rule in entry.Groups)
+        foreach (var rule in entry.Groups.Where(rule => Reads(rule, row)))
         {
             changes.Add(rule.Group, entry.Entity);
         }
@@ -151,6 +159,9 @@ internal sealed partial class ChangeCatalogue
         Guid or null when property.ClrType == typeof(Guid) || property.ClrType == typeof(Guid?) => [],
         _ => Unknown,
     };
+
+    private static bool Reads(GroupRule rule, Func<string, IReadOnlyList<object?>>? row) =>
+        rule.Rows is not { } rows || row is null || row(rows.Column).Contains(rows.Value);
 
     private static void Name(ChangeSet changes, KindRule rule, IReadOnlyList<Guid?> ids, bool removed)
     {

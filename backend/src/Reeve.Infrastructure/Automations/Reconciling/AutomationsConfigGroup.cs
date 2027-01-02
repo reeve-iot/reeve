@@ -7,8 +7,8 @@ namespace Reeve.Infrastructure.Automations.Reconciling;
 public static class AutomationsConfigGroup
 {
     public static IServiceCollection AddAutomationsConfigGroup(this IServiceCollection services) => services
-        .AddConfigSnapshot<(List<AutomationRow> Automations, List<TriggerRow> Triggers), AutomationState>(
+        .AddConfigSnapshot<AutomationRows, AutomationState>(
             ConfigGroup.Automations,
-            (read, ct) => AutomationStateLoader.LoadAsync(read.Db, ct),
+            AutomationStateLoader.Parts,
             (rows, _) => AutomationState.Build(rows.Automations, rows.Triggers));
 }

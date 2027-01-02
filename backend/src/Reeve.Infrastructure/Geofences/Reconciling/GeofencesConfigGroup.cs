@@ -9,8 +9,8 @@ namespace Reeve.Infrastructure.Geofences.Reconciling;
 public static class GeofencesConfigGroup
 {
     public static IServiceCollection AddGeofencesConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<List<GeofenceArea>, GeofenceState>(
-            ConfigGroup.Geofences, (read, ct) => LoadAsync(read.Db, ct), (areas, _) => new GeofenceState(areas));
+        services.AddStatementConfigSnapshot<List<GeofenceArea>, GeofenceState>(
+            ConfigGroup.Geofences, LoadAsync, (areas, _) => new GeofenceState(areas));
 
     internal static Task<List<GeofenceArea>> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
         db.Geofences.AsNoTracking()

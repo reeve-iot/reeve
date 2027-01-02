@@ -50,7 +50,8 @@ internal sealed class ChangeUpsertCommandRunner : PostgreSqlUpsertCommandRunner
                 property => property is null
                     ? [null]
                     : ChangeCatalogue.Ids(row.Property(property).Metadata, row.Property(property).CurrentValue),
-                changes);
+                changes,
+                column => [row.Property(column).CurrentValue]);
         }
 
         return dbContext.DeclareWrite(changes);

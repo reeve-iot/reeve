@@ -144,7 +144,9 @@ public sealed class HelperGrainResetTests : IAsyncLifetime
             new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
             HelperContexts.Builder(scopes, clock, HomeConfigs.Default),
-            values);
+            values,
+            HelperContexts.Devices(scopes),
+            HelperContexts.Helpers(scopes));
     }
 
     private ReeveDbContext Open() =>

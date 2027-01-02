@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Authorization;
 using Reeve.Application.Helpers;
@@ -13,13 +14,18 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
 public sealed class HelperExpressionSchemaProviderTests : IDisposable
 {
-    private readonly ReeveDbContext _db = new(new DbContextOptionsBuilder<ReeveDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+    private readonly DbContextOptions<ReeveDbContext> _options = new DbContextOptionsBuilder<ReeveDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+
+    private readonly ReeveDbContext _db;
+
+    public HelperExpressionSchemaProviderTests() => _db = new ReeveDbContext(_options);
 
     public void Dispose() => _db.Dispose();
 
@@ -27,7 +33,10 @@ public sealed class HelperExpressionSchemaProviderTests : IDisposable
     {
         var currentUser = Substitute.For<ICurrentUserAccessor>();
         currentUser.Principal.Returns(principal);
-        return new HelperExpressionSchemaProvider(_db, authorization, currentUser);
+        var stored = new ServiceCollection().AddScoped(_ => new ReeveDbContext(_options)).BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
+        return new HelperExpressionSchemaProvider(
+            _db, authorization, currentUser, HelperContexts.Devices(stored), HelperContexts.Helpers(stored));
     }
 
     private void Seed(HelperType type, string name) =>

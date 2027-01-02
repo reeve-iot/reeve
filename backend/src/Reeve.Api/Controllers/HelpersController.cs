@@ -42,7 +42,8 @@ public sealed class HelpersController(
         expressionPreviewService;
 
     /// <summary>Evaluates a candidate against the worker's own context, so preview and saved value cannot
-    /// disagree. The generic <c>/api/expressions/preview</c> has no device state and answers null.</summary>
+    /// disagree. The generic <c>/api/expressions/preview</c> has no device state and answers null. An expression that does not
+    /// parse, and a name that fits no device or several, answer 200 with <c>ok</c> false and the reason.</summary>
     [HttpPost("preview-expression")]
     [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.HelpersManage)]
@@ -55,17 +56,26 @@ public sealed class HelpersController(
         if (request == null)
             return BadRequest(new HelperErrorResponse("bad_request", "Request body is required."));
 
-        if (await RefuseHiddenDeviceReadsAsync(request.ExpressionBody, cancellationToken) is { } refused)
+        var (body, form, refused) = await StoredFormAsync(
+            request.ExpressionBody,
+            alreadyStored: null,
+            unnamed => Ok(new PreviewHelperExpressionResponse(
+                false, null, null, new PreviewHelperExpressionError(MessageOf(unnamed), unnamed.Position, null))),
+            cancellationToken);
+        if (refused is not null)
             return refused;
 
-        var result = await expressionPreviewService.PreviewAsync(request.ExpressionBody ?? string.Empty, cancellationToken);
+        var result = await expressionPreviewService.PreviewAsync(body ?? string.Empty, cancellationToken);
         return Ok(new PreviewHelperExpressionResponse(
             result.Ok,
             result.Value,
             result.Type,
             result.Error is null
                 ? null
-                : new PreviewHelperExpressionError(result.Error.Message, result.Error.Position, result.Error.Suggestion)));
+                : new PreviewHelperExpressionError(
+                    result.Error.Message,
+                    result.Error.Position is { } position ? form?.TypedPosition(position) ?? position : null,
+                    result.Error.Suggestion)));
     }
 
     /// <summary>List helpers, optionally filtered by attached logical device.</summary>
@@ -84,8 +94,8 @@ public sealed class HelpersController(
         return Ok(await VisibleAsync(await helperService.ListAsync(deviceId, cancellationToken), cancellationToken));
     }
 
-    /// <summary>List the helpers whose expressions name this device, which therefore stop updating when it is renamed.
-    /// Empty for a device the caller cannot view, unless the caller may manage helpers.</summary>
+    /// <summary>List the helpers that stop updating when this device is renamed. Stored expressions hold ids, so none do.
+    /// Empty too for a device the caller cannot view, unless the caller may manage helpers.</summary>
     [HttpGet("reading-device/{deviceId:guid}")]
     [Authorize(Policy = ReeveAuthorizationPolicies.HelpersRead)]
     [ProducesResponseType<IReadOnlyCollection<HelperDto>>(StatusCodes.Status200OK)]
@@ -137,7 +147,8 @@ public sealed class HelpersController(
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
-        if (await RefuseHiddenDeviceReadsAsync(request.ExpressionBody, cancellationToken) is { } refused)
+        var (body, _, refused) = await StoredFormAsync(request.ExpressionBody, alreadyStored: null, InvalidExpression, cancellationToken);
+        if (refused is not null)
             return refused;
 
         try
@@ -152,7 +163,7 @@ public sealed class HelpersController(
                     request.ConfigJson ?? "{}",
                     request.AttachedToLogicalDeviceId,
                     userId,
-                    ExpressionBody: request.ExpressionBody,
+                    ExpressionBody: body,
                     EvaluationDebounceMs: request.EvaluationDebounceMs,
                     ResultType: request.ResultType),
                 cancellationToken);
@@ -209,11 +220,8 @@ public sealed class HelpersController(
             newType = parsedType;
         }
 
-        var sentBody = request.ResultType is null
-            && await IsStoredExpressionAsync(id, request.ExpressionBody, cancellationToken)
-                ? null
-                : request.ExpressionBody;
-        if (await RefuseHiddenDeviceReadsAsync(sentBody, cancellationToken) is { } refused)
+        var (sentBody, refused) = await ChangedExpressionAsync(id, request, cancellationToken);
+        if (refused is not null)
             return refused;
 
         try
@@ -364,8 +372,64 @@ public sealed class HelpersController(
         };
     }
 
-    private async Task<bool> IsStoredExpressionAsync(Guid id, string? sent, CancellationToken cancellationToken) =>
-        sent is not null && (await helperService.GetAsync(id, cancellationToken))?.ExpressionBody == sent.Trim();
+    private async Task<(string? Body, ActionResult? Refusal)> ChangedExpressionAsync(
+        Guid id, UpdateHelperRequest request, CancellationToken cancellationToken)
+    {
+        var sent = request.ExpressionBody;
+        var stored = sent is not null && request.ResultType is null
+            ? (await helperService.GetAsync(id, cancellationToken))?.ExpressionBody
+            : null;
+        if (stored is not null && sent!.Trim() == stored)
+            return (null, null);
+
+        var (body, _, refusal) = await StoredFormAsync(sent, stored, InvalidExpression, cancellationToken);
+        return (body, refusal);
+    }
+
+    private async Task<(string? Body, HelperExpressionStorage.Stored? Form, ActionResult? Refusal)> StoredFormAsync(
+        string? expressionBody,
+        string? alreadyStored,
+        Func<HelperExpressionStorage.Refused, ActionResult> unnamed,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(expressionBody))
+            return (expressionBody, null, null);
+
+        var storage = await helperService.StoreExpressionAsync(expressionBody, ViewableAsync, cancellationToken);
+        return storage switch
+        {
+            HelperExpressionStorage.Stored stored when stored.Body.Trim() == alreadyStored => (null, null, null),
+            HelperExpressionStorage.Stored stored =>
+                (stored.Body, stored, await RefuseHiddenDeviceReadsAsync(stored.Body, cancellationToken)),
+            HelperExpressionStorage.Refused refused => (null, null, unnamed(refused)),
+            _ => throw new InvalidOperationException($"Unknown expression storage {storage.GetType().Name}."),
+        };
+    }
+
+    private BadRequestObjectResult InvalidExpression(HelperExpressionStorage.Refused refused) =>
+        BadRequest(new HelperErrorResponse(HelperInvalidValueKey, MessageOf(refused)));
+
+    private static string MessageOf(HelperExpressionStorage.Refused refused) => (refused.Reference, refused.Fault) switch
+    {
+        ({ Helper: null } named, HelperNameFault.None) => $"No device is named '{named.Device}'.",
+        ({ Helper: null } named, HelperNameFault.Several) => $"More than one device is named '{named.Device}'.",
+        (var named, HelperNameFault.None) => $"No helper '{named.Helper}' of a device named '{named.Device}' exists.",
+        (var named, HelperNameFault.Several) => $"More than one helper '{named.Helper}' belongs to a device named '{named.Device}'.",
+        _ => throw new InvalidOperationException($"Unknown name fault {refused.Fault}."),
+    };
+
+    private async Task<IReadOnlySet<Guid>> ViewableAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+            return new HashSet<Guid>();
+
+        var context = await accessContexts.GetAsync(userId, cancellationToken);
+        var withinPatScope = await authorizationService.FilterDevicesWithinPatScopeAsync(User, [.. deviceIds], cancellationToken);
+        var now = systemClock.UtcNow;
+        return deviceIds
+            .Where(id => DeviceAccessContextProvider.ResolveAccess(context, id, now).CanView && withinPatScope.Contains(id))
+            .ToHashSet();
+    }
 
     /// <summary>
     /// An expression reads live device state, and a helper's value is visible to every helpers holder, so an expression
@@ -389,15 +453,11 @@ public sealed class HelpersController(
 
     private async Task<ActionResult?> RefuseUnlessViewableAsync(IReadOnlyCollection<Guid> referenced, CancellationToken cancellationToken)
     {
-        if (!TryGetCurrentUserId(out var userId))
+        if (!TryGetCurrentUserId(out _))
             return Unauthorized();
 
-        var context = await accessContexts.GetAsync(userId, cancellationToken);
-        var withinPatScope = await authorizationService.FilterDevicesWithinPatScopeAsync(User, [.. referenced], cancellationToken);
-        var now = systemClock.UtcNow;
-        var hidden = referenced.Any(id =>
-            !DeviceAccessContextProvider.ResolveAccess(context, id, now).CanView || !withinPatScope.Contains(id));
-        return hidden ? RefusedRead() : null;
+        var viewable = await ViewableAsync(referenced, cancellationToken);
+        return referenced.Any(id => !viewable.Contains(id)) ? RefusedRead() : null;
     }
 
     private BadRequestObjectResult RefusedRead() =>

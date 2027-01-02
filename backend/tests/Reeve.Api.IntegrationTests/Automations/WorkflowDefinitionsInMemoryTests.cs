@@ -162,16 +162,21 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
     }
 
     [Fact]
-    public async Task Saving_a_draft_reloads_no_workflow_and_publishing_it_reloads_them_once()
+    public async Task Saving_a_draft_keeps_the_held_state_and_publishing_it_keeps_the_switch()
     {
         var workflowId = await CreateAsync("Reloads", SeededWorkflow.OneBlock);
-        using var statements = new DatabaseStatements(new NpgsqlConnectionStringBuilder(factory.PostgresConnectionString).Database!);
+        await SetEnabledAsync(workflowId, false);
+        var view = factory.Services.GetRequiredService<IConfigView<WorkflowDefinitionState>>();
+        var held = view.Current;
+        var published = held.Find(workflowId)!.CurrentVersionId;
 
-        await SaveDraftAsync(workflowId, "expr:6 + 6");
-        statements.Taken().Count(sql => GroupLoad().IsMatch(sql)).Should().Be(0);
+        var draftId = await SaveDraftAsync(workflowId, "expr:6 + 6");
+
+        view.Current.Should().BeSameAs(held);
+        view.Current.Find(workflowId)!.CurrentVersionId.Should().Be(published);
         (await client.PostAsync($"api/workflows/{workflowId}/publish", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-
-        statements.Taken().Count(sql => GroupLoad().IsMatch(sql)).Should().Be(1);
+        view.Current.Find(workflowId)!.CurrentVersionId.Should().Be(draftId);
+        view.Current.IsEnabled(workflowId).Should().BeFalse();
     }
 
     private static bool ReadsADefinition(string sql) => DefinitionRead().IsMatch(sql) && !MaintenanceScan().IsMatch(sql);
@@ -181,9 +186,6 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
 
     [GeneratedRegex("definition_json|current_version_id|workflow_versions|workflow_enabled_states")]
     private static partial Regex DefinitionRead();
-
-    [GeneratedRegex(@"FROM automation\.workflow_enabled_states AS \w+\s+ORDER BY")]
-    private static partial Regex GroupLoad();
 
     private async Task<Guid> CreateAsync(string name, string definition)
     {

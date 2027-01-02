@@ -45,7 +45,7 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
     }
 
     [Fact]
-    public async Task A_device_rename_on_the_host_rewires_the_replicas_dispatch()
+    public async Task A_device_rename_on_the_host_leaves_the_replicas_dispatch_on_the_same_device()
     {
         await PrepareAsync();
         var galley = await CreateDeviceAsync("galley");
@@ -54,13 +54,12 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
         await using var replica = await StartReplicaAsync(recorder);
         var helper = await CreateHelperAsync("warm", "galley");
         (await ReportAsync(factory, replica, recorder, galley)).Should().Equal(helper);
-        (await ReportAsync(factory, replica, recorder, kitchen)).Should().BeEmpty();
 
         await RenameAsync(galley, "scullery");
-        (await ReportAsync(factory, replica, recorder, galley)).Should().BeEmpty("the device no longer carries the name the helper reads");
-
         await RenameAsync(kitchen, "galley");
-        (await ReportAsync(factory, replica, recorder, kitchen)).Should().Equal(helper);
+
+        (await ReportAsync(factory, replica, recorder, galley)).Should().Equal(helper);
+        (await ReportAsync(factory, replica, recorder, kitchen)).Should().BeEmpty("the helper reads the device it was saved with");
     }
 
     [Fact]

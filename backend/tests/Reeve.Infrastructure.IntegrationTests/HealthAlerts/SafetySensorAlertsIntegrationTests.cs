@@ -107,7 +107,6 @@ public sealed class SafetySensorAlertsIntegrationTests
             .Select(instance => new { instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DisplayName })
             .ToListAsync();
         plugins.Publish(new PluginConfig(
-            1,
             PluginInstanceState.Build(instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision, row.DisplayName)), null),
             null!, null!, null!, null!));
     }

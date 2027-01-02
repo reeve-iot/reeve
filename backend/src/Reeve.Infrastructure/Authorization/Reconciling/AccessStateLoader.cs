@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Authorization.Reconciling;
 
 internal static class AccessStateLoader
 {
-    internal static ConfigParts<AccessRows> Parts { get; } = new(
+    internal static ConfigParts<ReeveDbContext, AccessRows> Parts { get; } = new(
         new AccessRows([], [], [], [], []),
         new([typeof(User)], ReadUsersAsync),
         new([typeof(UserRole), typeof(Role), typeof(RolePermission), typeof(Permission)], ReadRoleCodesAsync),

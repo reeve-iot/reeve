@@ -11,7 +11,7 @@ namespace Reeve.Api.IntegrationTests.Configuration.Live;
 public sealed class PluginConfigGroupLoadTests(ReeveApiFactory factory)
 {
     [Fact]
-    public async Task A_load_after_a_commit_holds_the_row_and_a_number_that_is_not_lower()
+    public async Task A_load_after_a_commit_holds_the_row_and_keeps_the_instances()
     {
         await factory.ResetDatabaseAsync();
         var database = factory.Services.GetRequiredService<ConfigurationDatabase>();
@@ -27,7 +27,6 @@ public sealed class PluginConfigGroupLoadTests(ReeveApiFactory factory)
 
         var after = PluginConfigGroup.Build(await database.ReadAsync(PluginConfigGroup.LoadAsync, CancellationToken.None), before);
 
-        after.Number.Should().BeGreaterThanOrEqualTo(before.Number);
         after.Grants.Types.Should().ContainKey(typeId);
         after.Instances.Should().BeSameAs(before.Instances);
     }

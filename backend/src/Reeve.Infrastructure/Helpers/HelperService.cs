@@ -1,22 +1,25 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
-using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Application.Auditing;
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Expressions;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Expressions;
 
 namespace Reeve.Infrastructure.Helpers;
 
@@ -44,6 +47,8 @@ public sealed partial class HelperService : IHelperService
     private readonly HelperTypedTreeCache _treeCache;
     private readonly HelperEvaluationContextBuilder _contextBuilder;
     private readonly ILiveHelperValues _values;
+    private readonly IConfigView<DeviceState> _devices;
+    private readonly IConfigView<HelperState> _helpers;
 
     public HelperService(
         IServiceScopeFactory scopeFactory,
@@ -54,7 +59,9 @@ public sealed partial class HelperService : IHelperService
         IHelperEvaluationRequests evaluationRequests,
         HelperTypedTreeCache treeCache,
         HelperEvaluationContextBuilder contextBuilder,
-        ILiveHelperValues values)
+        ILiveHelperValues values,
+        IConfigView<DeviceState> devices,
+        IConfigView<HelperState> helpers)
     {
         this.scopeFactory = scopeFactory;
         this.stateFeed = stateFeed;
@@ -65,6 +72,8 @@ public sealed partial class HelperService : IHelperService
         _treeCache = treeCache;
         _contextBuilder = contextBuilder;
         _values = values;
+        _devices = devices;
+        _helpers = helpers;
     }
 
     public async Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken)
@@ -79,7 +88,7 @@ public sealed partial class HelperService : IHelperService
             throw new HelperLimitReachedDomainException(
                 $"Helper limit reached ({options.Value.MaxHelpers}).");
 
-        var deviceFriendlyName = await ResolveAttachedDeviceFriendlyNameAsync(dbContext, input, cancellationToken).ConfigureAwait(false);
+        await EnsureAttachedDeviceExistsAsync(dbContext, input, cancellationToken).ConfigureAwait(false);
 
         var duplicate = await dbContext.Helpers.AnyAsync(
             h => h.Name == input.Name && h.AttachedToLogicalDeviceId == input.AttachedToLogicalDeviceId,
@@ -129,7 +138,7 @@ public sealed partial class HelperService : IHelperService
                 dbContext,
                 entity.Id,
                 deps,
-                HelperDependencyGraph.NodeKey(input.Name, deviceFriendlyName),
+                (input.Name, input.AttachedToLogicalDeviceId),
                 () =>
                 {
                     dbContext.Helpers.Add(entity);
@@ -150,23 +159,14 @@ public sealed partial class HelperService : IHelperService
         return ToDto(entity, deps.Count > 0 ? deps.ToList() : null);
     }
 
-    private static async Task<string?> ResolveAttachedDeviceFriendlyNameAsync(
+    private static async Task EnsureAttachedDeviceExistsAsync(
         ReeveDbContext dbContext, HelperCreateInput input, CancellationToken cancellationToken)
     {
-        string? deviceFriendlyName = null;
-        if (input.AttachedToLogicalDeviceId.HasValue)
-        {
-            var deviceId = input.AttachedToLogicalDeviceId.Value;
-            deviceFriendlyName = await dbContext.LogicalDevices
-                .Where(d => d.Id == deviceId)
-                .Select(d => d.FriendlyName)
-                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            if (deviceFriendlyName is null)
-                throw new HelperInvalidValueDomainException(
-                    $"Logical device '{deviceId}' not found for helper attachment.");
-        }
+        if (input.AttachedToLogicalDeviceId is not { } deviceId)
+            return;
 
-        return deviceFriendlyName;
+        if (!await dbContext.LogicalDevices.AnyAsync(d => d.Id == deviceId, cancellationToken).ConfigureAwait(false))
+            throw new HelperInvalidValueDomainException($"Logical device '{deviceId}' not found for helper attachment.");
     }
 
     private async Task PublishDependencyRegistrationAsync(
@@ -519,22 +519,8 @@ public sealed partial class HelperService : IHelperService
         }).ToArray();
     }
 
-    public async Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var devices = await dbContext.LogicalDevices.AsNoTracking()
-            .Where(device => device.RetiredAtUtc == null)
-            .Select(device => new { device.Id, device.FriendlyName })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var all = await ListAsync(null, cancellationToken).ConfigureAwait(false);
-        var lookup = new HelperNameLookup(
-            devices.Select(device => (device.Id, device.FriendlyName)),
-            all.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
-        return all.Where(helper => helper.Dependencies?.Any(key => HelperReference.Of(key) is { } reference
-                && lookup.Find(reference) is HelperTarget.Found { ById: false } found && found.DeviceId == logicalDeviceId) == true)
-            .ToArray();
-    }
+    public Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyCollection<HelperDto>>([]);
 
     public async Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken) =>
         ChangeOf(id, await _values.SetAsync(id, valueJson, cancellationToken).ConfigureAwait(false));
@@ -588,14 +574,14 @@ public sealed partial class HelperService : IHelperService
         ReeveDbContext dbContext,
         Guid helperId,
         IReadOnlySet<string> deps,
-        string? newNodeKey,
+        (string Name, Guid? AttachedDeviceId)? added,
         Func<Task> mutate,
         CancellationToken cancellationToken)
     {
         await using var tx = await BeginDependencyWriteTransactionAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
         var graph = await HelperDependencyGraph.LockAndReadAsync(dbContext, cancellationToken).ConfigureAwait(false);
-        graph.Check(helperId, deps, newNodeKey);
+        graph.Check(helperId, deps, added);
 
         await mutate().ConfigureAwait(false);
         if (tx != null)
@@ -647,24 +633,50 @@ public sealed partial class HelperService : IHelperService
                 + "nullable or not, or a Collection of one.");
     }
 
-    public async Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken)
+    public async Task<HelperExpressionStorage> StoreExpressionAsync(
+        string expressionBody, HelperDeviceVisibility visible, CancellationToken cancellationToken)
     {
-        var references = ReferencesIn(expressionBody);
+        var uses = expressionBody.Length <= ExpressionLimits.MaxExpressionLength && Parses(expressionBody)
+            ? HelperExpressionIds.DeviceUses(expressionBody)
+            : [];
+        if (uses.Count == 0)
+            return new HelperExpressionStorage.Stored(expressionBody);
+
+        var devices = LiveDevices();
+        var segments = uses.Select(use => use.Device).ToHashSet(StringComparer.Ordinal);
+        var ids = segments.Select(HelperIdSegment.Of).OfType<Guid>().ToHashSet();
+        var candidates = devices
+            .Where(device => ids.Contains(device.Id) || segments.Contains(device.FriendlyName))
+            .Select(device => device.Id)
+            .ToList();
+        var shown = candidates.Count == 0
+            ? new HashSet<Guid>()
+            : await visible(candidates, cancellationToken).ConfigureAwait(false);
+        var attached = shown.Count == 0 || uses.All(use => use.Helper is null)
+            ? []
+            : _helpers.Current.Helpers.Values
+                .Where(helper => helper.AttachedDeviceId is { } owner && shown.Contains(owner))
+                .ToList();
+
+        return HelperExpressionIds.Store(expressionBody, uses, new HelperStorageDevices(
+            devices.Select(device => device.Id).ToHashSet(),
+            shown,
+            devices.Where(device => shown.Contains(device.Id))
+                .ToLookup(device => device.FriendlyName, device => device.Id, StringComparer.Ordinal),
+            attached.ToLookup(helper => (helper.AttachedDeviceId!.Value, helper.Name), helper => helper.Id)));
+    }
+
+    public Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken) =>
+        Task.FromResult(ReadsOf(ReferencesIn(expressionBody)));
+
+    private HelperExpressionReads ReadsOf(List<HelperReference> references)
+    {
         if (references.Count == 0)
             return new HelperExpressionReads.Devices([]);
 
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var devices = await dbContext.LogicalDevices.AsNoTracking()
-            .Where(device => device.RetiredAtUtc == null)
-            .Select(device => new { device.Id, device.FriendlyName })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var helpers = await dbContext.Helpers.AsNoTracking()
-            .Select(helper => new { helper.Id, helper.Name, helper.AttachedToLogicalDeviceId })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
         var lookup = new HelperNameLookup(
-            devices.Select(device => (device.Id, device.FriendlyName)),
-            helpers.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
+            LiveDevices().Select(device => device.Id),
+            _helpers.Current.Helpers.Values.Select(helper => (helper.Id, helper.Name, helper.AttachedDeviceId)));
 
         var read = new HashSet<Guid>();
         foreach (var reference in references)
@@ -676,6 +688,9 @@ public sealed partial class HelperService : IHelperService
 
         return new HelperExpressionReads.Devices(read);
     }
+
+    private List<DeviceRecord> LiveDevices() =>
+        _devices.Current.Devices.Values.Where(device => device.RetiredAtUtc is null).ToList();
 
     private List<HelperReference> ReferencesIn(string expressionBody)
     {
@@ -700,7 +715,7 @@ public sealed partial class HelperService : IHelperService
         CancellationToken cancellationToken)
     {
         var expressionScope = await _contextBuilder
-            .BuildAsync(scope.ServiceProvider.GetService<IHelperResolver>(), HelperDependencyKeys.DeviceNames(dependencies), expressionBody, cancellationToken)
+            .BuildAsync(scope.ServiceProvider.GetService<IHelperResolver>(), HelperDependencyKeys.DeviceSegments(dependencies), expressionBody, cancellationToken)
             .ConfigureAwait(false);
         var typed = ExpressionTyper.Type(expressionBody, expressionScope.Typing);
         if (typed.Tree is null)
@@ -708,6 +723,19 @@ public sealed partial class HelperService : IHelperService
                 typed.Refusal is { } refusal ? $"{refusal.RuleId}: {refusal.Message}" : "The expression does not type.");
         if (!HelperResultTypes.Admits(declared, typed.Tree.Term))
             throw new HelperInvalidValueDomainException(HelperResultTypes.Mismatch(declared, typed.Tree.Term));
+    }
+
+    private static bool Parses(string expressionBody)
+    {
+        try
+        {
+            ExpressionParser.Parse(expressionBody);
+            return true;
+        }
+        catch (ExpressionSyntaxException)
+        {
+            return false;
+        }
     }
 
     private static void EnsureExpressionParses(string expressionBody)

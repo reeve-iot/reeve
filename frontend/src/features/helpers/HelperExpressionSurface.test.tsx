@@ -151,6 +151,30 @@ describe('expression helper surface', () => {
     expect(rendered).not.toHaveTextContent('[object Object]')
   })
 
+  it.each([
+    [7, 'No device is named \'kitchn\'. (position 7)'],
+    [null, 'No device is named \'kitchn\'.'],
+  ])('shows the position of a preview error only when there is one (%s)', async (position, shown) => {
+    const user = setupUser()
+    stubSchema()
+    vi.spyOn(apiClient.helpers, 'previewExpression').mockResolvedValue({
+      ok: false,
+      value: null,
+      type: null,
+      error: { message: 'No device is named \'kitchn\'.', position, suggestion: null },
+    })
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([makeExpressionHelper()])
+
+    render(<HelpersPage />)
+
+    const row = await screen.findByTestId('helper-row-too_warm')
+    await user.click(within(row).getByRole('button', { name: /edit/i }))
+
+    const rendered = await screen.findByTestId('expression-preview')
+    await waitFor(() => expect(rendered).toHaveTextContent(shown))
+    expect(rendered.textContent?.includes('(position')).toBe(position !== null)
+  })
+
   it('suggests the operator’s own device names while typing', async () => {
     const user = setupUser()
     stubSchema()

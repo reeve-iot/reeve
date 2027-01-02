@@ -1,7 +1,6 @@
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public sealed record PluginConfig(
-    long Number,
     PluginInstanceState Instances,
     PluginPoolAssignmentState Assignments,
     PluginTypeState Types,

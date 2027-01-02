@@ -454,7 +454,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         if (onboarding is not null) services.AddSingleton(onboarding);
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
 
         services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();

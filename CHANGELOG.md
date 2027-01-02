@@ -17,8 +17,7 @@ Added:
   ([custom widgets](docs/reference/custom-widgets.md#sdk)).
 - **A helper expression can read a device or a helper by its id.** Such a reference survives a rename and a second device
   of the same name, follows a merge, and reaches a device whose name cannot be written
-  ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored expressions with names work as before and are not
-  rewritten.
+  ([names and ids](docs/reference/helpers.md#names-and-ids)).
 - **The helper editor picks values by name.** *Insert value* and the typing suggestions cover
   devices that share a name, names that cannot be written, and helpers of devices; a standalone helper is written by its
   name. The current names are shown under the field ([the expression editor](docs/reference/helpers.md#the-expression-editor)).
@@ -31,8 +30,7 @@ Added:
   does not work.
 - **A helper that lost a device or a helper it reads raises an alert.** A renamed, duplicated, merged or removed device
   left the helper at its last value with nothing but "Not updating" on its own screen
-  ([references that cannot be found](docs/reference/helpers.md#references-that-cannot-be-found)). The dialog that renames
-  a device now lists the helpers that name it.
+  ([references that cannot be found](docs/reference/helpers.md#references-that-cannot-be-found)).
 - **Workload volumes can be restored after the database was replaced.** On Kubernetes, adopting the workload of an earlier
   installation keeps its volumes, and an install of the same plugin or a deployment of the same application offers to
   restore them. It works for volumes this release or a later one has applied; for others, [copy the
@@ -46,6 +44,12 @@ Added:
 
 Changed:
 
+- **Helper expressions store ids.** Save and preview turn a device name into the id of the device, and
+  `${helper.<device>.<helper>}` into the id of the helper, so renaming a device no longer stops a helper. The upgrade
+  converts the stored expressions. A name that fits no device or several devices is not converted: Reeve raises an alert,
+  and you edit the expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow expression is not
+  converted: a workflow that names `${helper.<device>.<helper>}` does not start until you write the helper's id
+  ([upgrading](docs/operations/upgrading.md#workflows-that-read-a-helper-of-a-device-by-name)).
 - **A device shows one state everywhere.** The web application keeps one copy of each device, so a tile, a list, a widget
   and the device page cannot disagree.
 - **The admin hub is gone from the API.** `/hubs/admin` and the messages `logicalDeviceChanged`, `logicalDeviceRemoved`,

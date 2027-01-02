@@ -11,9 +11,9 @@ public static class UtilityMetersConfigGroup
 {
     public static IServiceCollection AddUtilityMetersConfigGroup(this IServiceCollection services) =>
         services
-            .AddConfigSnapshot<List<UtilityMeterRow>, UtilityMeterState>(
+            .AddStatementConfigSnapshot<List<UtilityMeterRow>, UtilityMeterState>(
                 ConfigGroup.UtilityMeters,
-                (read, ct) => UtilityMeterStateLoader.LoadAsync(read.Db, ct),
+                UtilityMeterStateLoader.LoadAsync,
                 (rows, _) => UtilityMeterState.Of(rows))
             .AddConfigReaction<UtilityMeterState>(sp =>
             {

@@ -169,7 +169,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
             ViewOf(ExposureOf(deviceId)),
             ViewOf(DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])])),
             ViewOf(AccessState.Build(new AccessRows([], [], [], [], []))),
-            ViewOf(new PluginConfig(1, null!, null!, null!, PluginGrantState.Build([], null), null!)));
+            ViewOf(new PluginConfig(null!, null!, null!, PluginGrantState.Build([], null), null!)));
         return new MatterBridgeIntegrationHost.RunningLink(
             options, new TestHostServices(read, Substitute.For<ISceneControlAccess>()),
             Substitute.For<IServiceScopeFactory>(), clock, null!, events,

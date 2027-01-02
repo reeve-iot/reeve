@@ -6,9 +6,7 @@ namespace Reeve.Infrastructure.Helpers;
 
 public sealed class HelperGraph
 {
-    private readonly FrozenDictionary<Guid, string> deviceNames;
     private readonly FrozenDictionary<Guid, FrozenSet<Guid>> byDevice;
-    private readonly FrozenDictionary<string, FrozenSet<Guid>> byDeviceName;
     private readonly FrozenDictionary<string, FrozenSet<Guid>> byKey;
     private readonly FrozenDictionary<string, HelperTarget> targets;
     private readonly FrozenDictionary<Guid, FrozenSet<Guid>> byHelper;
@@ -16,8 +14,7 @@ public sealed class HelperGraph
 
     private HelperGraph(HelperState helpers, DeviceState devices)
     {
-        deviceNames = devices.Devices.ToFrozenDictionary(pair => pair.Key, pair => pair.Value.FriendlyName);
-        var nameMap = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
+        var deviceNames = devices.Devices.ToDictionary(pair => pair.Key, pair => pair.Value.FriendlyName);
         var keyMap = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
         var helperRows = helpers.Helpers.Values.Select(helper => (helper.Id, helper.Name, helper.AttachedDeviceId)).ToArray();
         var dependencyRows = helpers.Helpers.Values.SelectMany(helper => helper.DependencyKeys.Select(key => (helper.Id, key))).ToArray();
@@ -25,36 +22,26 @@ public sealed class HelperGraph
         {
             if (!keyMap.TryGetValue(key, out var ids)) keyMap[key] = ids = [];
             ids.Add(helperId);
-            if (HelperDependencyKeys.DeviceNameOf(key) is not { Length: > 0 } name) continue;
-            if (!nameMap.TryGetValue(name, out ids)) nameMap[name] = ids = [];
-            ids.Add(helperId);
         }
-        byDeviceName = Freeze(nameMap);
         byKey = Freeze(keyMap);
         var lookup = new HelperNameLookup(
-            devices.Devices.Values.Where(record => record.RetiredAtUtc is null).Select(record => (record.Id, record.FriendlyName)),
+            devices.Devices.Values.Where(record => record.RetiredAtUtc is null).Select(record => record.Id),
             helperRows);
         var found = new Dictionary<string, HelperTarget>(StringComparer.Ordinal);
-        foreach (var key in keyMap.Keys)
+        var deviceMap = new Dictionary<Guid, HashSet<Guid>>();
+        foreach (var (key, readers) in keyMap)
         {
-            if (HelperReference.Of(key) is { } reference) found[key] = lookup.Find(reference);
+            if (HelperReference.Of(key) is not { } reference) continue;
+            found[key] = lookup.Find(reference);
+            if (reference is HelperReference.Device device && devices.Devices.ContainsKey(device.Id))
+                Include(deviceMap, device.Id, readers);
         }
         targets = found.ToFrozenDictionary(StringComparer.Ordinal);
-        var deviceMap = new Dictionary<Guid, HashSet<Guid>>();
-        foreach (var (segment, ids) in nameMap)
-        {
-            if (HelperIdSegment.Of(segment) is { } deviceId && devices.Devices.ContainsKey(deviceId))
-                Include(deviceMap, deviceId, ids);
-        }
-        foreach (var (deviceId, record) in devices.Devices)
-        {
-            if (nameMap.TryGetValue(record.FriendlyName, out var ids)) Include(deviceMap, deviceId, ids);
-        }
         byDevice = Freeze(deviceMap);
         var helperMap = new Dictionary<Guid, HashSet<Guid>>();
         foreach (var (key, target) in found)
         {
-            if (target is HelperTarget.Found helper && HelperReference.Of(key) is not HelperReference.Device)
+            if (target is HelperTarget.Found helper && HelperReference.Of(key) is HelperReference.Helper)
                 Include(helperMap, helper.Id, keyMap[key]);
         }
         byHelper = Freeze(helperMap);
@@ -72,12 +59,10 @@ public sealed class HelperGraph
     internal FrozenSet<Guid> Dependents { get; }
     internal IReadOnlyList<HelperCycleComponent> Cycles { get; }
     internal FrozenSet<Guid> DependentsOfDevice(Guid id) => byDevice.GetValueOrDefault(id) ?? FrozenSet<Guid>.Empty;
-    internal FrozenSet<Guid> DependentsOfDeviceName(string name) => byDeviceName.GetValueOrDefault(name) ?? FrozenSet<Guid>.Empty;
     internal FrozenSet<Guid> DependentsOfHelper(Guid id) => byHelper.GetValueOrDefault(id) ?? FrozenSet<Guid>.Empty;
     internal FrozenSet<Guid> DependentsOfKey(string key) => byKey.GetValueOrDefault(key) ?? FrozenSet<Guid>.Empty;
     internal bool IsCycleMember(Guid id) => cycleMembers.Contains(id);
     internal bool ContainsHelper(Guid id) => HelperIds.Contains(id);
-    internal string? DeviceNameOf(Guid id) => deviceNames.GetValueOrDefault(id);
 
     internal IEnumerable<Guid> DependentsResolvingDifferentlyThanIn(HelperGraph previous) =>
         targets

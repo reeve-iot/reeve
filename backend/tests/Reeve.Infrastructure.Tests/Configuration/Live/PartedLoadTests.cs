@@ -18,15 +18,20 @@ public sealed class PartedLoadTests
     private TaskCompletionSource? held;
     private TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Type? failing;
+    private bool inSnapshot;
 
     public PartedLoadTests()
     {
-        var parts = new ConfigParts<Rows>(
+        var parts = new ConfigParts<object, Rows>(
             new Rows(string.Empty, string.Empty, string.Empty),
             Part<First>((rows, value) => rows with { First = value }),
             Part<Second>((rows, value) => rows with { Second = value }),
             Part<Third>((rows, value) => rows with { Third = value }));
-        var load = new PartedLoad<Rows>(parts, (read, ct) => read(null!, ct));
+        var load = new PartedLoad<object, Rows>(parts, (read, snapshotted, ct) =>
+        {
+            inSnapshot = snapshotted;
+            return read(null!, ct);
+        });
         snapshot = new ConfigSnapshot<Rows, Rows>(
             ConfigGroup.Access, load.LoadAsync, (rows, _) => rows, TimeProvider.System,
             NullLogger<ConfigSnapshot<Rows, Rows>>.Instance);
@@ -78,6 +83,19 @@ public sealed class PartedLoadTests
     }
 
     [Fact]
+    public async Task Only_a_read_of_one_part_goes_without_a_snapshot()
+    {
+        await ReloadAsync();
+        inSnapshot.Should().BeTrue();
+
+        await ReloadAsync(typeof(Second));
+        inSnapshot.Should().BeFalse();
+
+        await ReloadAsync(typeof(Second), typeof(Third));
+        inSnapshot.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Reloads_that_wait_together_read_the_parts_of_all_of_them()
     {
         await ReloadAsync();
@@ -108,7 +126,7 @@ public sealed class PartedLoadTests
         }
     }
 
-    private ConfigPart<Rows> Part<TEntity>(Func<Rows, string, Rows> keep) =>
+    private ConfigPart<object, Rows> Part<TEntity>(Func<Rows, string, Rows> keep) =>
         new([typeof(TEntity)], async (_, rows, _) =>
         {
             if (failing == typeof(TEntity))

@@ -376,7 +376,6 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
         services.AddSingleton(notifier);
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<TelemetryLastValues>();
         services.AddActiveSourceSwitches(typedFeed);
         return services.BuildServiceProvider();

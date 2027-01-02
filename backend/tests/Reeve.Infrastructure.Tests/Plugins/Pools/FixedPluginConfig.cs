@@ -7,7 +7,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 internal sealed class FixedPluginConfig : IConfigView<PluginConfig>
 {
     public static PluginConfig Empty { get; } = new(
-        1,
         new PluginInstanceState(FrozenDictionary<Guid, PluginInstanceRowState>.Empty),
         new PluginPoolAssignmentState(FrozenDictionary<string, string>.Empty),
         new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),

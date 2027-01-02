@@ -10,9 +10,9 @@ namespace Reeve.Infrastructure.Security.Reconciling;
 public static class EgressConfigGroup
 {
     public static IServiceCollection AddEgressConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<List<EgressRow>, EgressAllowlistSnapshot>(
+        services.AddStatementConfigSnapshot<List<EgressRow>, EgressAllowlistSnapshot>(
             ConfigGroup.Egress,
-            (read, ct) => LoadAsync(read.Db, ct),
+            LoadAsync,
             sp =>
             {
                 var logger = sp.GetRequiredService<ILogger<EgressAllowlistSnapshot>>();

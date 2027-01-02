@@ -39,10 +39,10 @@ public sealed class HelperExpressionPreviewService : IHelperExpressionPreviewSer
         }
 
         var dependencies = dependencyWalker.DependenciesFromSource(expressionBody);
-        var referencedDeviceNames = HelperDependencyKeys.DeviceNames(dependencies);
+        var referencedDevices = HelperDependencyKeys.DeviceSegments(dependencies);
 
         var scope = await contextBuilder
-            .BuildAsync(helperResolver, referencedDeviceNames, expressionBody, cancellationToken)
+            .BuildAsync(helperResolver, referencedDevices, expressionBody, cancellationToken)
             .ConfigureAwait(false);
 
         try

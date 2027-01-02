@@ -32,18 +32,10 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<ReeveWorkflow.Core.Expressions.IExpressionDependencyWalker,
             ReeveWorkflow.Core.Expressions.ExpressionDependencyWalker>();
 
-        services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
-            new Reeve.Infrastructure.Helpers.DeviceNameChangeInterceptor(
-                () => sp.GetRequiredService<Reeve.Application.Helpers.IHelperDeviceRenameHandler>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Helpers.DeviceNameChangeInterceptor>>()));
-
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(
             _ => new Reeve.Infrastructure.Persistence.BuiltInAdministratorGuardInterceptor());
 
         services.AddHostedService<Reeve.Infrastructure.Helpers.HelperReevaluationDispatcher>();
-
-        services.AddSingleton<Reeve.Application.Helpers.IHelperDeviceRenameHandler,
-            Reeve.Infrastructure.Helpers.HelperDeviceRenameHandler>();
 
         services.AddScoped<Reeve.Application.Helpers.IHelperExpressionSchemaProvider,
             Reeve.Infrastructure.Helpers.HelperExpressionSchemaProvider>();

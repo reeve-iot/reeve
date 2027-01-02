@@ -17,20 +17,22 @@ namespace Reeve.Infrastructure.Tests.Helpers;
 
 public sealed class HelperReevaluationDispatcherTests
 {
+    private static readonly Guid Reported = Guid.Parse("77777777-0000-0000-0000-000000000001");
+    private static readonly Guid Unreported = Guid.Parse("77777777-0000-0000-0000-000000000002");
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 5, 21, 10, 0, 0, TimeSpan.Zero));
 
     [Fact]
-    public async Task Device_snapshot_requests_helpers_depending_on_named_key()
+    public async Task Device_snapshot_requests_helpers_depending_on_the_device()
     {
         var registry = new HelperGraphTestState();
         var helperId = Guid.NewGuid();
         var dependencies = (IReadOnlySet<string>)new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:kitchen:temperature",
+            $"device:{Reported:N}:temperature",
         };
         registry.SetDependencies(helperId, dependencies);
 
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         registry.Name(deviceId, "kitchen");
 
         var requests = new RecordingHelperRequests();
@@ -59,11 +61,11 @@ public sealed class HelperReevaluationDispatcherTests
         var helperId = Guid.NewGuid();
         registry.SetDependencies(helperId, new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:bedroom:temperature",
-            "device:bedroom:humidity",
+            $"device:{Reported:N}:temperature",
+            $"device:{Reported:N}:humidity",
         });
 
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         registry.Name(deviceId, "bedroom");
 
         var requests = new RecordingHelperRequests();
@@ -90,14 +92,14 @@ public sealed class HelperReevaluationDispatcherTests
         var helper2 = Guid.NewGuid();
         registry.SetDependencies(helper1, new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:living_room:lux",
+            $"device:{Reported:N}:lux",
         });
         registry.SetDependencies(helper2, new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:living_room:occupied",
+            $"device:{Reported:N}:occupied",
         });
 
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         registry.Name(deviceId, "living_room");
 
         var requests = new RecordingHelperRequests();
@@ -121,10 +123,10 @@ public sealed class HelperReevaluationDispatcherTests
         var registry = new HelperGraphTestState();
         registry.SetDependencies(Guid.NewGuid(), new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:kitchen:temperature",
+            $"device:{Unreported:N}:temperature",
         });
 
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         registry.Name(deviceId, "garage");
 
         var requests = new RecordingHelperRequests();
@@ -150,9 +152,9 @@ public sealed class HelperReevaluationDispatcherTests
         var registry = new HelperGraphTestState();
         registry.SetDependencies(Guid.NewGuid(), new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:kitchen_counter:temperature",
+            $"device:{Unreported:N}:temperature",
         });
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         registry.Name(deviceId, deviceName);
         var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
@@ -180,15 +182,15 @@ public sealed class HelperReevaluationDispatcherTests
     }
 
     [Fact]
-    public async Task A_device_not_named_in_the_current_generation_is_skipped_until_the_next_snapshot()
+    public async Task A_device_not_yet_in_the_current_generation_is_skipped_until_the_next_snapshot()
     {
         var registry = new HelperGraphTestState();
         var helperId = Guid.NewGuid();
         registry.SetDependencies(helperId, new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:kitchen:temperature",
+            $"device:{Reported:N}:temperature",
         });
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
         var dispatcher = BuildDispatcher(stateFeed, registry, requests);
@@ -211,7 +213,7 @@ public sealed class HelperReevaluationDispatcherTests
     public async Task A_snapshot_dispatches_nothing_before_the_configuration_is_loaded()
     {
         var registry = new HelperGraphTestState();
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
         var dispatcher = BuildDispatcher(stateFeed, registry, requests);
@@ -224,14 +226,12 @@ public sealed class HelperReevaluationDispatcherTests
     }
 
     [Fact]
-    public async Task A_renamed_device_dispatches_under_its_new_name_in_the_next_snapshot()
+    public async Task A_renamed_device_still_requests_the_helpers_that_read_it()
     {
         var registry = new HelperGraphTestState();
-        var kitchenHelper = Guid.NewGuid();
-        var pantryHelper = Guid.NewGuid();
-        registry.SetDependencies(kitchenHelper, new HashSet<string>(StringComparer.Ordinal) { "device:kitchen:temperature" });
-        registry.SetDependencies(pantryHelper, new HashSet<string>(StringComparer.Ordinal) { "device:pantry:temperature" });
-        var deviceId = Guid.NewGuid();
+        var helperId = Guid.NewGuid();
+        var deviceId = Reported;
+        registry.SetDependencies(helperId, [$"device:{Reported:N}:temperature"]);
         registry.Name(deviceId, "kitchen");
         var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
@@ -243,7 +243,7 @@ public sealed class HelperReevaluationDispatcherTests
         registry.Name(deviceId, "pantry");
         await stateFeed.PublishAsync(snapshot, CancellationToken.None);
 
-        requests.Requested.Should().Equal(kitchenHelper, pantryHelper);
+        requests.Requested.Should().Equal(helperId, helperId);
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
@@ -253,7 +253,7 @@ public sealed class HelperReevaluationDispatcherTests
         var registry = new HelperGraphTestState();
         registry.SetDependencies(Guid.NewGuid(), new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:kitchen:temperature",
+            $"device:{Reported:N}:temperature",
         });
 
         var unknownDeviceId = Guid.NewGuid();
@@ -344,47 +344,9 @@ public sealed class HelperReevaluationDispatcherTests
     }
 
     [Fact]
-    public async Task Helper_snapshot_for_attached_helper_uses_dotted_key_form()
-    {
-        var registry = new HelperGraphTestState();
-        var dependentId = Guid.NewGuid();
-        registry.SetDependencies(dependentId, new HashSet<string>(StringComparer.Ordinal)
-        {
-            "helper:kitchen:count_on",
-        });
-
-        var deviceId = Guid.NewGuid();
-        var changedHelperId = Guid.NewGuid();
-        registry.Name(deviceId, "kitchen");
-
-        var requests = new RecordingHelperRequests();
-        var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
-
-        await dispatcher.StartAsync(CancellationToken.None);
-
-        var stateJson =
-            "{\"SourceType\":\"helper\",\"SourceExternalId\":\"helper:" + changedHelperId.ToString("D") +
-            "\",\"PropertyKey\":\"value\",\"PreviousValue\":\"0\",\"NewValue\":\"1\"," +
-            "\"HelperName\":\"count_on\",\"AttachedToLogicalDeviceId\":\"" + deviceId.ToString("D") + "\"}";
-
-        await stateFeed.PublishAsync(
-            new DeviceStateSnapshot(
-                LogicalDeviceId: changedHelperId,
-                SourceId: HelperEventConstants.BuildSourceId(changedHelperId),
-                StateJson: stateJson,
-                CapturedAtUtc: _clock.UtcNow),
-            CancellationToken.None);
-
-        requests.Requested.Should().ContainSingle(id => id == dependentId);
-
-        await dispatcher.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
     public async Task A_device_report_requests_the_helpers_reading_the_device_by_id()
     {
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var helperId = Guid.NewGuid();
         var registry = new HelperGraphTestState();
         registry.SetDependencies(helperId, [$"device:{deviceId:N}:temperature"]);
@@ -434,7 +396,7 @@ public sealed class HelperReevaluationDispatcherTests
         var registry = new HelperGraphTestState();
         registry.SetDependencies(helperId, new HashSet<string>(StringComparer.Ordinal)
         {
-            "device:kitchen:temperature",
+            $"device:{Reported:N}:temperature",
         });
         registry.Name(deviceId, "kitchen");
         var requests = new RecordingHelperRequests();
@@ -455,7 +417,7 @@ public sealed class HelperReevaluationDispatcherTests
     public async Task A_late_device_report_requests_its_helpers_with_its_time()
     {
         var clock = new TestClock(FreshnessNow);
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var helperId = Guid.NewGuid();
         var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
@@ -498,7 +460,7 @@ public sealed class HelperReevaluationDispatcherTests
     public async Task Fresh_device_snapshot_within_ttl_recomputes()
     {
         var clock = new TestClock(FreshnessNow);
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var helperId = Guid.NewGuid();
         var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
@@ -517,7 +479,7 @@ public sealed class HelperReevaluationDispatcherTests
     public async Task Null_source_timestamp_recomputes_fail_open()
     {
         var clock = new TestClock(FreshnessNow);
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var helperId = Guid.NewGuid();
         var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
@@ -537,7 +499,7 @@ public sealed class HelperReevaluationDispatcherTests
     public async Task Future_dated_source_timestamp_recomputes_clock_skew_fail_open()
     {
         var clock = new TestClock(FreshnessNow);
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var helperId = Guid.NewGuid();
         var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
@@ -557,7 +519,7 @@ public sealed class HelperReevaluationDispatcherTests
     public async Task Disabled_ttl_never_gates_even_for_ancient_device_state()
     {
         var clock = new TestClock(FreshnessNow);
-        var deviceId = Guid.NewGuid();
+        var deviceId = Reported;
         var helperId = Guid.NewGuid();
         var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(
             deviceId, helperId, clock, new AutomationFreshnessOptions { StaleTtlSeconds = 0 });

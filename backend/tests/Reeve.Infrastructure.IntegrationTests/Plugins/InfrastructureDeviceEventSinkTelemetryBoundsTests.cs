@@ -178,7 +178,6 @@ public sealed class InfrastructureDeviceEventSinkTelemetryBoundsTests
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }

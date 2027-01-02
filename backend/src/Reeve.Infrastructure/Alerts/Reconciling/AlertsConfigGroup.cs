@@ -21,10 +21,19 @@ internal sealed record StoredAlerts(
 public static class AlertsConfigGroup
 {
     public static IServiceCollection AddAlertsConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<StoredAlerts, OpenAlertState>(
-            ConfigGroup.Alerts, (read, ct) => LoadAsync(read.Db, ct), (stored, _) => Build(stored));
+        services.AddConfigSnapshot<StoredAlerts, OpenAlertState>(ConfigGroup.Alerts, Parts, (stored, _) => Build(stored));
 
-    internal static async Task<StoredAlerts> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken)
+    private static ConfigParts<ReeveDbContext, StoredAlerts> Parts { get; } = new(
+        new StoredAlerts([], null, 0),
+        new([typeof(AlertRow), typeof(PluginInstance)], ReadAlertsAsync),
+        new(
+            [typeof(AlertSuppressionRow)],
+            async (db, rows, ct) => rows with { NextSnoozeEndUtc = await ReadNextSnoozeEndAsync(db, ct).ConfigureAwait(false) }));
+
+    internal static Task<StoredAlerts> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+        Parts.ReadAsync(db, null, null, cancellationToken);
+
+    private static async Task<StoredAlerts> ReadAlertsAsync(ReeveDbContext db, StoredAlerts rows, CancellationToken cancellationToken)
     {
         var startedAt = Stopwatch.GetTimestamp();
         var alerts = await db.AlertRows.AsNoTracking()
@@ -32,11 +41,13 @@ public static class AlertsConfigGroup
             .OrderBy(row => row.Fingerprint)
             .Select(row => new StoredAlert(row.Fingerprint, row.Kind, row.Active, row.State, row.ParametersJson, row.MetadataJson, row.Message))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var nextSnoozeEnd = await db.AlertSuppressions.AsNoTracking()
-            .Where(row => row.Mode == AlertSuppressionMode.Snoozed)
-            .MinAsync(row => row.UntilUtc, cancellationToken).ConfigureAwait(false);
-        return new StoredAlerts(alerts, nextSnoozeEnd, startedAt);
+        return rows with { Alerts = alerts, LoadStartedAt = startedAt };
     }
+
+    private static Task<DateTimeOffset?> ReadNextSnoozeEndAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+        db.AlertSuppressions.AsNoTracking()
+            .Where(row => row.Mode == AlertSuppressionMode.Snoozed)
+            .MinAsync(row => row.UntilUtc, cancellationToken);
 
     internal static OpenAlertState Build(StoredAlerts stored) => new(
         stored.Alerts.Select(row => new OpenAlert(

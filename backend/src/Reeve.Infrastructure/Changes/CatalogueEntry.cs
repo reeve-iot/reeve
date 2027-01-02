@@ -47,7 +47,9 @@ internal abstract record ColumnFilter(IReadOnlySet<string> Properties)
     public abstract bool Counts(string property);
 }
 
-internal sealed record GroupRule(ConfigGroup Group, IReadOnlyList<string> Properties);
+internal sealed record RowValue(string Column, string Value);
+
+internal sealed record GroupRule(ConfigGroup Group, IReadOnlyList<string> Properties, RowValue? Rows = null);
 
 internal sealed record KindRule(ChangeKind Kind, IdSource Id, ColumnFilter Columns);
 
@@ -65,6 +67,13 @@ internal sealed class EntryOf<TEntity>
     public EntryOf<TEntity> Group(ConfigGroup group, params Expression<Func<TEntity, object?>>[] properties)
     {
         groups.Add(new GroupRule(group, [.. properties.Select(NameOf)]));
+        return this;
+    }
+
+    public EntryOf<TEntity> GroupOfRows(
+        ConfigGroup group, Expression<Func<TEntity, object?>> column, string value, params Expression<Func<TEntity, object?>>[] properties)
+    {
+        groups.Add(new GroupRule(group, [.. properties.Select(NameOf)], new RowValue(NameOf(column), value)));
         return this;
     }
 

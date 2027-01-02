@@ -297,7 +297,6 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<PluginDeviceRuntimeService>();
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddScoped<IPluginDeviceRuntimeService>(sp =>
             new CountingRuntimeService(sp.GetRequiredService<PluginDeviceRuntimeService>(), healthCalls));
         services.AddSingleton<TelemetryLastValues>();

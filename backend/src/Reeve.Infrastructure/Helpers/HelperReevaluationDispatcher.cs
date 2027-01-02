@@ -83,8 +83,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         {
             return;
         }
-        Request(affectedHelpers, HelperTriggerSource.Device, graph.DeviceNameOf(snapshot.LogicalDeviceId) ?? snapshot.LogicalDeviceId.ToString(),
-            input);
+        Request(affectedHelpers, HelperTriggerSource.Device, snapshot.LogicalDeviceId.ToString(), input);
     }
 
     private void DispatchForHelper(DeviceStateSnapshot snapshot, HelperGraph graph, ChangedHelperInput input)
@@ -98,26 +97,13 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         }
 
         var standaloneKey = $"helper:{helperName}";
-        var attachedDeviceName = envelope?.AttachedToLogicalDeviceId is { } attachedId
-            ? graph.DeviceNameOf(attachedId)
-            : null;
-        var attachedKey = attachedDeviceName != null
-            ? $"helper:{attachedDeviceName}:{helperName}"
-            : null;
-
         IReadOnlySet<Guid> affectedHelpers = graph.DependentsOfKey(standaloneKey);
-        if (attachedKey != null)
-            affectedHelpers = UnionSets(affectedHelpers, graph.DependentsOfKey(attachedKey));
         if (Guid.TryParse(snapshot.SourceId.AsSpan(HelperEventConstants.SourceIdPrefix.Length), out var changedHelperId))
             affectedHelpers = UnionSets(affectedHelpers, graph.DependentsOfHelper(changedHelperId));
         if (affectedHelpers.Count == 0)
             return;
 
-        Request(
-            affectedHelpers,
-            HelperTriggerSource.Helper,
-            attachedKey != null ? $"{standaloneKey} | {attachedKey}" : standaloneKey,
-            input);
+        Request(affectedHelpers, HelperTriggerSource.Helper, standaloneKey, input);
     }
 
     private void Request(IReadOnlySet<Guid> affectedHelpers, string triggerSource, string lookupDescription, ChangedHelperInput input)

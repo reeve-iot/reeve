@@ -178,8 +178,6 @@ the token's scope, answers 404 on both routes. A merge or a model collapse drops
 ### How a name is written
 
 - Names change only through change tracking ([constraints](constraints.md#device-names-change-only-through-change-tracking)).
-  One EF interceptor validates every rename the save makes and wakes the helpers a committed rename broke, so a new write
-  site cannot forget either. The interceptor that announces configuration changes is registered after it.
 - Device names have one writer. A metadata form that also carried the name would revert a rename behind a success
   response.
 - Per-capability friendly names and critical-capability keys must hold no control characters and fit their column, so a bad

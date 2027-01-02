@@ -77,7 +77,8 @@ public sealed class HelperExpressionPreviewProbeTests : IAsyncLifetime
 
         result.RootElement.GetProperty("ok").GetBoolean().Should().BeFalse();
         result.RootElement.GetProperty("error").GetProperty("message").GetString()
-            .Should().NotBeNullOrWhiteSpace("the editor shows this text verbatim");
+            .Should().NotBeNullOrWhiteSpace("the editor shows this text verbatim")
+            .And.NotContain("No device is named", "a syntax error is reported before a name");
     }
 
     [Fact]
@@ -86,7 +87,8 @@ public sealed class HelperExpressionPreviewProbeTests : IAsyncLifetime
         var result = await HelperPreviewAsync("${device.nonexistent.sensor.temperature} > 22");
 
         result.RootElement.GetProperty("ok").GetBoolean().Should().BeFalse();
-        result.RootElement.GetProperty("error").GetProperty("message").GetString().Should().NotBeNullOrWhiteSpace();
+        result.RootElement.GetProperty("error").GetProperty("message").GetString()
+            .Should().Be("No device is named 'nonexistent'.");
     }
 
     [Fact]

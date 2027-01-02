@@ -110,7 +110,6 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<IOnboardingCorrelationService>(_ => started!.Correlation);
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton<IActiveSourceSwitches, RecordingSourceSwitches>();

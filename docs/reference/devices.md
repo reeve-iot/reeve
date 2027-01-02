@@ -157,13 +157,13 @@ The merge points the merged-away device's references at the target before removi
 
 Collisions are not merged. When the target already has an action for the same capability in a scene, its action stays and the other is deleted. A helper whose name the target already uses is deleted with the merged-away device, and references to it then show as missing. Both are logged at `Information`. Merging is refused (`409`) while both devices feed a utility meter from the same property, because totals would count the series twice. The refusal names both meters and stays even when one meter is excluded from calculations.
 
-Not carried over: grants, time windows, cloud exposure, presence binding and a baby-monitor camera set on the merged-away device. The target's own settings stand. Helper expressions that hold the merged-away device's id take the target's ([names and ids](helpers.md#names-and-ids)). Expressions and helper paths that address it by name (`${device.<name>...}`) stop resolving until edited.
+Not carried over: grants, time windows, cloud exposure, presence binding and a baby-monitor camera set on the merged-away device. The target's own settings stand. Helper expressions that hold the merged-away device's id take the target's ([names and ids](helpers.md#names-and-ids)).
 
 Detaching a source keeps the original logical device id on the remainder. The detached source becomes a new logical device that inherits the per-user access overrides and time windows.
 
 ### Names
 
-A logical device's name follows its primary source's reported name until someone renames it. After a rename, discovery never changes the name again. Only discovery moves the name, so promoting, reordering or detaching a source takes effect at the next discovery, and failover never does. A name that only repeats the source's identifier is never recorded. A discovery that moves the name wakes the helpers that address the device by its old name, and they [raise an alert](helpers.md#references-that-cannot-be-found).
+A logical device's name follows its primary source's reported name until someone renames it. After a rename, discovery never changes the name again. Only discovery moves the name, so promoting, reordering or detaching a source takes effect at the next discovery, and failover never does. A name that only repeats the source's identifier is never recorded.
 
 ### Health and freshness
 
@@ -312,7 +312,7 @@ A discovery or redescribe report can declare that a source replaces older ones, 
 
 A whole-device replacement carries its `*.isOn` toggle and channel labels onto the channel. A mapping the new descriptor cannot hold is dropped and logged, but its source is still replaced. Each replaced source records a `source-removed` event, a device left with no source is retired, and the new device records one `collapse` event. History stays on the retired devices.
 
-A reference moves only when every key it is used with moves; otherwise it stays and gets `device.replaced`. Published workflow versions, wired ports, sub-workflow arguments, blueprint bindings, helper expressions, utility meters, presence devices, tiles, favourites, baby-monitor profiles, merge suggestions and chart series are not rewritten. A meter or profile on a retired device gets `device.replaced`. A helper expression that reads a retired device, by name or by id, raises the alert [`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found).
+A reference moves only when every key it is used with moves; otherwise it stays and gets `device.replaced`. Published workflow versions, wired ports, sub-workflow arguments, blueprint bindings, helper expressions, utility meters, presence devices, tiles, favourites, baby-monitor profiles, merge suggestions and chart series are not rewritten. A meter or profile on a retired device gets `device.replaced`. A helper expression that reads a retired device raises the alert [`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found).
 
 When a report both collapses sources and changes the reporting source's device type, the re-home commits first and the collapse is queued as a `collapse` job that runs in a second transaction. A job that keeps failing retries with backoff. From the fifth attempt (`CollapseStuckAlerts.Threshold`) it raises the Error alert `device.collapse_stuck` on the plugin instance, naming the owning device, the replaced devices and the last error. While it is stuck the plugin already reports the collapsed device, so triggers and commands on the replaced ones stop working. The alert clears when the job completes, or when its source or instance is removed.
 

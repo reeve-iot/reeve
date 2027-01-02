@@ -19,7 +19,7 @@ internal static class MatterBridgeStateLoader
 
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
-    internal static ConfigParts<MatterBridgeRows> Parts { get; } = new(
+    internal static ConfigParts<ReeveDbContext, MatterBridgeRows> Parts { get; } = new(
         new MatterBridgeRows(null, [], []),
         new([typeof(IntegrationSetting)], async (db, rows, ct) => rows with { Options = await ReadOptionsAsync(db, ct).ConfigureAwait(false) }),
         new([typeof(DeviceCloudExposure)], async (db, rows, ct) => rows with { Devices = await ReadDevicesAsync(db, ct).ConfigureAwait(false) }),

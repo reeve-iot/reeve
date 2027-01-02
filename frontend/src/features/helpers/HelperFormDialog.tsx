@@ -306,7 +306,7 @@ export function HelperFormDialog({
         error: result.error
           ? {
               message: named.text(result.error.message),
-              position: result.error.position ?? 0,
+              position: result.error.position,
               suggestion: result.error.suggestion,
             }
           : null,

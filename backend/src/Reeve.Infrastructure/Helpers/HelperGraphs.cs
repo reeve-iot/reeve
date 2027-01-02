@@ -52,9 +52,8 @@ public sealed class HelperGraphs
         var previousCycles = previous?.Cycles ?? [];
         foreach (var cycle in graph.Cycles)
         {
-            var signature = string.Join("|", cycle.NodeKeys.Order(StringComparer.Ordinal));
-            if (previousCycles.Any(old => string.Equals(signature, string.Join("|", old.NodeKeys.Order(StringComparer.Ordinal)), StringComparison.Ordinal))) continue;
-            logger.LogWarning("Helper dependency cycle detected: {Cycle}", signature);
+            if (previousCycles.Any(old => string.Equals(cycle.Signature, old.Signature, StringComparison.Ordinal))) continue;
+            logger.LogWarning("Helper dependency cycle detected: {Cycle}", string.Join("|", cycle.NodeKeys));
         }
         var released = previousCycles.SelectMany(cycle => cycle.HelperIds)
             .Where(id => !graph.IsCycleMember(id) && graph.ContainsHelper(id));

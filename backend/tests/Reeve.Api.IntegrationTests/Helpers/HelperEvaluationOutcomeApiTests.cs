@@ -64,38 +64,27 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         deviceId.Should().NotBeEmpty();
     }
 
-    [Theory]
-    [InlineData(RenameEndpoint.LogicalDeviceName)]
-    [InlineData(RenameEndpoint.DeviceMetadata)]
-    public async Task Renaming_a_referenced_device_makes_the_broken_reference_visible(RenameEndpoint endpoint)
+    [Fact]
+    public async Task Removing_a_referenced_device_makes_the_broken_reference_visible()
     {
         var deviceId = await CreateTemperatureSensorAsync("kitchen", 25.0);
         var helper = await CreateExpressionHelperAsync("warm", "${device.kitchen.sensor.temperature} > 22", "Boolean");
 
         var healthy = await WaitForHelperAsync(helper.Id, h => h.ValueJson.Trim() == "true");
-        healthy.Should().NotBeNull("the helper must be healthy before the rename breaks it");
+        healthy.Should().NotBeNull("the helper must be healthy before the removal breaks it");
 
         _factory.Clock.UtcNow = _factory.Clock.UtcNow.AddMinutes(1);
 
-        var rename = endpoint == RenameEndpoint.LogicalDeviceName
-            ? await _client.PutAsJsonAsync(
-                $"api/logical-devices/{deviceId}/name",
-                new RenameLogicalDeviceRequest("kitchen_sensor"))
-            : await _client.PutAsJsonAsync(
-                $"api/devices/{deviceId}/metadata",
-                new UpdateDeviceMetadataRequest("kitchen_sensor"));
-        rename.IsSuccessStatusCode.Should().BeTrue(
-            "the {0} endpoint answered {1}", endpoint, rename.StatusCode);
+        var removal = await _client.DeleteAsync($"api/logical-devices/{deviceId}");
+        removal.IsSuccessStatusCode.Should().BeTrue("the removal answered {0}", removal.StatusCode);
 
         var broken = await WaitForHelperAsync(
             helper.Id,
             h => h.LastEvaluationStatus == nameof(HelperEvaluationStatus.UnresolvedReference));
 
-        broken.Should().NotBeNull(
-            "renaming the only referenced device must be reported, not swallowed");
-        broken!.LastEvaluationDetail.Should().Contain("device.kitchen.sensor.temperature",
+        broken.Should().NotBeNull("removing the only referenced device must be reported, not swallowed");
+        broken!.LastEvaluationDetail.Should().Contain($"device.{deviceId:N}.sensor.temperature",
             "the operator needs to be told WHICH reference stopped resolving");
-
         broken.ValueJson.Trim().Should().Be("true",
             "a null result deliberately does not overwrite the stored value — which is exactly why the "
             + "failure has to be reported some other way");
@@ -273,12 +262,6 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         response.IsSuccessStatusCode.Should().BeTrue("preview answered {0}: {1}", response.StatusCode, body);
         using var document = JsonDocument.Parse(body);
         return document.RootElement.Clone();
-    }
-
-    public enum RenameEndpoint
-    {
-        LogicalDeviceName,
-        DeviceMetadata,
     }
 
     private async Task<Guid> CreateTemperatureSensorAsync(string friendlyName, double celsius)

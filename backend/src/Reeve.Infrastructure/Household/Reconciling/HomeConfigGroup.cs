@@ -13,8 +13,7 @@ public static class HomeConfigGroup
     internal static readonly HomeConfig Unset = new(string.Empty, null, null, 100, "Etc/UTC", null, null);
 
     public static IServiceCollection AddHomeConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<HomeConfig, HomeConfig>(
-            ConfigGroup.Home, (read, ct) => LoadAsync(read.Db, ct), (home, _) => home);
+        services.AddStatementConfigSnapshot<HomeConfig, HomeConfig>(ConfigGroup.Home, LoadAsync, (home, _) => home);
 
     internal static async Task<HomeConfig> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
         await db.Homes.AsNoTracking()

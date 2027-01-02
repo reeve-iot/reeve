@@ -68,7 +68,7 @@ internal static class HelperDeviceNamespaces
         var scope = HelperEvaluationContextBuilder.TypingScope(
             new Dictionary<HelperPath, NamespacePathCheckAnswer>(), readings);
         return ExpressionTyper.Type(expression, scope).Tree is not null
-            && HelperDependencyKeys.DeviceNames(ExpressionDependencyWalker.Instance.DependenciesFromSource(expression))
+            && HelperDependencyKeys.DeviceSegments(ExpressionDependencyWalker.Instance.DependenciesFromSource(expression))
                 .SetEquals([deviceName]);
     }
 

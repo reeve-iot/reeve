@@ -768,7 +768,7 @@ excludes `IsDatabaseFault`, so an outage does not read as a domain refusal.
 
 A logical device is renamed or deleted by loading it and calling `SaveChanges`. That rules out a bulk
 `ExecuteUpdate`/`ExecuteDelete` on the set and raw SQL that updates, deletes from or truncates `logical_devices`.
-A rename wakes the dependents that reference `${device.<oldName>.*}`. A logical device is hard-deleted only through
+The copies of the devices and the open screens learn of a rename from that save. A logical device is hard-deleted only through
 `LogicalDeviceRemoval`.
 
 ### Backup is the infrastructure's job
@@ -1105,7 +1105,7 @@ Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConf
 - A state is immutable and replaced as a whole. Two reads of a view can answer different states, so an action that needs one consistent state reads it once and passes the object on. States of different groups are not in step with each other.
 - `Changed` is raised after another state was installed, the first one included, and not when a reload found equal rows. Its handlers only signal or swap a reference. Work that follows a change is a reaction registered with `AddConfigReaction`: it covers every key of the state, never only the changed ones, is safe to repeat and throws when it did not finish, so that it runs again.
 - A component built from several states takes each once at the start of a build, runs one build at a time and builds again after `Changed` of any of them.
-- A loader reads only the context it is given, so that every row of a group comes from one database snapshot.
+- A loader reads only the context it is given, so that a full load of a group comes from one database snapshot. After a reload of one part, its rows can be newer than the parts that were kept, until the next reload, so the code that builds a state tolerates a row whose partner is missing.
 
 ### A configuration write waits only for the replica that took it
 

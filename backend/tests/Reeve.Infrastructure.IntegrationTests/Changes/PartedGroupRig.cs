@@ -14,10 +14,10 @@ internal sealed class PartedGroupRig<TRows> : IAsyncDisposable
     private static readonly JsonSerializerOptions Compared = new() { IncludeFields = true };
 
     private readonly ConfigGroup group;
-    private readonly ConfigParts<TRows> parts;
+    private readonly ConfigParts<ReeveDbContext, TRows> parts;
     private readonly List<ChangeSet> announced = [];
 
-    public PartedGroupRig(ConfigGroup group, ConfigParts<TRows> parts)
+    public PartedGroupRig(ConfigGroup group, ConfigParts<ReeveDbContext, TRows> parts)
     {
         this.group = group;
         this.parts = parts;

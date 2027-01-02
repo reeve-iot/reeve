@@ -90,10 +90,10 @@ internal sealed partial class HelperEvaluator : IHelperEvaluator
         }
 
         var depKeys = ExpressionDependencyWalker.Instance.DependenciesFromSource(helper.ExpressionBody!);
-        var referencedDeviceNames = HelperDependencyKeys.DeviceNames(depKeys);
+        var referencedDevices = HelperDependencyKeys.DeviceSegments(depKeys);
 
         var expressionScope = await _contextBuilder
-            .BuildAsync(_resolvers.ForPass(), referencedDeviceNames, helper.ExpressionBody!, cancellationToken);
+            .BuildAsync(_resolvers.ForPass(), referencedDevices, helper.ExpressionBody!, cancellationToken);
         var outcome = await EvaluateInScopeAsync(helper, declared, expressionScope, depKeys, cancellationToken);
         return outcome with { FreshDevices = expressionScope.FreshDevices };
     }

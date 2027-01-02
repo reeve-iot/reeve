@@ -4,7 +4,10 @@ using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.BusinessEvents;
+using Reeve.Infrastructure.Cameras.MediaPlane;
+using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -79,7 +82,7 @@ internal sealed partial class ChangeCatalogue
             .Owner(ChangeKind.Scene, e => e.SceneId),
         For<Helper>()
             .Group(
-                ConfigGroup.Helpers, e => e.Name, e => e.AttachedToLogicalDeviceId, e => e.ExpressionBody,
+                ConfigGroup.Helpers, e => e.Name, e => e.DisplayName, e => e.AttachedToLogicalDeviceId, e => e.ExpressionBody,
                 e => e.EvaluationDebounceMs, e => e.Type, e => e.ResultType, e => e.ConfigJson)
             .Own(
                 ChangeKind.Helper, e => e.ValueJson, e => e.ValueVersion, e => e.UpdatedAtUtc, e => e.LastEvaluationStatus,
@@ -273,9 +276,9 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.Egress, e => e.Kind, e => e.Pattern, e => e.Enabled)
             .Own(ChangeKind.Egress),
         For<IntegrationSetting>()
-            .Group(ConfigGroup.Matter, e => e.ValueJson)
-            .Group(ConfigGroup.SignIn, e => e.ValueJson)
-            .Group(ConfigGroup.MediaPlane, e => e.ValueJson)
+            .GroupOfRows(ConfigGroup.Matter, e => e.IntegrationKey, MatterBridgeWellKnownIds.SettingsKey, e => e.ValueJson)
+            .GroupOfRows(ConfigGroup.SignIn, e => e.IntegrationKey, SignInConfigGroup.IntegrationKey, e => e.ValueJson)
+            .GroupOfRows(ConfigGroup.MediaPlane, e => e.IntegrationKey, MediaPlaneSwitches.SettingsKey, e => e.ValueJson)
             .Own(ChangeKind.Setting, e => e.UpdatedAtUtc),
         For<RuntimeSettingsEntity>()
             .Group(ConfigGroup.Workloads, e => e.Value)

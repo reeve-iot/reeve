@@ -10,9 +10,9 @@ public sealed record DeliveryState(bool Pending);
 public static class DeliveriesConfigGroup
 {
     public static IServiceCollection AddDeliveriesConfigGroup(this IServiceCollection services) =>
-        services.AddConfigSnapshot<DeliveryState, DeliveryState>(
+        services.AddStatementConfigSnapshot<DeliveryState, DeliveryState>(
             ConfigGroup.Deliveries,
-            async (read, ct) => new DeliveryState(
-                await read.Db.AlertDeliveryOutbox.AnyAsync(row => row.State == "Pending", ct).ConfigureAwait(false)),
+            async (db, ct) => new DeliveryState(
+                await db.AlertDeliveryOutbox.AnyAsync(row => row.State == "Pending", ct).ConfigureAwait(false)),
             (stored, _) => stored);
 }

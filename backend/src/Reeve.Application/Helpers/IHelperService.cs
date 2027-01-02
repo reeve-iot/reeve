@@ -37,6 +37,48 @@ public abstract record HelperExpressionReads
     public sealed record UnknownId : HelperExpressionReads;
 }
 
+public delegate Task<IReadOnlySet<Guid>> HelperDeviceVisibility(
+    IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken);
+
+public enum HelperNameFault
+{
+    None,
+    Several,
+}
+
+public sealed record HelperNamedReference(string Device, string? Helper);
+
+public abstract record HelperExpressionStorage
+{
+    private HelperExpressionStorage()
+    {
+    }
+
+    public sealed record Stored(string Body, IReadOnlyList<HelperReplacedText>? Replaced = null) : HelperExpressionStorage
+    {
+        public int TypedPosition(int storedPosition)
+        {
+            var shift = 0;
+            foreach (var replaced in Replaced ?? [])
+            {
+                var storedStart = replaced.Start + shift;
+                if (storedPosition < storedStart)
+                    break;
+                if (storedPosition < storedStart + replaced.StoredLength)
+                    return replaced.Start;
+                shift += replaced.StoredLength - replaced.TypedLength;
+            }
+
+            return storedPosition - shift;
+        }
+    }
+
+    public sealed record Refused(HelperNamedReference Reference, HelperNameFault Fault, int? Position = null)
+        : HelperExpressionStorage;
+}
+
+public sealed record HelperReplacedText(int Start, int TypedLength, int StoredLength);
+
 public interface IHelperService
 {
     Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken);
@@ -54,6 +96,9 @@ public interface IHelperService
     Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken);
 
     Task<HelperValueChange> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken);
+
+    Task<HelperExpressionStorage> StoreExpressionAsync(
+        string expressionBody, HelperDeviceVisibility visible, CancellationToken cancellationToken);
 
     Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken);
 }

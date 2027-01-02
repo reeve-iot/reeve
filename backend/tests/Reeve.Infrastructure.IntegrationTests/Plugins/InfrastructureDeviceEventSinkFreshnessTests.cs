@@ -304,7 +304,6 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
         services.AddSingleton(notifier);
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }

@@ -6,10 +6,8 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
-using Reeve.Application.Helpers;
 using Reeve.Contracts.Devices;
 using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 
@@ -21,16 +19,12 @@ public sealed class LogicalDeviceNameFollowingTests
     private readonly DateTimeOffset _now = new(2026, 9, 23, 12, 0, 0, TimeSpan.Zero);
     private readonly TestClock _clock;
     private readonly Guid _pluginInstanceId = Guid.NewGuid();
-    private readonly IHelperDeviceRenameHandler _helperRenames = Substitute.For<IHelperDeviceRenameHandler>();
-    private readonly DeviceNameChangeInterceptor _nameChanges;
     private readonly ICurrentUserAccessor _currentUserAccessor = Substitute.For<ICurrentUserAccessor>();
     private readonly IAuthorizationService _authorizationService = Substitute.For<IAuthorizationService>();
 
     public LogicalDeviceNameFollowingTests()
     {
         _clock = new TestClock(_now);
-        _nameChanges = new DeviceNameChangeInterceptor(() => _helperRenames,
-            NullLogger<DeviceNameChangeInterceptor>.Instance);
         _currentUserAccessor.UserId.Returns(Guid.NewGuid());
         _currentUserAccessor.Principal.Returns((ClaimsPrincipal?)null);
         _authorizationService.GetEffectiveDeviceAccessAsync(Arg.Any<Guid>(), Arg.Any<Guid>())
@@ -43,7 +37,7 @@ public sealed class LogicalDeviceNameFollowingTests
     public async Task A_never_renamed_device_takes_the_name_a_later_discovery_reports()
     {
         var dbName = nameof(A_never_renamed_device_takes_the_name_a_later_discovery_reports);
-        using var dbContext = TestDbContextFactory.Create(dbName, interceptors: [_nameChanges]);
+        using var dbContext = TestDbContextFactory.Create(dbName);
         dbContext.SeedPluginInstance(_pluginInstanceId);
 
         var created = await DiscoverAsync(dbContext, "bridge-endpoint-3", "Reeve");
@@ -53,7 +47,6 @@ public sealed class LogicalDeviceNameFollowingTests
         using var fresh = TestDbContextFactory.Create(dbName, ensureFresh: false);
         var device = await fresh.LogicalDevices.AsNoTracking().SingleAsync(d => d.Id == created.LogicalDeviceId);
         device.FriendlyName.Should().Be("Kitchen lamp");
-        _helperRenames.Received(1).OnDeviceRenamed("Reeve", "Kitchen lamp");
     }
 
     [Fact]
@@ -81,7 +74,7 @@ public sealed class LogicalDeviceNameFollowingTests
     public async Task A_discovery_without_a_real_name_leaves_a_following_device_named(string name, bool isFallback)
     {
         var dbName = nameof(A_discovery_without_a_real_name_leaves_a_following_device_named) + (isFallback ? "_fallback" : "_address");
-        using var dbContext = TestDbContextFactory.Create(dbName, interceptors: [_nameChanges]);
+        using var dbContext = TestDbContextFactory.Create(dbName);
         dbContext.SeedPluginInstance(_pluginInstanceId);
 
         var created = await DiscoverAsync(dbContext, "a4:c1:38:00:11:22", "Kitchen thermometer", sourceKey: "ble/a4c138001122");
@@ -93,7 +86,6 @@ public sealed class LogicalDeviceNameFollowingTests
             .FriendlyName.Should().Be("Kitchen thermometer");
         (await fresh.DeviceSources.AsNoTracking().SingleAsync(s => s.Id == created.DeviceSourceId))
             .ReportedName.Should().Be("Kitchen thermometer");
-        _helperRenames.DidNotReceiveWithAnyArgs().OnDeviceRenamed(default, default);
     }
 
     [Fact]
@@ -113,10 +105,10 @@ public sealed class LogicalDeviceNameFollowingTests
     }
 
     [Fact]
-    public async Task A_promoted_source_names_a_never_renamed_device_at_the_next_discovery_and_wakes_its_helpers()
+    public async Task A_promoted_source_names_a_never_renamed_device_at_the_next_discovery()
     {
-        var dbName = nameof(A_promoted_source_names_a_never_renamed_device_at_the_next_discovery_and_wakes_its_helpers);
-        using var dbContext = TestDbContextFactory.Create(dbName, interceptors: [_nameChanges]);
+        var dbName = nameof(A_promoted_source_names_a_never_renamed_device_at_the_next_discovery);
+        using var dbContext = TestDbContextFactory.Create(dbName);
         dbContext.SeedPluginInstance(_pluginInstanceId);
         var primary = await DiscoverAsync(dbContext, "hue-ceiling", "Hue ceiling");
         var standby = await DiscoverAsync(dbContext, "zigbee-ceiling", "Zigbee ceiling");
@@ -132,7 +124,6 @@ public sealed class LogicalDeviceNameFollowingTests
         using var fresh = TestDbContextFactory.Create(dbName, ensureFresh: false);
         (await fresh.LogicalDevices.AsNoTracking().SingleAsync(d => d.Id == primary.LogicalDeviceId))
             .FriendlyName.Should().Be("Zigbee ceiling");
-        _helperRenames.Received(1).OnDeviceRenamed("Hue ceiling", "Zigbee ceiling");
     }
 
     private Task<PluginDeviceRuntimeResolution> DiscoverAsync(

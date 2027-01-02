@@ -477,8 +477,7 @@ Helpers are named, persistent automation state that is not a device: boolean, nu
 expression-derived. A helper is standalone or attached to a logical device, and expressions can address it. Helper writes
 travel as synthetic device events, so ordinary state-change triggers can fire on them.
 
-An expression-derived helper declares its result type when created and is event-driven and debounced. A save or device
-rename that would make the dependency graph cyclic is rejected. If a cycle exists anyway, its members pause until it is
+An expression-derived helper declares its result type when created and is event-driven and debounced. A save that would make the dependency graph cyclic is rejected. If a cycle exists anyway, its members pause until it is
 broken.
 
 A helper's type can be changed when every workflow version that reads or writes it, including versions pinned by

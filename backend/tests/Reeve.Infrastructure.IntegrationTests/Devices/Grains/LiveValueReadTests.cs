@@ -61,14 +61,15 @@ public sealed class LiveValueReadTests(LiveDeviceWorld world) : IClassFixture<Li
         var device = await SeedAsync(name, """{"watts":1}""");
         await using var services = Services();
         var builder = Builder(services, device, name);
-        var brightness = $"${{device.{name}.light.brightness}}";
-        var watts = $"jsonPath(${{deviceRaw.{name}}}, \"$.watts\", \"Number\")";
-        await EvaluateAsync(builder, name, brightness);
+        var id = device.DeviceId.ToString("N");
+        var brightness = $"${{device.{id}.light.brightness}}";
+        var watts = $"jsonPath(${{deviceRaw.{id}}}, \"$.watts\", \"Number\")";
+        await EvaluateAsync(builder, id, brightness);
         await world.ReportAsync(device, TestLamps.Light(brightness: 65), """{"watts":42}""");
         var before = world.Commands.Count;
 
-        var typed = await EvaluateAsync(builder, name, brightness);
-        var raw = await EvaluateAsync(builder, name, watts);
+        var typed = await EvaluateAsync(builder, id, brightness);
+        var raw = await EvaluateAsync(builder, id, watts);
 
         world.Commands.Count.Should().Be(before);
         Convert.ToDouble(typed).Should().Be(65);
@@ -84,16 +85,16 @@ public sealed class LiveValueReadTests(LiveDeviceWorld world) : IClassFixture<Li
         var builder = Builder(services, device, name);
 
         await world.ReportAsync(device, TestLamps.Light(brightness: 65), reportedAtUtc: world.Clock.UtcNow.AddMinutes(-10));
-        var late = await FreshDevicesAsync(builder, name);
+        var late = await FreshDevicesAsync(builder, device.DeviceId.ToString("N"));
         await world.ReportAsync(device, TestLamps.Light(brightness: 70), reportedAtUtc: world.Clock.UtcNow);
-        var fresh = await FreshDevicesAsync(builder, name);
+        var fresh = await FreshDevicesAsync(builder, device.DeviceId.ToString("N"));
 
         late.Should().BeEmpty();
         fresh.Should().Equal(device.DeviceId);
     }
 
-    private static async Task<IReadOnlySet<Guid>> FreshDevicesAsync(HelperEvaluationContextBuilder builder, string name) =>
-        (await builder.BuildAsync(null, new HashSet<string> { name }, $"${{device.{name}.light.brightness}}", CancellationToken.None)).FreshDevices;
+    private static async Task<IReadOnlySet<Guid>> FreshDevicesAsync(HelperEvaluationContextBuilder builder, string id) =>
+        (await builder.BuildAsync(null, new HashSet<string> { id }, $"${{device.{id}.light.brightness}}", CancellationToken.None)).FreshDevices;
 
     private HelperEvaluationContextBuilder Builder(ServiceProvider services, SeededDevice device, string name)
     {
@@ -108,9 +109,9 @@ public sealed class LiveValueReadTests(LiveDeviceWorld world) : IClassFixture<Li
             Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()));
     }
 
-    private static async Task<object?> EvaluateAsync(HelperEvaluationContextBuilder builder, string name, string body)
+    private static async Task<object?> EvaluateAsync(HelperEvaluationContextBuilder builder, string id, string body)
     {
-        var scope = await builder.BuildAsync(null, new HashSet<string> { name }, body, CancellationToken.None);
+        var scope = await builder.BuildAsync(null, new HashSet<string> { id }, body, CancellationToken.None);
         var typed = ExpressionTyper.Type(body, scope.Typing);
         typed.Tree.Should().NotBeNull();
         return TypedExpressionEvaluator.Evaluate(typed.Tree!, await scope.EvaluationAsync(typed.Tree!, CancellationToken.None));
