@@ -103,7 +103,7 @@ public sealed class ModelFindingSaveScanTests
         await db.SaveChangesAsync();
         var revalidator = NewRevalidator(db);
 
-        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Passthrough, eventId, null, CancellationToken.None);
+        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, eventId, null, CancellationToken.None);
 
         var renumbered = (await OpenFindings(db)).Should().ContainSingle().Which;
         renumbered.Code.Should().Be("device.channel.renumbered");
@@ -244,7 +244,7 @@ public sealed class ModelFindingSaveScanTests
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, device, sourceId, "capabilities-changed", "Breaking", null, null, deltas, Now));
         await db.SaveChangesAsync();
 
-        await NewRevalidator(db).RevalidateDeviceAsync(device, RevalidationMode.Passthrough, eventId, null, CancellationToken.None);
+        await NewRevalidator(db).RevalidateDeviceAsync(device, RevalidationMode.Structural, eventId, null, CancellationToken.None);
 
         (await OpenFindings(db)).Should().ContainSingle().Which.Message.Should()
             .StartWith("Channel 2 of device").And.EndWith("was replaced.");
@@ -333,7 +333,7 @@ public sealed class ModelFindingSaveScanTests
         };
         var service = NewService(db);
 
-        await new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
+        await new TestScan(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.References)), null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
         foreach (var (id, answer) in expected)
             AutomationRun.RunsNow(await db.StoredAutomationAsync(id)).Should().Be(!answer.Blocked, "the scan holds exactly the blocked ones");
@@ -408,7 +408,7 @@ public sealed class ModelFindingSaveScanTests
         held.SetEnabled(true, Now);
         await enableDb.SaveChangesAsync();
 
-        var scan = new EfDeviceModelFindingStore(scanDb, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
+        var scan = new TestScan(scanDb, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.References)), null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
 
         (await Task.WhenAny(scan, Task.Delay(TimeSpan.FromMilliseconds(500)))).Should().NotBeSameAs(scan, "the scan queues on the row the enable holds");
@@ -464,68 +464,6 @@ public sealed class ModelFindingSaveScanTests
         AutomationRun.RunsNow(await db.StoredAutomationAsync(automation.Id)).Should().BeTrue();
     }
 
-    private sealed class FailingSecondSave : SaveChangesInterceptor
-    {
-        private int saves;
-        public bool Armed { get; set; }
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
-            InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            Armed && Interlocked.Increment(ref saves) == 2 ? throw new InvalidOperationException("sync save failed")
-                : ValueTask.FromResult(result);
-    }
-
-    private sealed class FailingCommit : DbTransactionInterceptor
-    {
-        public bool Armed { get; set; }
-
-        public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
-            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
-            Armed ? throw new InvalidOperationException("commit failed") : ValueTask.FromResult(result);
-    }
-
-    [Theory]
-    [InlineData("automation-sync")]
-    [InlineData("commit")]
-    public async Task A_failure_after_the_findings_were_saved_rolls_them_back_and_keeps_the_callers_pending_edits(string failure)
-    {
-        var dbName = $"{nameof(A_failure_after_the_findings_were_saved_rolls_them_back_and_keeps_the_callers_pending_edits)}-{failure}-{Guid.NewGuid():N}";
-        await using var seed = await TestDbContextFactory.CreateAsync(dbName);
-        var userId = Guid.NewGuid();
-        await seed.SeedUserAsync(userId);
-        var device = await SeedDeviceAsync(seed, "light.isOn");
-        var (_, automation, broken) = await SeedAutomationAsync(seed, userId, device, "light.brightness");
-        var spareDeleted = new AutomationTrigger(Guid.NewGuid(), automation.Id, "StateChange", TriggerJson(device, "light.isOn"), true, Now);
-        var spareEdited = new AutomationTrigger(Guid.NewGuid(), automation.Id, "StateChange", TriggerJson(device, "light.isOn"), true, Now);
-        seed.AutomationTriggers.AddRange(spareDeleted, spareEdited);
-        await seed.SaveChangesAsync();
-
-        var syncFailure = new FailingSecondSave();
-        var commitFailure = new FailingCommit();
-        await using var db = GatedContext(dbName, failure == "commit" ? commitFailure : syncFailure);
-        var triggers = await db.AutomationTriggers.Where(item => item.AutomationId == automation.Id).ToListAsync();
-        db.AutomationTriggers.Remove(triggers.Single(item => item.Id == spareDeleted.Id));
-        triggers.Single(item => item.Id == spareEdited.Id).Update("StateChange", TriggerJson(device, "light.brightness"));
-        syncFailure.Armed = failure != "commit";
-        commitFailure.Armed = failure == "commit";
-
-        var scan = () => NewRevalidator(db).RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
-        await scan.Should().ThrowAsync<InvalidOperationException>();
-        syncFailure.Armed = false;
-        commitFailure.Armed = false;
-
-        db.ChangeTracker.Entries<DeviceModelFinding>().Should().BeEmpty();
-        (await OpenFindings(seed)).Should().BeEmpty();
-        await db.SaveChangesAsync();
-        await using var check = GatedContext(dbName, null);
-        var stored = await check.AutomationTriggers.AsNoTracking().Where(item => item.AutomationId == automation.Id).ToListAsync();
-        stored.Should().NotContain(item => item.Id == spareDeleted.Id);
-        stored.Single(item => item.Id == spareEdited.Id).ConfigurationJson.Should().Contain("light.brightness");
-        stored.Should().Contain(item => item.Id == broken.Id);
-        (await OpenFindings(check)).Should().BeEmpty();
-        (await check.StoredAutomationAsync(automation.Id)).Holds.Should().BeEmpty();
-    }
-
 internal sealed class CommitGate : DbTransactionInterceptor
 {
     private int armed = 1;
@@ -576,8 +514,8 @@ internal static async Task WaitingOnAdvisoryLockAsync(string dbName, int pid)
     throw new TimeoutException("backend never waited on an advisory lock");
 }
 
-private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(ReeveDbContext scanDb, Guid device, Guid workflowId) =>
-    new EfDeviceModelFindingStore(scanDb, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
+private static Task<ScanResult> ScanRaisingWorkflowErrorAsync(ReeveDbContext scanDb, Guid device, Guid workflowId) =>
+    new TestScan(scanDb, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()).ReconcileDeviceAsync(device, (_, _) => Task.FromResult(
         new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(),
             [new DeviceModelFindingProposal(new DeviceReference("workflow", workflowId, "node:n1:light.x", device, "light.x", null, null,
                 DeviceReferenceKind.StateRead), "device.capability.missing", FindingSeverity.Error, "Missing")],
@@ -682,11 +620,11 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
         await transaction.CommitAsync();
     }
 
-    private static DeviceModelRevalidator NewRevalidator(ReeveDbContext db)
+    private static TestRevalidation NewRevalidator(ReeveDbContext db)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), [new AutomationTriggerReferenceSource(db)], clock);
+        return new TestRevalidation(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), [new AutomationTriggerReferenceSource(db)], clock);
     }
 
     private static AutomationService NewService(ReeveDbContext db)

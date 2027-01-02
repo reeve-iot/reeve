@@ -1104,8 +1104,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         dbContext.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), deviceId, "automation", Guid.NewGuid(), "trigger:state",
             "device.capability.missing", "The device no longer has the state capability.", FindingSeverity.Error, null, now));
         await dbContext.SaveChangesAsync();
-        await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Devices.ModelFindings.BrokenDependencyAlerts>()
-            .ReconcileAsync(CancellationToken.None);
+        await using (var transaction = await dbContext.Database.BeginTransactionAsync())
+        {
+            await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Devices.ModelFindings.BrokenDependencyAlerts>()
+                .SettleAsync([deviceId], CancellationToken.None);
+            await transaction.CommitAsync();
+        }
         await Services.GetRequiredService<Reeve.Infrastructure.Alerts.CoalescingAlertRegistry>().FlushAsync(CancellationToken.None);
     }
 

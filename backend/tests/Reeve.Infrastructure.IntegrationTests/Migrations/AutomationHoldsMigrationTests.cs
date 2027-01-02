@@ -137,32 +137,6 @@ public sealed class AutomationHoldsMigrationTests
         (await HoldsAsync(db)).Should().BeEquivalentTo(ExpectedHolds);
     }
 
-    [Fact]
-    public async Task The_first_sweep_adds_the_hold_for_a_lost_function_that_a_second_reason_had_replaced()
-    {
-        var cancellation = TestContext.Current.CancellationToken;
-        await using var db = await MigratedToBeforeAsync(
-            nameof(The_first_sweep_adds_the_hold_for_a_lost_function_that_a_second_reason_had_replaced));
-        var row = new Old("g overlap", false, Removed, "Device 'Hall lamp' was removed.");
-        await InsertOldAsync(db, [row]);
-        await db.Database.MigrateAsync(cancellation);
-        db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), row.Id, BuiltInTriggerTypes.StateChange,
-            $$"""{"deviceId":"{{Guid.NewGuid()}}"}""", true, Updated));
-        var device = await ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
-        db.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), device, "automation", row.Id, "trigger:one",
-            "device.capability.missing", "Missing feature.", FindingSeverity.Error, null, Updated));
-        await db.SaveChangesAsync(cancellation);
-        var sweep = new AutomationHoldSweep(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
-            new FakeConfigView<DeviceState>(DeviceState.Load([])), new TestClock(Updated.AddHours(1)));
-
-        await sweep.RunAsync(cancellation);
-
-        var holds = await HoldsAsync(db);
-        holds.Select(hold => hold.Reason).Should().BeEquivalentTo([Model, Removed]);
-        holds.Single(hold => hold.Reason == Model).Detail.Should().Be("Missing feature.");
-        (await SwitchesAsync(db)).Should().BeEquivalentTo([new Switch("g overlap", true)]);
-    }
-
     private static async Task<ReeveDbContext> MigratedToBeforeAsync(string database)
     {
         var db = await TestDbContextFactory.CreateAsync(database, ensureCreated: false);

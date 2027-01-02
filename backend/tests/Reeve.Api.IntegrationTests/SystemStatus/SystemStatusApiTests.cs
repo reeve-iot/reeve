@@ -209,22 +209,6 @@ public sealed class SystemStatusApiTests : IDisposable
         deviceBox.Alerts.Should().ContainSingle();
     }
 
-    [Fact]
-    public async Task A_reconciliation_pass_keeps_a_device_alert_that_an_open_finding_backs()
-    {
-        TestAuthHandler.UserId = await factory.CreateUserAsync("system-status-reconciled-alerts", SeedIds.AdministratorRoleId);
-        var device = await factory.CreateDeviceAsync("status/reconcile-backed", "Backed", null, controllable: false);
-        await factory.RaiseDeviceDependenciesBrokenAsync(device);
-
-        await ReconcileDeviceAlertsAsync();
-
-        (await AlertedDevicesAsync()).Should().Equal(device);
-    }
-
-    private async Task<Guid[]> AlertedDevicesAsync() =>
-        (await GetStatusAsync(client)).Boxes.Single(box => box.Id == "devices").Alerts!
-            .Select(alert => Guid.Parse(alert.Parameters["deviceId"])).ToArray();
-
     private async Task RecordOfflineByHostAsync(params Guid[] deviceIds)
     {
         using var scope = factory.Services.CreateScope();
@@ -482,12 +466,5 @@ public sealed class SystemStatusApiTests : IDisposable
         var response = await caller.GetAsync("/api/system/status");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await response.Content.ReadFromJsonAsync<SystemStatusResponse>())!;
-    }
-
-    private async Task ReconcileDeviceAlertsAsync()
-    {
-        using var scope = factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Devices.ModelFindings.BrokenDependencyAlerts>().ReconcileAsync(CancellationToken.None);
-        await factory.Services.GetRequiredService<CoalescingAlertRegistry>().FlushAsync(CancellationToken.None);
     }
 }

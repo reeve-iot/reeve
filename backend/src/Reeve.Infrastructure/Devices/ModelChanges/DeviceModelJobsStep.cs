@@ -7,7 +7,7 @@ public sealed class DeviceModelJobsStep(DeviceModelJobRunner runner) : IMaintena
 {
     public const string Name = "device-model-jobs";
 
-    private static readonly string[] Kinds = [DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse];
+    private static readonly string[] Kinds = [DeviceModelJobKinds.Collapse];
 
     public async Task<StepOutcome> RunAsync(CancellationToken stop)
     {

@@ -29,6 +29,8 @@ public sealed class CollapseStuckAlerts(
     public const string Code = "device.collapse_stuck";
     public const int Threshold = 5;
 
+    public const string Interrupted = "the work stopped before it finished";
+
     private const string Kind = "plugin.issue";
     private const string NoErrorRecorded = "none recorded, see the log of the backend";
     private const int ErrorLength = 1000;
@@ -49,6 +51,42 @@ public sealed class CollapseStuckAlerts(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    public async Task<DeviceModelJob?> ClaimAsync(Func<Task<DeviceModelJob?>> claim, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var job = await claim().ConfigureAwait(false);
+        if (job is { Kind: DeviceModelJobKinds.Collapse, ResultReason: Interrupted, Attempts: > Threshold })
+        {
+            events.Raise(db, new CollapseJobChanged(job.Id, Interrupted));
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return job;
+    }
+
+    internal static async Task NoteSourcesAsync(ReeveDbContext db, IBusinessEvents events, IQueryable<DeviceSource> changed,
+        CancellationToken cancellationToken, Guid? collapsingSourceId = null)
+    {
+        var jobs = await db.DeviceModelJobs.AsNoTracking()
+            .Where(job => job.Kind == DeviceModelJobKinds.Collapse && job.Attempts >= Threshold
+                && (job.State == DeviceModelJobStates.Queued || job.State == DeviceModelJobStates.Running))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (jobs.Count == 0) return;
+        var sources = await changed.AsNoTracking()
+            .Select(source => new { source.Id, source.PluginInstanceId, source.ExternalId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var ids = sources.Select(source => source.Id).ToHashSet();
+        var externalIds = sources.Select(source => (source.PluginInstanceId, source.ExternalId)).ToHashSet();
+        foreach (var job in jobs.Where(job => job.SourceId != collapsingSourceId && Names(job, ids, externalIds)))
+            events.Raise(db, new CollapseJobChanged(job.Id, null));
+    }
+
+    private static bool Names(DeviceModelJob job, HashSet<Guid> sourceIds, HashSet<(Guid, string)> externalIds) =>
+        (job.SourceId is { } reporter && sourceIds.Contains(reporter))
+        || (CollapseWithRehome.ReadRequest(job.Options) is { } request
+            && ReplacedBy(job).Any(externalId => externalIds.Contains((request.PluginInstanceId, externalId))));
 
     async Task IFollow<CollapseJobChanged>.HandleAsync(CollapseJobChanged happened, IEventContext context, CancellationToken ct)
     {
@@ -77,11 +115,13 @@ public sealed class CollapseStuckAlerts(
         var jobs = await db.DeviceModelJobs.AsNoTracking().Where(job => ids.Contains(job.Id))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var sources = await db.LogicalDevices.AsNoTracking().Where(device => device.Id == deviceId)
-            .SelectMany(device => device.Sources).Select(source => new { source.PluginInstanceId, source.ExternalId })
+            .SelectMany(device => device.Sources).Select(source => new { source.Id, source.PluginInstanceId, source.ExternalId })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var ownIds = sources.Select(source => (Guid?)source.Id).ToHashSet();
         var own = sources.Select(source => (Instance: (Guid?)source.PluginInstanceId, source.ExternalId)).ToHashSet();
         return [.. jobs
             .Where(job => job.DeviceId == deviceId
+                || ownIds.Contains(job.SourceId)
                 || ReplacedBy(job).Any(externalId => own.Contains((open[job.Id].ToRecord().PluginInstanceId, externalId))))
             .Select(job => job.Id)];
     }
@@ -114,18 +154,6 @@ public sealed class CollapseStuckAlerts(
 
         await alerts.SettleWithinAsync(raises, clears, clock.UtcNow, cancellationToken).ConfigureAwait(false);
         return await RecordAsync(ids, open, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
-    {
-        var open = await OpenAsync(null, cancellationToken).ConfigureAwait(false);
-        var stuck = await facts.ReadStuckJobsAsync(Threshold, cancellationToken).ConfigureAwait(false);
-        var ids = open.Keys.Concat(stuck.Select(job => job.Id)).Distinct().ToArray();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var raised = await SettleAsync(ids, null, cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        await PublishAsync(raised, cancellationToken).ConfigureAwait(false);
-        return ids.Length;
     }
 
     private async Task PublishAsync(IReadOnlyList<RepairsIssueRaisedEvent> raised, CancellationToken cancellationToken)

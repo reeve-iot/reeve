@@ -225,24 +225,23 @@ public sealed class DeviceModelJobStoreCasTests
     }
 
     [Fact]
-    public async Task Retention_keeps_recent_rows_open_jobs_of_every_age_and_events_with_a_running_job()
+    public async Task Retention_keeps_recent_rows_and_open_jobs_of_every_age_and_drops_old_events()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var recent = await SeedAsync(db, state: DeviceModelJobStates.Done, updatedAgoSeconds: 10 * 86400);
         var oldRunning = await SeedAsync(db, updatedAgoSeconds: 40 * 86400);
         var oldQueued = await SeedAsync(db, state: DeviceModelJobStates.Queued, updatedAgoSeconds: 40 * 86400);
-        var heldEvent = Guid.NewGuid();
+        var oldEvent = Guid.NewGuid();
         var recentEvent = Guid.NewGuid();
-        await SeedAsync(db, modelEventId: heldEvent, updatedAgoSeconds: 1);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.device_model_events (id, device_id, source_id, origin, classification, deltas, created_at)
-            VALUES ({heldEvent}, {Guid.NewGuid()}, {Guid.NewGuid()}, 'test', 'structural', '[]'::jsonb, now() - interval '40 days'),
+            VALUES ({oldEvent}, {Guid.NewGuid()}, {Guid.NewGuid()}, 'test', 'structural', '[]'::jsonb, now() - interval '40 days'),
                    ({recentEvent}, {Guid.NewGuid()}, {Guid.NewGuid()}, 'test', 'structural', '[]'::jsonb, now() - interval '10 days')
             """);
 
-        (await Store(db).DeleteExpiredAsync(TimeSpan.FromDays(30), CancellationToken.None)).Should().Be(0);
+        (await Store(db).DeleteExpiredAsync(TimeSpan.FromDays(30), CancellationToken.None)).Should().Be(1);
 
         (await db.DeviceModelJobs.AsNoTracking().Select(j => j.Id).ToListAsync()).Should().Contain([recent, oldRunning, oldQueued]);
-        (await db.DeviceModelEvents.AsNoTracking().Select(e => e.Id).ToListAsync()).Should().BeEquivalentTo([heldEvent, recentEvent]);
+        (await db.DeviceModelEvents.AsNoTracking().Select(e => e.Id).ToListAsync()).Should().Equal(recentEvent);
     }
 }

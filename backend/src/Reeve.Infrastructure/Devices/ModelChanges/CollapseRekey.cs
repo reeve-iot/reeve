@@ -13,8 +13,8 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
-internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs, IWorkflowDraftRewriter drafts, IWorkflowInputDeclarations declarations,
-    TimeProvider time, IBusinessEvents events)
+internal sealed class CollapseRekey(ReeveDbContext db, IWorkflowDraftRewriter drafts, IWorkflowInputDeclarations declarations,
+    TimeProvider time, IBusinessEvents events, DeviceModelChanges changes)
 {
     public const string EventOrigin = "collapse";
 
@@ -65,7 +65,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         var automationIds = await AutomationsReferencingAsync(carried, cancellationToken).ConfigureAwait(false);
         var draftCandidates = await drafts.CandidatesAsync(carried, cancellationToken).ConfigureAwait(false);
         await using var automationWrite = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken,
-            () => LockRewrittenRowsAsync(plan, carried.Count, newDeviceId, cancellationToken)).ConfigureAwait(false);
+            () => LockRewrittenRowsAsync(plan, newDeviceId, cancellationToken)).ConfigureAwait(false);
         var now = time.GetUtcNow();
         var oldJson = resolved.ToDictionary(item => item.Source.SourceId, item => item.DescriptorJson);
         var state = new RewriteState(await AccessCarry.LoadAsync(db, newDeviceId, cancellationToken).ConfigureAwait(false),
@@ -73,6 +73,9 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         state.Ignored.AddRange(await RewriteInputBindingsAsync(plan, carried, automationIds, now, cancellationToken).ConfigureAwait(false));
         var draftsRewritten = await drafts.RewriteAsync(plan, carried, draftCandidates, cancellationToken).ConfigureAwait(false);
         state.Ignored.AddRange(draftsRewritten.Skipped);
+        var releasedIds = plan.Devices.SelectMany(device => device.RemovedSources).Select(source => source.SourceId).ToList();
+        await CollapseStuckAlerts.NoteSourcesAsync(db, events, db.DeviceSources.Where(source => releasedIds.Contains(source.Id)),
+            cancellationToken, newSourceId).ConfigureAwait(false);
         var retired = new List<Guid>();
         var removed = new List<CollapseRemovedSource>();
         foreach (var devicePlan in plan.Devices)
@@ -97,16 +100,15 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, newDeviceId, newSourceId, EventOrigin, "Breaking", null,
             JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options),
             JsonSerializer.Serialize(deltas, CapabilityDescriptorSerialization.Options), now));
-        await jobs.EnqueueRevalidateInTransactionAsync(newDeviceId, eventId, null, cancellationToken).ConfigureAwait(false);
+        changes.Raise(newDeviceId, new ModelChangeCause.Structural(eventId));
         if (retired.Count > 0)
             await HelperReferenceAlerts.NoteDevicesAsync(db, events, [.. retired, newDeviceId], cancellationToken).ConfigureAwait(false);
         return new DeviceModelCollapseResult(newDeviceId, eventId, plan.Devices.Select(device => device.OldDeviceId).ToList(), retired,
             removed, plan.Ignored.Concat(state.Ignored).ToList()) { Mapped = plan.Devices, ExposureMovedFrom = state.ExposureMovedFrom };
     }
 
-    private async Task LockRewrittenRowsAsync(CollapsePlan plan, int carried, Guid newDeviceId, CancellationToken cancellationToken)
+    private async Task LockRewrittenRowsAsync(CollapsePlan plan, Guid newDeviceId, CancellationToken cancellationToken)
     {
-        if (carried > 0) await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         foreach (var id in plan.Devices.Select(device => device.OldDeviceId).Append(newDeviceId).Distinct().Order())
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {id} FOR NO KEY UPDATE", cancellationToken)
                 .ConfigureAwait(false);
@@ -139,7 +141,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(descriptorJson);
         var oldJson = descriptor is null ? null : JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
         db.DeviceModelEvents.Add(new DeviceModelEvent(eventId, deviceId, sourceId, "source-removed", "Breaking", oldJson, null, "[]", now));
-        await jobs.EnqueueRevalidateInTransactionAsync(deviceId, eventId, null, cancellationToken).ConfigureAwait(false);
+        changes.Raise(deviceId, new ModelChangeCause.Structural(eventId));
     }
 
     private async Task<IReadOnlyList<Guid>> AutomationsReferencingAsync(IReadOnlyList<Guid> oldIds, CancellationToken cancellationToken)

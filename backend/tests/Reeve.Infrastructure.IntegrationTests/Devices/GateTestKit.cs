@@ -20,6 +20,14 @@ internal static class GateTestKit
     }
 
     public static DeviceModelGate Gate(ReeveDbContext db, IDeviceModelJobStore jobs, IDeviceModelJobSignal signal,
+        Reeve.Infrastructure.BusinessEvents.IBusinessEvents events)
+    {
+        var alerts = Substitute.For<IDeviceModelAlerts>();
+        return new(db, jobs, signal, Drafts(db), new WorkflowInputDeclarations(db.WorkflowStore()), new DeviceRehomeAnnouncer(alerts),
+            new DeviceExposureAnnouncer(alerts), TimeProvider.System, NullLogger<DeviceModelGate>.Instance, events);
+    }
+
+    public static DeviceModelGate Gate(ReeveDbContext db, IDeviceModelJobStore jobs, IDeviceModelJobSignal signal,
         IDeviceRehomeAnnouncer announcer) =>
         Gate(db, jobs, signal, announcer, Substitute.For<IDeviceExposureAnnouncer>());
 
@@ -27,7 +35,7 @@ internal static class GateTestKit
         IDeviceRehomeAnnouncer announcer, IDeviceExposureAnnouncer exposureAnnouncer,
         TimeProvider? time = null) =>
         new(db, jobs, signal, Drafts(db), new WorkflowInputDeclarations(db.WorkflowStore()), announcer, exposureAnnouncer,
-            time ?? TimeProvider.System, NullLogger<DeviceModelGate>.Instance, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+            time ?? TimeProvider.System, NullLogger<DeviceModelGate>.Instance, new ModelChangeRows());
 
     public static IWorkflowDraftRewriter Drafts(ReeveDbContext db) =>
         new WorkflowDraftRewriter(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, new WorkflowBlockRegistry([], [], true)));

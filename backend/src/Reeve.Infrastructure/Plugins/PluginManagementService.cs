@@ -19,6 +19,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Alerts.Delivery;
+using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -41,7 +42,6 @@ namespace Reeve.Infrastructure.Plugins;
 public sealed partial class PluginManagementService(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
-    IDeviceModelJobSignal modelJobSignal,
     PluginRegistry pluginRegistry,
     Reeve.Application.Secrets.ISecretProviderRegistry secretProviderRegistry,
     IPluginInstanceManager pluginInstanceManager,
@@ -982,8 +982,6 @@ public sealed partial class PluginManagementService(
             throw;
         }
 
-        if (progress.ModelRemovalRecorded) modelJobSignal.Pulse();
-
         await switches.AnnounceAsync(progress.SwitchedDeviceIds);
 
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
@@ -998,8 +996,6 @@ public sealed partial class PluginManagementService(
 
         internal List<LogicalDevice> EmptiedDevices { get; } = new();
 
-        internal bool ModelRemovalRecorded { get; set; }
-
         internal List<Guid> SwitchedDeviceIds { get; } = new();
     }
 
@@ -1012,6 +1008,7 @@ public sealed partial class PluginManagementService(
         var deviceIds = await dbContext.DeviceSources.AsNoTracking()
             .Where(source => source.PluginInstanceId == instanceId)
             .Select(source => EF.Property<Guid>(source, "LogicalDeviceId")).Distinct().ToListAsync(afterTeardown);
+        await DeviceModelLock.TakeAsync(dbContext, afterTeardown);
         foreach (var deviceId in deviceIds.Order())
             await dbContext.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);
@@ -1060,6 +1057,7 @@ public sealed partial class PluginManagementService(
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);
+        await modelGate.SettleChannelLabelsAsync(afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
     }
 
@@ -1071,23 +1069,17 @@ public sealed partial class PluginManagementService(
 
         if (logicalDevice.Sources.Count == sourcesToRemove.Count)
         {
-            var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
-            dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(afterTeardown));
-            dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-            await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(afterTeardown);
-            dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-            dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-            dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-
             progress.EmptiedDevices.Add(logicalDevice);
         }
         else
         {
+            var removedIds = sourcesToRemove.Select(source => source.Id).ToList();
+            await CollapseStuckAlerts.NoteSourcesAsync(dbContext, businessEvents,
+                dbContext.DeviceSources.Where(source => removedIds.Contains(source.Id)), afterTeardown);
             var previousActiveSourceId = logicalDevice.ActiveSourceId;
             foreach (var source in sourcesToRemove.OrderBy(source => source.Id))
             {
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, afterTeardown);
-                progress.ModelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, now));
             }
 

@@ -33,7 +33,7 @@ public sealed class CollapseJobHandlerTests
     }
 
     private static DeviceModelJob Job(string? options = null) => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Source, Target,
-        options ?? CollapseWithRehome.WriteRequest(Request), null, null, null, DateTimeOffset.UtcNow);
+        options ?? CollapseWithRehome.WriteRequest(Request), null, null, DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task The_job_collapses_into_whichever_device_owns_the_source_when_it_runs_and_reports_the_event()

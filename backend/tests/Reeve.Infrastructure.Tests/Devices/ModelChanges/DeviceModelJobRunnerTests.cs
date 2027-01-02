@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Devices.ModelChanges;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Maintenance;
@@ -14,11 +13,9 @@ namespace Reeve.Infrastructure.Tests.Devices.ModelChanges;
 
 public sealed class DeviceModelJobRunnerTests
 {
-    private static readonly string[] Kinds =
-        [DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse, DeviceModelJobKinds.Redescribe];
+    private static readonly string[] Kinds = [DeviceModelJobKinds.Collapse, DeviceModelJobKinds.Redescribe];
 
     private readonly IDeviceModelJobStore store = Substitute.For<IDeviceModelJobStore>();
-    private readonly IDeviceModelRevalidator revalidator = Substitute.For<IDeviceModelRevalidator>();
     private readonly IDeviceModelCollapseHandler collapse = Substitute.For<IDeviceModelCollapseHandler>();
     private readonly IDeviceModelRedescribeHandler redescribe = Substitute.For<IDeviceModelRedescribeHandler>();
     private readonly ICollapseStuckAlerts stuck = Substitute.For<ICollapseStuckAlerts>();
@@ -33,8 +30,8 @@ public sealed class DeviceModelJobRunnerTests
 
         await DrainAsync();
 
-        await store.Received(1).TryCompleteAsync(first.Id, first.Attempts, DeviceModelJobStates.Done, null, first.ModelEventId, Arg.Any<CancellationToken>());
-        await store.Received(1).TryCompleteAsync(second.Id, second.Attempts, DeviceModelJobStates.Done, null, second.ModelEventId, Arg.Any<CancellationToken>());
+        await store.Received(1).TryCompleteAsync(first.Id, first.Attempts, DeviceModelJobStates.Done, null, null, Arg.Any<CancellationToken>());
+        await store.Received(1).TryCompleteAsync(second.Id, second.Attempts, DeviceModelJobStates.Done, null, null, Arg.Any<CancellationToken>());
         Received.InOrder(() =>
         {
             store.FailExpiredRedescribeAsync(Arg.Any<CancellationToken>());
@@ -52,12 +49,12 @@ public sealed class DeviceModelJobRunnerTests
         var first = Job();
         var second = Job();
         Due(first, second);
-        ScanOf(first).ThrowsAsync(new InvalidOperationException("scan failed"));
+        CollapseOf(first).ThrowsAsync(new InvalidOperationException("scan failed"));
 
         await DrainAsync();
 
         await store.Received(1).ScheduleRetryAsync(first.Id, first.Attempts, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
-        await store.Received(1).TryCompleteAsync(second.Id, second.Attempts, DeviceModelJobStates.Done, null, second.ModelEventId, Arg.Any<CancellationToken>());
+        await store.Received(1).TryCompleteAsync(second.Id, second.Attempts, DeviceModelJobStates.Done, null, null, Arg.Any<CancellationToken>());
         await store.DidNotReceive().TryCompleteAsync(first.Id, first.Attempts, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 
@@ -69,12 +66,12 @@ public sealed class DeviceModelJobRunnerTests
         var unended = Claimed(RedescribeJob(), 5);
         var broken = Claimed(RedescribeJob(), 6);
         Due(done, failed, unended, broken);
-        ScanOf(failed).ThrowsAsync(new InvalidOperationException("scan failed"));
+        CollapseOf(failed).ThrowsAsync(new InvalidOperationException("scan failed"));
         redescribe.HandleAsync(broken, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("plugin broke"));
 
         await DrainAsync();
 
-        await store.Received(1).TryCompleteAsync(done.Id, 3, DeviceModelJobStates.Done, null, done.ModelEventId, Arg.Any<CancellationToken>());
+        await store.Received(1).TryCompleteAsync(done.Id, 3, DeviceModelJobStates.Done, null, null, Arg.Any<CancellationToken>());
         await store.Received(1).ScheduleRetryAsync(failed.Id, 4, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
         await store.Received(1).TryCompleteAsync(unended.Id, 5, DeviceModelJobStates.Failed, "handler-failed", null, Arg.Any<CancellationToken>());
         await store.Received(1).TryCompleteAsync(broken.Id, 6, DeviceModelJobStates.Failed, "handler-failed", null, Arg.Any<CancellationToken>());
@@ -85,7 +82,7 @@ public sealed class DeviceModelJobRunnerTests
     {
         var job = Claimed(Job(), 3);
         Due(job);
-        ScanOf(job).ThrowsAsync(new InvalidOperationException("scan failed"));
+        CollapseOf(job).ThrowsAsync(new InvalidOperationException("scan failed"));
 
         await DrainAsync();
 
@@ -112,7 +109,7 @@ public sealed class DeviceModelJobRunnerTests
         var job = Job();
         Due(job, Job());
         var down = new InvalidOperationException("database unavailable");
-        if (handlerFails) ScanOf(job).ThrowsAsync(new InvalidOperationException("scan failed"));
+        if (handlerFails) CollapseOf(job).ThrowsAsync(new InvalidOperationException("scan failed"));
         store.TryCompleteAsync(default, default, default!, default, default, default).ThrowsAsyncForAnyArgs(down);
         store.ScheduleRetryAsync(default, default, default, default).ThrowsAsyncForAnyArgs(down);
 
@@ -156,10 +153,11 @@ public sealed class DeviceModelJobRunnerTests
         var job = Job();
         Due(job);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ScanOf(job).Returns(async call =>
+        CollapseOf(job).Returns(async call =>
         {
             started.SetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>());
+            return null;
         });
         using var stop = new CancellationTokenSource();
 
@@ -171,43 +169,6 @@ public sealed class DeviceModelJobRunnerTests
         await ended.Should().ThrowAsync<OperationCanceledException>();
         await store.DidNotReceiveWithAnyArgs().TryCompleteAsync(default, default, default!, default, default, default);
         await store.DidNotReceiveWithAnyArgs().ScheduleRetryAsync(default, default, default, default);
-    }
-
-    [Fact]
-    public async Task A_settle_row_scans_the_whole_device_with_structural_severity_and_completes()
-    {
-        var job = DeviceModelJob.NewSettle(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
-        Due(job);
-
-        await DrainAsync();
-
-        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Structural, null, null, Arg.Any<CancellationToken>());
-        await store.Received(1).TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, null, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_passthrough_row_keeps_passthrough_severity_and_its_changed_keys()
-    {
-        var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, Guid.NewGuid(), "{}", null, null,
-            ["light.isOn"], DateTimeOffset.UtcNow);
-        Due(job);
-
-        await DrainAsync();
-
-        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Passthrough, null,
-            Arg.Is<IReadOnlySet<string>?>(keys => keys != null && keys.SetEquals(new[] { "light.isOn" })), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_passthrough_row_without_changed_keys_scans_every_key()
-    {
-        var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, Guid.NewGuid(), "{}", null, null,
-            null, DateTimeOffset.UtcNow);
-        Due(job);
-
-        await DrainAsync();
-
-        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Passthrough, null, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -223,32 +184,20 @@ public sealed class DeviceModelJobRunnerTests
         jobs.Should().BeOfType<StepOutcome.Done>();
         redescribes.Should().BeOfType<StepOutcome.Done>();
         claimed.Should().HaveCount(2);
-        claimed[0].Should().BeEquivalentTo(DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse);
+        claimed[0].Should().BeEquivalentTo(DeviceModelJobKinds.Collapse);
         claimed[1].Should().BeEquivalentTo(DeviceModelJobKinds.Redescribe);
-    }
-
-    [Fact]
-    public async Task A_failed_settle_scan_is_retried_like_any_revalidation()
-    {
-        var job = DeviceModelJob.NewSettle(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
-        Due(job);
-        ScanOf(job).ThrowsAsync(new InvalidOperationException("scan failed"));
-
-        await DrainAsync();
-
-        await store.Received(1).ScheduleRetryAsync(job.Id, job.Attempts, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
     [InlineData(1, 10)]
     [InlineData(3, 40)]
     [InlineData(100, 3600)]
-    public async Task Revalidation_retry_delay_doubles_and_is_capped(int attempts, int seconds)
+    public async Task The_retry_delay_of_a_job_doubles_and_is_capped(int attempts, int seconds)
     {
         var job = Job();
         Claimed(job, attempts);
         Due(job);
-        ScanOf(job).ThrowsAsync(new InvalidOperationException());
+        CollapseOf(job).ThrowsAsync(new InvalidOperationException());
 
         await DrainAsync();
 
@@ -317,13 +266,17 @@ public sealed class DeviceModelJobRunnerTests
     private void WriteThroughStuckAlerts() =>
         stuck.StoreAsync(default!, default, default!, default).ReturnsForAnyArgs(call => call.Arg<Func<Task>>()?.Invoke() ?? Task.CompletedTask);
 
+    private void ClaimThroughStuckAlerts() =>
+        stuck.ClaimAsync(default!, default).ReturnsForAnyArgs(call => call.Arg<Func<Task<DeviceModelJob?>>>()?.Invoke() ?? Task.FromResult<DeviceModelJob?>(null));
+
     private Task DrainAsync() => Runner().DrainAsync(Kinds, CancellationToken.None);
 
     private DeviceModelJobRunner Runner()
     {
         WriteThroughStuckAlerts();
+        ClaimThroughStuckAlerts();
         var services = new ServiceCollection()
-            .AddSingleton(store).AddSingleton(revalidator).AddSingleton(redescribe).AddSingleton(collapse).AddSingleton(stuck)
+            .AddSingleton(store).AddSingleton(redescribe).AddSingleton(collapse).AddSingleton(stuck)
             .BuildServiceProvider();
         return new DeviceModelJobRunner(services.GetRequiredService<IServiceScopeFactory>(), logger);
     }
@@ -331,9 +284,7 @@ public sealed class DeviceModelJobRunnerTests
     private void Due(params DeviceModelJob[] jobs) =>
         store.TryClaimAsync(default!, default).ReturnsForAnyArgs(jobs[0], [.. jobs.Skip(1), null]);
 
-    private Task ScanOf(DeviceModelJob job) =>
-        revalidator.RevalidateDeviceAsync(job.DeviceId, Arg.Any<RevalidationMode>(), Arg.Any<Guid?>(),
-            Arg.Any<IReadOnlySet<string>?>(), Arg.Any<CancellationToken>());
+    private Task<Guid?> CollapseOf(DeviceModelJob job) => collapse.HandleAsync(job, Arg.Any<CancellationToken>());
 
     private void CollapseFails(DeviceModelJob job) =>
         collapse.HandleAsync(job, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("sources changed"));
@@ -345,11 +296,10 @@ public sealed class DeviceModelJobRunnerTests
     }
 
     private static DeviceModelJob CollapseJob()
-        => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Guid.NewGuid(), Guid.NewGuid(), "{}", null, null, null, DateTimeOffset.UtcNow);
+        => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Guid.NewGuid(), Guid.NewGuid(), "{}", null, null, DateTimeOffset.UtcNow);
 
     private static DeviceModelJob RedescribeJob()
-        => new(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, Guid.NewGuid(), Guid.NewGuid(), "{}", Guid.NewGuid(), null, [], DateTimeOffset.UtcNow);
+        => new(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, Guid.NewGuid(), Guid.NewGuid(), "{}", Guid.NewGuid(), null, DateTimeOffset.UtcNow);
 
-    private static DeviceModelJob Job()
-        => new(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, Guid.NewGuid(), "{}", null, Guid.NewGuid(), [], DateTimeOffset.UtcNow);
+    private static DeviceModelJob Job() => CollapseJob();
 }

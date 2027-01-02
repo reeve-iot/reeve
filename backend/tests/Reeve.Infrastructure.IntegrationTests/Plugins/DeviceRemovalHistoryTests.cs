@@ -6,13 +6,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Alerts;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Maintenance;
@@ -130,31 +134,22 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task A_device_a_utility_meter_reads_from_is_kept_offline_with_an_alert_when_its_plugin_removes_it()
+    public async Task A_device_a_utility_meter_reads_from_is_kept_offline_when_its_plugin_removes_it()
     {
         await using var arranged = await ArrangeSinkAsync(
-            nameof(A_device_a_utility_meter_reads_from_is_kept_offline_with_an_alert_when_its_plugin_removes_it), new RemovalGuard());
+            nameof(A_device_a_utility_meter_reads_from_is_kept_offline_when_its_plugin_removes_it), new RemovalGuard());
         arranged.SeedContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Main meter", UtilityType.Electricity, arranged.DeviceId,
             "energy", "kWh", MeasurementKind.CumulativeCounter, null, null, true, null, At));
         await arranged.SeedContext.SaveChangesAsync();
-        var healthAtRaise = new List<SourceHealth>();
-        arranged.KeptAlerts
-            .When(alerts => alerts.KeptAsync(
-                Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()))
-            .Do(_ => healthAtRaise.AddRange(arranged.SeedContext.DeviceSources.AsNoTracking()
-                .Where(source => source.ExternalId == arranged.ExternalId).Select(source => source.Health).ToList()));
 
         var act = async () => await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
 
         await act.Should().NotThrowAsync();
-        healthAtRaise.Should().Equal(SourceHealth.Offline);
         var device = await arranged.SeedContext.LogicalDevices.AsNoTracking().Include(d => d.Sources)
             .SingleAsync(d => d.Id == arranged.DeviceId);
         device.Sources.Should().ContainSingle(source => source.ExternalId == arranged.ExternalId)
             .Which.Health.Should().Be(SourceHealth.Offline);
         device.Availability.Should().Be(DeviceAvailability.Offline);
-        await arranged.KeptAlerts.Received(1).KeptAsync(arranged.DeviceId, "Removed lock",
-            Arg.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "Main meter" })), Arg.Any<CancellationToken>());
 
         await arranged.Sink.DeviceDiscoveredAsync(DiscoveredLock(arranged.ExternalId, "Removed lock"), CancellationToken.None);
 
@@ -162,15 +157,59 @@ public sealed class DeviceRemovalHistoryTests
             .SingleAsync(d => d.Sources.Any(source => source.ExternalId == arranged.ExternalId));
         back.Id.Should().Be(arranged.DeviceId, "the plugin's new report lands on the kept device and its source");
         back.Availability.Should().Be(DeviceAvailability.Online);
-        (await new Reeve.Infrastructure.Devices.MissingReferences.EfDeviceKeptForMetersFacts(arranged.SeedContext)
-            .ReadStillKeptAsync([arranged.DeviceId], CancellationToken.None)).Should().BeEmpty("the next reconcile pass clears the alert");
     }
 
     [Fact]
-    public async Task Removing_one_of_two_sources_records_one_event_and_one_job()
+    public async Task A_kept_device_asks_the_live_grain_outside_a_transaction_and_a_repeated_report_raises_nothing()
+    {
+        var events = Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>();
+        var open = new SettableConfigView<OpenAlertState>();
+        var askedOutsideATransaction = new List<bool>();
+        var removing = false;
+        await using var arranged = await ArrangeSinkAsync(
+            nameof(A_kept_device_asks_the_live_grain_outside_a_transaction_and_a_repeated_report_raises_nothing),
+            new RemovalGuard(), services =>
+            {
+                services.AddSingleton(events);
+                services.AddSingleton<IConfigView<OpenAlertState>>(open);
+                services.AddScoped(provider =>
+                {
+                    var db = provider.GetRequiredService<ReeveDbContext>();
+                    var fake = new FakeLiveDeviceStates();
+                    var states = Substitute.For<ILiveDeviceStates>();
+                    states.ReadAsync(Arg.Any<IReadOnlyCollection<AskedDevice>>(), Arg.Any<CancellationToken>()).Returns(call =>
+                    {
+                        if (removing) askedOutsideATransaction.Add(db.Database.CurrentTransaction is null);
+                        return fake.ReadAsync(call.Arg<IReadOnlyCollection<AskedDevice>>(), CancellationToken.None);
+                    });
+                    return states;
+                });
+            });
+        arranged.SeedContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Main meter", UtilityType.Electricity, arranged.DeviceId,
+            "energy", "kWh", MeasurementKind.CumulativeCounter, null, null, true, null, At));
+        await arranged.SeedContext.SaveChangesAsync();
+        removing = true;
+        events.ClearReceivedCalls();
+
+        await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
+
+        askedOutsideATransaction.Should().Equal(true);
+        events.Received(1).Raise(Arg.Any<ReeveDbContext>(), Arg.Is<KeptDeviceChanged>(kept => kept.DeviceId == arranged.DeviceId));
+
+        open.Set(AlertStates.Open([new OpenAlertRef("kept", DeviceKeptForMetersAlerts.Code,
+            new Dictionary<string, string> { ["deviceId"] = arranged.DeviceId.ToString("D") }, null)]));
+        events.ClearReceivedCalls();
+
+        await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
+
+        events.DidNotReceive().Raise(Arg.Any<ReeveDbContext>(), Arg.Any<KeptDeviceChanged>());
+    }
+
+    [Fact]
+    public async Task Removing_one_of_two_sources_records_one_event_and_one_model_change()
     {
         var guard = new RemovalGuard();
-        await using var arranged = await ArrangeSinkAsync(nameof(Removing_one_of_two_sources_records_one_event_and_one_job), guard);
+        await using var arranged = await ArrangeSinkAsync(nameof(Removing_one_of_two_sources_records_one_event_and_one_model_change), guard);
         var otherInstanceId = Guid.NewGuid();
         arranged.SeedContext.SeedPluginInstance(otherInstanceId);
         arranged.SeedContext.ChangeTracker.Clear();
@@ -183,7 +222,7 @@ public sealed class DeviceRemovalHistoryTests
         arranged.SeedContext.ChangeTracker.Clear();
 
         var eventsBefore = await arranged.SeedContext.DeviceModelEvents.AsNoTracking().CountAsync(modelEvent => modelEvent.DeviceId == arranged.DeviceId);
-        var jobsBefore = await arranged.SeedContext.DeviceModelJobs.AsNoTracking().CountAsync(job => job.DeviceId == arranged.DeviceId);
+        var changesBefore = (await Reeve.Infrastructure.IntegrationTests.Devices.ModelChangeRows.OfAsync(arranged.SeedContext, arranged.DeviceId)).Count;
 
         await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
 
@@ -192,7 +231,7 @@ public sealed class DeviceRemovalHistoryTests
             .Where(modelEvent => modelEvent.DeviceId == arranged.DeviceId && modelEvent.Origin == "source-removed").ToListAsync();
         removalEvents.Should().ContainSingle();
         (await arranged.SeedContext.DeviceModelEvents.AsNoTracking().CountAsync(modelEvent => modelEvent.DeviceId == arranged.DeviceId)).Should().Be(eventsBefore + 1);
-        (await arranged.SeedContext.DeviceModelJobs.AsNoTracking().CountAsync(job => job.DeviceId == arranged.DeviceId)).Should().Be(jobsBefore + 1);
+        (await Reeve.Infrastructure.IntegrationTests.Devices.ModelChangeRows.OfAsync(arranged.SeedContext, arranged.DeviceId)).Should().HaveCount(changesBefore + 1);
     }
 
     [Fact]
@@ -580,7 +619,6 @@ public sealed class DeviceRemovalHistoryTests
         var service = new PluginManagementService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
@@ -605,7 +643,8 @@ public sealed class DeviceRemovalHistoryTests
         return (service, dbContext, instanceManager, instanceId, deviceId, otherDeviceId);
     }
 
-    private static async Task<SinkHarness> ArrangeSinkAsync(string testName, RemovalGuard guard)
+    private static async Task<SinkHarness> ArrangeSinkAsync(string testName, RemovalGuard guard,
+        Action<IServiceCollection>? configure = null)
     {
         var seed = TestDbContextFactory.Create(testName);
         var clock = new TestClock(At);
@@ -622,9 +661,9 @@ public sealed class DeviceRemovalHistoryTests
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
-        services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
+        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelChangeRows());
         services.AddSingleton<TelemetryLastValues>();
+        configure?.Invoke(services);
         var provider = services.BuildServiceProvider();
 
         var instanceId = Guid.NewGuid();
@@ -672,9 +711,6 @@ public sealed class DeviceRemovalHistoryTests
         public Guid DeviceId { get; } = deviceId;
 
         public Guid OtherDeviceId { get; } = otherDeviceId;
-
-        public Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts KeptAlerts =>
-            provider.GetRequiredService<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>();
 
         public async ValueTask DisposeAsync()
         {

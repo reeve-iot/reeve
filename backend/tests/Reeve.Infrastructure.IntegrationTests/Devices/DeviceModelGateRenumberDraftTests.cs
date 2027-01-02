@@ -133,34 +133,6 @@ public sealed class DeviceModelGateRenumberDraftTests
     private static JsonNode ConfigOf(string definition, string nodeId) => JsonNode.Parse(definition)!["nodes"]!.AsArray()
         .Single(node => node!["id"]!.GetValue<string>() == nodeId)!["configuration"]!;
 
-    private static async Task DrainJobsAsync(Rig rig)
-    {
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(Now);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddScoped(_ => Open(rig));
-        services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
-        services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
-        services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
-        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings.RecordedEvents());
-        services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
-        services.AddScoped<IDeviceReferenceSource, SceneActionReferenceSource>();
-        services.AddScoped<IDeviceReferenceSource, ChannelLabelReferenceSource>();
-        services.AddScoped<IDeviceReferenceSource>(provider =>
-            new WorkflowReferenceSource(provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<ReeveDbContext>().WorkflowStore()));
-        services.AddScoped<IDeviceReferenceSource>(provider =>
-            new AutomationInputReferenceSource(provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<ReeveDbContext>().WorkflowStore()));
-        services.AddSingleton(clock);
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
-        services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
-        services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
-        await using var provider = services.BuildServiceProvider();
-        var runner = new DeviceModelJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance);
-
-        await runner.DrainAsync([DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse], CancellationToken.None);
-    }
 
     [Fact]
     public async Task A_draft_block_moves_to_the_new_channel_number_and_keeps_the_rest_of_the_draft()
@@ -206,7 +178,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         var before = await ReadAsync(rig, rig.Drafted);
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
 
-        await DrainJobsAsync(rig);
+        await ModelChangeRows.DeliverAsync(() => Open(rig), Now);
 
         var after = await ReadAsync(rig, rig.Drafted);
         after.Current.Should().Be(before.Current);
@@ -553,7 +525,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         }
 
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
-        await DrainJobsAsync(rig);
+        await ModelChangeRows.DeliverAsync(() => Open(rig), Now);
 
         await using var check = Open(rig);
         (await check.Automations.AsNoTracking().SingleAsync(item => item.Id == automationId)).InputParametersJson.Should().Be(binding);

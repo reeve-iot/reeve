@@ -15,7 +15,8 @@ public interface IDeviceModelGate
     Task<DeviceModelCollapseResult?> ApplyDeferredCollapseAsync(Guid sourceId, CollapseRequest collapse, CancellationToken cancellationToken);
     Task LockForModelChangeAsync(IReadOnlyCollection<Guid> sourceIds, IReadOnlyCollection<Guid> deviceIds,
         CancellationToken cancellationToken);
-    Task<bool> RecordSourceAttachedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken);
+    Task SettleChannelLabelsAsync(CancellationToken cancellationToken);
+    Task RecordSourceAttachedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken);
     Task RecordSourceRemovedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken);
 }
 

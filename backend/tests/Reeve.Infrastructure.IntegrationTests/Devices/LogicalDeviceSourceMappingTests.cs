@@ -75,7 +75,6 @@ public sealed class LogicalDeviceSourceMappingTests
         return new LogicalDeviceService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             clock,
             NullLogger<LogicalDeviceService>.Instance,
             currentUserAccessor,

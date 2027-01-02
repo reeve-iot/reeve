@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Following;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -13,8 +14,25 @@ public sealed class MissingReferenceAlertsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private static MissingReferenceAlerts Reconciler(ReeveDbContext db) =>
-        new(db, db.WorkflowStore(), new EfAlertRegistry(db), new TestClock(Now));
+    private readonly Dictionary<HomeObjectKind, HashSet<Guid>> judged = [];
+
+    private async Task JudgeAsync(ReeveDbContext db)
+    {
+        var alerts = new MissingReferenceAlerts(db, db.WorkflowStore(), new EfAlertRegistry(db), new TestClock(Now));
+        await JudgeAsync(db, alerts, HomeObjectKind.Automation, db.Automations.Select(row => row.Id));
+        await JudgeAsync(db, alerts, HomeObjectKind.Scene, db.Scenes.Select(row => row.Id));
+        await JudgeAsync(db, alerts, HomeObjectKind.Dashboard, db.SharedDashboards.Select(row => row.Id));
+    }
+
+    private async Task JudgeAsync(ReeveDbContext db, MissingReferenceAlerts alerts, HomeObjectKind kind, IQueryable<Guid> stored)
+    {
+        if (!judged.TryGetValue(kind, out var ids)) judged[kind] = ids = [];
+        ids.UnionWith(await stored.ToListAsync());
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await alerts.SettleAsync(kind, ids, CancellationToken.None);
+        await transaction.CommitAsync();
+        db.ChangeTracker.Clear();
+    }
 
     private static Task<List<AlertRow>> ActiveAsync(ReeveDbContext db) =>
         db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind.EndsWith(".references_missing")).ToListAsync();
@@ -38,18 +56,18 @@ public sealed class MissingReferenceAlertsTests
         db.UserDashboards.Add(new UserDashboard(Guid.NewGuid(), userId, "Mine", brokenDefinition, 0, Now));
         await db.SaveChangesAsync();
 
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
+        await JudgeAsync(db);
 
         var open = await ActiveAsync(db);
         open.Select(row => row.Kind).Should().BeEquivalentTo(["scene.references_missing", "dashboard.references_missing"],
-            "a personal dashboard raises nothing, and a second pass adds no alert");
+            "a personal dashboard raises nothing, and judging a second time adds no alert");
         open.Single(row => row.Kind == "scene.references_missing").Message.Should().Contain("'Evening'");
 
         await db.SceneDeviceActions.Where(action => action.LogicalDeviceId == removed).ExecuteDeleteAsync();
         await db.SharedDashboards.Where(dashboard => dashboard.Id == shared.Id).ExecuteDeleteAsync();
         db.ChangeTracker.Clear();
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         (await ActiveAsync(db)).Should().BeEmpty("a repaired scene and a deleted dashboard both clear");
     }
@@ -68,7 +86,7 @@ public sealed class MissingReferenceAlertsTests
             $$"""{"deviceId":"{{Guid.NewGuid()}}","eventType":"button.singleClick"}""", true, Now));
         await db.SaveChangesAsync();
 
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         var alert = (await ActiveAsync(db)).Should().ContainSingle().Subject;
         alert.Kind.Should().Be("automation.references_missing");
@@ -93,7 +111,7 @@ public sealed class MissingReferenceAlertsTests
         db.AutomationHolds.Add(new AutomationHold(automation.Id, AutomationDisabledReasons.DeviceRemoved, null, Now));
         await db.SaveChangesAsync();
 
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         (await ActiveAsync(db)).Should().HaveCount(alerts);
     }
@@ -126,7 +144,7 @@ public sealed class MissingReferenceAlertsTests
         db.Automations.Add(automation);
         db.AutomationTriggers.Add(trigger);
         await db.SaveChangesAsync();
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
         (await ActiveAsync(db)).Should().BeEmpty("everything the automation names exists");
 
         var (target, places) = removed switch
@@ -140,7 +158,7 @@ public sealed class MissingReferenceAlertsTests
         await using var workflows = db.WorkflowStore();
         await workflows.Workflows.Where(row => row.Id == target).ExecuteDeleteAsync();
         db.ChangeTracker.Clear();
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         var alert = (await ActiveAsync(db)).Should().ContainSingle().Subject;
         alert.Kind.Should().Be("automation.references_missing");
@@ -167,7 +185,7 @@ public sealed class MissingReferenceAlertsTests
             db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "GeofenceLeave", configuration, true, Now));
         await db.SaveChangesAsync();
 
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         (await ActiveAsync(db)).Should().BeEmpty();
     }
@@ -211,7 +229,7 @@ public sealed class MissingReferenceAlertsTests
         var root = await SeedCalledAsync(db, userId, "Door", Calls(middle));
         var automation = await SeedAutomationAsync(db, userId, root);
 
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         var alert = (await ActiveAsync(db)).Should().ContainSingle().Subject;
         alert.Kind.Should().Be("automation.references_missing");
@@ -226,7 +244,7 @@ public sealed class MissingReferenceAlertsTests
         db.Scenes.Add(new Scene(sceneId, "Night", null, null, null, true, userId, Now));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         (await ActiveAsync(db)).Should().BeEmpty();
     }
@@ -284,7 +302,7 @@ public sealed class MissingReferenceAlertsTests
         db.Scenes.Add(scene);
         await db.SaveChangesAsync();
 
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        await JudgeAsync(db);
 
         (await ActiveAsync(db)).Should().ContainSingle().Which.Message
             .Should().Be("Scene '{n} lights': actions on removed devices: 1; activation skips them.");

@@ -123,8 +123,7 @@ public sealed partial class ChangeChannel(
     }
 
     private static bool NoWriterWaitsFor(ConfigGroup group) =>
-        group is ConfigGroup.Alerts or ConfigGroup.Deployments or ConfigGroup.Deliveries or ConfigGroup.Upkeep
-            or ConfigGroup.References;
+        group is ConfigGroup.Alerts or ConfigGroup.Deployments or ConfigGroup.Deliveries or ConfigGroup.Upkeep;
 
     private static List<Change> TakenBy(IReadOnlySet<ChangeKind> kinds, ChangeSet changes) =>
         changes.Changes.Where(change => kinds.Contains(change.Kind)).ToList();

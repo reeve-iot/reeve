@@ -70,7 +70,7 @@ public sealed class DeviceModelGateCollapseTests
             seed.DeviceCurrentStates.Add(new DeviceCurrentState(strip.Id, null, Now, Now,
                 capabilityDescriptorJson: JsonSerializer.SerializeToDocument(StripDescriptor(), CapabilityDescriptorSerialization.Options)));
         if (redescribeJob is { } jobId)
-            seed.DeviceModelJobs.Add(new DeviceModelJob(jobId, DeviceModelJobKinds.Redescribe, strip.Id, stripDevice, "{}", Guid.NewGuid(), null, null,
+            seed.DeviceModelJobs.Add(new DeviceModelJob(jobId, DeviceModelJobKinds.Redescribe, strip.Id, stripDevice, "{}", Guid.NewGuid(), null,
                 Now, DateTimeOffset.UtcNow.AddMinutes(2)));
         var userDashboard = new UserDashboard(Guid.NewGuid(), user, "Mine", DashboardJson(plugA, plugB), 0, Now);
         var sharedDashboard = new SharedDashboard(Guid.NewGuid(), $"Shared {name}", DashboardJson(plugB, plugA), false, Now);
@@ -312,13 +312,13 @@ public sealed class DeviceModelGateCollapseTests
             old.IsRetired.Should().BeTrue();
             old.ReplacedByDeviceId.Should().Be(rig.StripDevice);
             (await db.SceneDeviceActions.CountAsync(action => action.LogicalDeviceId == oldId)).Should().Be(0);
-            (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == oldId && job.Kind == DeviceModelJobKinds.Revalidate)).Should().Be(1);
+            (await ModelChangeRows.OfAsync(db, oldId)).Should().ContainSingle();
         }
         (await db.DeviceSources.AsNoTracking().Select(source => source.Id).ToListAsync())
             .Should().BeEquivalentTo([rig.StripSource.Id], "both replaced sources are gone");
         var model = await db.DeviceModelEvents.AsNoTracking().SingleAsync(item => item.DeviceId == rig.StripDevice && item.Origin == "collapse");
         model.SourceId.Should().Be(rig.StripSource.Id);
-        (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == rig.StripDevice && job.ModelEventId == model.Id)).Should().Be(1);
+        (await ModelChangeRows.OfAsync(db, rig.StripDevice)).Should().ContainSingle().Which.Cause.Should().BeOfType<ModelChangeCause.Structural>();
     }
 
     [Fact]
@@ -1164,10 +1164,10 @@ public sealed class DeviceModelGateCollapseTests
         var name = $"collapse-late-draft-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
         var sites = await SeedCriticalSitesAsync(name, rig);
-        using var park = new AdvisoryLockWatch(key => key.Equals(DeviceModelLock.Key));
-        await using var db = TestDbContextFactory.Create(name, false, false, []);
-        var collapse = park.RunAsync(() => Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
-            CancellationToken.None));
+        var park = new ParkOnCommand(ParkOnCommand.LocksAutomationRows);
+        await using var db = TestDbContextFactory.Create(name, false, false, [park]);
+        var collapse = Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
+            CancellationToken.None);
         await park.Parked.WaitAsync(Bound);
         Guid late;
         await using (var other = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))

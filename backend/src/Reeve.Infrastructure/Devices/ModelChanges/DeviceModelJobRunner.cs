@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Devices.ModelChanges;
-using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
@@ -26,7 +25,7 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
         var services = scope.ServiceProvider;
         var store = services.GetRequiredService<IDeviceModelJobStore>();
         await store.FailExpiredRedescribeAsync(stop).ConfigureAwait(false);
-        if (await store.TryClaimAsync(kinds, stop).ConfigureAwait(false) is not { } job)
+        if (await ClaimAsync(services, store, kinds, stop).ConfigureAwait(false) is not { } job)
         {
             return false;
         }
@@ -46,6 +45,12 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
         return true;
     }
 
+    private static Task<DeviceModelJob?> ClaimAsync(IServiceProvider services, IDeviceModelJobStore store,
+        IReadOnlyCollection<string> kinds, CancellationToken stop) =>
+        kinds.Contains(DeviceModelJobKinds.Collapse)
+            ? services.GetRequiredService<ICollapseStuckAlerts>().ClaimAsync(() => store.TryClaimAsync(kinds, stop), stop)
+            : store.TryClaimAsync(kinds, stop);
+
     private static async Task<Guid?> HandleAsync(IServiceProvider services, DeviceModelJob job, CancellationToken stop)
     {
         switch (job.Kind)
@@ -56,14 +61,7 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
             case DeviceModelJobKinds.Collapse:
                 return await services.GetRequiredService<IDeviceModelCollapseHandler>().HandleAsync(job, stop).ConfigureAwait(false);
             default:
-                var settle = job.Kind == DeviceModelJobKinds.Settle;
-                await services.GetRequiredService<IDeviceModelRevalidator>().RevalidateDeviceAsync(
-                    job.DeviceId,
-                    job.ModelEventId is null && !settle ? RevalidationMode.Passthrough : RevalidationMode.Structural,
-                    job.ModelEventId,
-                    settle ? null : job.ChangedKeys?.ToHashSet(),
-                    stop).ConfigureAwait(false);
-                return job.ModelEventId;
+                throw new InvalidOperationException($"The device model job kind '{job.Kind}' has no handler.");
         }
     }
 
@@ -75,15 +73,9 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
             return;
         }
 
-        Task<bool> Complete(IDeviceModelJobStore jobs) =>
-            jobs.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, modelEventId, stop);
-        if (job.Kind == DeviceModelJobKinds.Collapse)
-        {
-            await StoreCollapseOutcomeAsync(job, null, Complete, stop).ConfigureAwait(false);
-            return;
-        }
-
-        await Complete(store).ConfigureAwait(false);
+        await StoreCollapseOutcomeAsync(job, null,
+            jobs => jobs.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, modelEventId, stop), stop)
+            .ConfigureAwait(false);
     }
 
     private async Task StoreFailureAsync(IDeviceModelJobStore store, DeviceModelJob job, Exception exception, CancellationToken stop)
@@ -98,14 +90,8 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
 
         var delay = RetryDelay(job.Attempts);
         LogJobTriedAgain(logger, exception, job.Kind, job.Id, job.Attempts, delay);
-        Task Retry(IDeviceModelJobStore jobs) => jobs.ScheduleRetryAsync(job.Id, job.Attempts, delay, stop);
-        if (job.Kind == DeviceModelJobKinds.Collapse)
-        {
-            await StoreCollapseOutcomeAsync(job, exception.Message, Retry, stop).ConfigureAwait(false);
-            return;
-        }
-
-        await Retry(store).ConfigureAwait(false);
+        await StoreCollapseOutcomeAsync(job, exception.Message,
+            jobs => jobs.ScheduleRetryAsync(job.Id, job.Attempts, delay, stop), stop).ConfigureAwait(false);
     }
 
     private async Task StoreCollapseOutcomeAsync(

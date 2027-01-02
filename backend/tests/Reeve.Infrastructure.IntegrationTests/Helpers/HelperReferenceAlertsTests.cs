@@ -17,14 +17,19 @@ public sealed class HelperReferenceAlertsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static HelperReferenceAlerts Reconciler(ReeveDbContext db) =>
-        new(db, new EfAlertRegistry(db), new TestClock(Now));
+    private readonly HashSet<Guid> judged = [];
 
-    private static async Task<List<AlertRow>> ReconciledAsync(ReeveDbContext db)
+    private async Task<List<AlertRow>> JudgedAsync(ReeveDbContext db)
     {
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        judged.UnionWith(await db.Helpers.Select(helper => helper.Id).ToListAsync());
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await new HelperReferenceAlerts(db, new EfAlertRegistry(db), new TestClock(Now)).SettleAsync(judged, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
         db.ChangeTracker.Clear();
         return await db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == HelperReferenceAlerts.Kind).ToListAsync();
     }
@@ -76,14 +81,14 @@ public sealed class HelperReferenceAlertsTests
         var kitchen = AddDevice(db, "Kitchen");
         var reader = AddExpression(db, userId, "warm", "${device.Kitchen.light.isOn}");
 
-        var raised = (await ReconciledAsync(db)).Should().ContainSingle().Subject;
+        var raised = (await JudgedAsync(db)).Should().ContainSingle().Subject;
         raised.Message.Should().Contain("'warm'").And.Contain("names the device 'Kitchen'").And.Contain("point it at the device again");
-        var again = (await ReconciledAsync(db)).Should().ContainSingle().Subject;
+        var again = (await JudgedAsync(db)).Should().ContainSingle().Subject;
         again.OccurrenceCount.Should().Be(raised.OccurrenceCount, "an unchanged problem is not raised again");
 
         await db.HelperExpressionDependencies.Where(row => row.HelperId == reader.Id).ExecuteDeleteAsync();
         AddDependencies(db, reader.Id, $"${{device.{kitchen.Id:N}.light.isOn}}");
-        (await ReconciledAsync(db)).Should().BeEmpty();
+        (await JudgedAsync(db)).Should().BeEmpty();
     }
 
     [Fact]
@@ -95,15 +100,15 @@ public sealed class HelperReferenceAlertsTests
         var standalone = AddHelper(db, userId, "vacation");
         AddHelper(db, userId, "armed", porch.Id);
         var reader = AddExpression(db, userId, "both", "${helper.vacation} && ${helper.Porch.armed}");
-        (await ReconciledAsync(db)).Should().ContainSingle().Which.Message
+        (await JudgedAsync(db)).Should().ContainSingle().Which.Message
             .Should().Contain("names the device 'Porch' to reach its helper 'armed'").And.NotContain("vacation");
 
         await db.Helpers.Where(helper => helper.Id == standalone.Id).ExecuteDeleteAsync();
-        (await ReconciledAsync(db)).Should().ContainSingle().Which.Message
+        (await JudgedAsync(db)).Should().ContainSingle().Which.Message
             .Should().Contain("no helper is named 'vacation'").And.Contain("'armed'");
 
         await db.Helpers.Where(helper => helper.Id == reader.Id).ExecuteDeleteAsync();
-        (await ReconciledAsync(db)).Should().BeEmpty("a deleted helper has nothing left to report");
+        (await JudgedAsync(db)).Should().BeEmpty("a deleted helper has nothing left to report");
     }
 
     [Fact]
@@ -114,21 +119,21 @@ public sealed class HelperReferenceAlertsTests
         var kitchen = AddDevice(db, "Kitchen");
         var armed = AddHelper(db, userId, "armed", kitchen.Id);
         AddExpression(db, userId, "warm", $"${{device.{kitchen.Id:N}.light.isOn}} && ${{helper.{armed.Id:N}}}");
-        (await ReconciledAsync(db)).Should().BeEmpty();
+        (await JudgedAsync(db)).Should().BeEmpty();
 
         (await DeviceAsync(db, kitchen.Id)).Rename("Pantry", Now.AddMinutes(1));
-        (await ReconciledAsync(db)).Should().BeEmpty();
+        (await JudgedAsync(db)).Should().BeEmpty();
 
         await db.LogicalDevices.Where(device => device.Id == kitchen.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(device => device.RetiredAtUtc, Now.AddMinutes(2)));
-        (await ReconciledAsync(db)).Should().ContainSingle().Which.Message
+        (await JudgedAsync(db)).Should().ContainSingle().Which.Message
             .Should().Contain("the device 'Pantry', read by its id, no longer exists")
             .And.Contain("the helper 'armed', read by its id, belongs to a device that no longer exists")
             .And.NotContain(kitchen.Id.ToString("N"));
 
         await db.Helpers.Where(helper => helper.Id == armed.Id).ExecuteDeleteAsync();
         await db.LogicalDevices.Where(device => device.Id == kitchen.Id).ExecuteDeleteAsync();
-        (await ReconciledAsync(db)).Should().ContainSingle().Which.Message
+        (await JudgedAsync(db)).Should().ContainSingle().Which.Message
             .Should().Contain("a device read by its id no longer exists").And.Contain("a helper read by its id no longer exists");
     }
 }

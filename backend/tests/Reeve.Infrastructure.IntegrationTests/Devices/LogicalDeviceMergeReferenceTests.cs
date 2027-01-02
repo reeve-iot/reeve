@@ -42,7 +42,7 @@ public sealed class LogicalDeviceMergeReferenceTests
     private LogicalDeviceService Service(ReeveDbContext db, ILogger<LogicalDeviceService>? logger = null)
     {
         var clock = new TestClock(Now);
-        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock, logger ?? NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
+        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), clock, logger ?? NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
 

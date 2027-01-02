@@ -11,6 +11,8 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Locks;
+using Reeve.Infrastructure.Alerts.Following;
+using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using ReeveWorkflow.Core.Execution;
@@ -273,6 +275,7 @@ public sealed partial class DemoContentBuilder(
             .Where(d => deviceIds.Values.Contains(d.Id))
             .ToListAsync(cancellationToken);
         var deviceById = logicalDevices.ToDictionary(d => d.Id);
+        var assignedAt = systemClock.UtcNow;
 
         foreach (var (sourceId, deviceId) in deviceIds)
         {
@@ -285,7 +288,7 @@ public sealed partial class DemoContentBuilder(
 
             if (device.RoomId is null)
             {
-                device.AssignRoom(roomId, now);
+                device.AssignRoom(roomId, assignedAt);
             }
         }
 
@@ -353,6 +356,7 @@ public sealed partial class DemoContentBuilder(
         var broken = await MissingReferenceReader.ForScenesAsync(dbContext, demoOwned.Values.SelectMany(s => s.DeviceActions), cancellationToken);
 
         var sceneIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var rebuiltIds = new List<Guid>();
 
         void Scene(string name, string description, string icon, string color, Action<SceneActions> build)
         {
@@ -361,6 +365,7 @@ public sealed partial class DemoContentBuilder(
                 sceneIds[name] = existingScene.Id;
                 if (!broken.Contains(existingScene.Id)) return;
                 RebuildSceneActions(existingScene, build);
+                rebuiltIds.Add(existingScene.Id);
                 return;
             }
 
@@ -458,6 +463,7 @@ public sealed partial class DemoContentBuilder(
         });
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await MissingReferenceNotes.NoteAsync(dbContext, null, businessEvents, HomeObjectKind.Scene, rebuiltIds, now, cancellationToken);
         return sceneIds;
     }
 
@@ -1332,11 +1338,25 @@ public sealed partial class DemoContentBuilder(
             if (relational)
             {
                 await AutomationHoldSettlement.SettleAsync(dbContext, businessEvents, createdAutomationIds, HoldSettling.PlaceOnly, now, cancellationToken);
+                await NoteAlertsOfAsync(toCreate.Where(item => item.Triggers.Any(trigger => SunTriggerLocationAlert.IsSun(trigger.TypeId)))
+                    .Select(item => item.Id).ToArray(), createdAutomationIds, cancellationToken);
                 if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             }
         }
 
         automationRebuild = (seed, owned);
+    }
+
+    private async Task NoteAlertsOfAsync(IReadOnlyList<Guid> sunIds, IReadOnlyList<Guid> createdIds, CancellationToken cancellationToken)
+    {
+        if (sunIds.Count > 0)
+        {
+            businessEvents.Raise(dbContext, new SunTriggersChanged(sunIds));
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        await MissingReferenceNotes.NoteAsync(dbContext, workflowDb, businessEvents, HomeObjectKind.Automation, createdIds, now,
+            cancellationToken);
     }
 
     private async Task RebuildBrokenDemoAutomationsAsync(AutomationSeedContext seed, IReadOnlyDictionary<Guid, Automation> owned,
@@ -1482,6 +1502,8 @@ public sealed partial class DemoContentBuilder(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await MissingReferenceNotes.NoteAsync(dbContext, null, businessEvents, HomeObjectKind.Dashboard,
+            [.. demo.Where(d => broken.Contains(d.Id)).Select(d => d.Id)], now, cancellationToken);
     }
 
     private string BuildHomeOverview(IReadOnlyDictionary<string, Guid> rooms, IReadOnlyDictionary<string, Guid> helperIds, IReadOnlyDictionary<string, Guid> sceneIds)

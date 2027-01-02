@@ -24,15 +24,6 @@ public sealed class HelperReferenceAlerts(
 
     private sealed record Subject(Guid Id, string Name, string DisplayName, Guid? AttachedToLogicalDeviceId);
 
-    public async Task ReconcileAsync(CancellationToken cancellationToken)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var ids = await db.Helpers.AsNoTracking().Select(helper => helper.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var open = await OpenAlertSubjects.ReadAsync(db, Kind, "helperId", cancellationToken).ConfigureAwait(false);
-        await SettleAsync([.. ids, .. open], cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-    }
-
     public async Task SettleAsync(IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken)
     {
         var ids = helperIds.Distinct().ToArray();

@@ -7,19 +7,14 @@ namespace Reeve.Infrastructure.Devices.Reconciling;
 
 public sealed class DeviceState
 {
-    private readonly FrozenDictionary<Guid, string> removedNames;
-
-    private DeviceState(IEnumerable<DeviceRecord> devices, DeviceState? previous)
+    private DeviceState(IEnumerable<DeviceRecord> devices)
     {
         Devices = devices.ToFrozenDictionary(record => record.Id);
-        removedNames = (previous?.KnownNames() ?? []).Where(known => !Devices.ContainsKey(known.Key)).ToFrozenDictionary();
         Ownership = OwnershipBase.From(Devices.Values);
     }
 
     public string? NameOf(Guid logicalDeviceId) =>
         Devices.TryGetValue(logicalDeviceId, out var record) ? record.FriendlyName : null;
-
-    public string? LastNameOf(Guid logicalDeviceId) => NameOf(logicalDeviceId) ?? removedNames.GetValueOrDefault(logicalDeviceId);
 
     public IReadOnlyCollection<Guid> DeviceIds => Devices.Keys;
 
@@ -33,10 +28,7 @@ public sealed class DeviceState
         Devices.Count == other.Devices.Count && other.Devices.Keys.All(Devices.ContainsKey);
 
     internal static DeviceState Load(IReadOnlyList<DeviceRow> rows, DeviceState? previous = null) =>
-        new(rows.Select(row => ToRecord(row, previous)), previous);
-
-    private IEnumerable<KeyValuePair<Guid, string>> KnownNames() =>
-        removedNames.Concat(Devices.Values.Select(record => KeyValuePair.Create(record.Id, record.FriendlyName)));
+        new(rows.Select(row => ToRecord(row, previous)));
 
     private static DeviceRecord ToRecord(DeviceRow row, DeviceState? previous)
     {

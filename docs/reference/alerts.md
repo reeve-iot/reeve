@@ -157,7 +157,6 @@ Derived from the device's open Error findings.
 - Every write that changes which Error findings are open (a model event, saving an automation, scene or workflow) stores an event, as does every device removal. The host then reads the findings of these devices again. A failed delivery is repeated.
 - It raises one alert per device, or clears it. The count is the number of affected objects. The detail lists up to 50 findings with object type, id and code.
 - A retired device keeps its `device.replaced` findings, so the alert names the replacement. A device whose row is gone has no findings, so the alert clears.
-- The [device follow-ups](automation-and-workflows.md#device-follow-ups) repeat the check for every device with an open Error finding or an active alert whenever they run, and a run whose write failed is tried again after a minute.
 
 ### `automation.disabled`
 
@@ -169,7 +168,7 @@ it. A hold on a switched-off automation raises nothing.
 - The alert message is "Automation '{name}' is on hold: {reason}." The reason is the detail of each hold, joined with "; ". A hold without a detail uses a plain sentence ("a device it uses changed", "a device it uses was removed", "its workflow's inputs changed").
 - A detail holds up to 1024 characters. For a device change it is the message of the oldest open Error finding that blocks the automation, directly or through its workflows, plus "(and N more)". It names the device and the missing capability or channel. For a removed device it names the device, and for an inputs change the changed parameters. The audit row keeps the stored reason constants and the details.
 - When a further hold is placed, one of several is lifted or a detail changes, the text of the open alert follows. This delivers nothing again and writes no audit row.
-- Switching the automation off, lifting its last hold or deleting it clears the alert. So do the [device follow-ups](automation-and-workflows.md#device-follow-ups) for an automation that is switched off or has no hold. The history stays in the `automation.disabled` and `automation.resumed` audit rows.
+- Switching the automation off, lifting its last hold or deleting it clears the alert. The history stays in the `automation.disabled` and `automation.resumed` audit rows.
 - Switching a held automation on raises no alert: nothing stopped.
 - When the last hold of a switched-on automation is lifted, the host raises the Info event `automation.resumed`, marks it not active at once, and resolves the `automation.disabled` alert unless the automation is held again.
 
@@ -184,10 +183,10 @@ A Warning event for the device a source left. It is raised after a re-home or a 
 
 ### `device.kept_for_meters`
 
-A Warning condition. A plugin reported the last source of a device as removed while a utility meter reads from it. The host keeps the device and the source, records the source offline and raises: "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}." The meter names are those at the removal.
+A Warning condition. A plugin reported the last source of a device as removed while a utility meter reads from it. The host keeps the device and the source, records the source offline and raises: "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}." The meter names are those at the time the alert is raised.
 
 - The fix is to point the meters at another device or delete them, then delete the device.
-- The health check, every 30 seconds, clears the alert once the device is gone or one of its sources is back online, which a new report from its plugin causes.
+- The alert follows the change that ends its cause: it clears once the device is gone, once its plugin reports it again, or once a device with a working source is merged into it.
 - Re-pointing or deleting the meters does not clear it, because the device still has to be deleted.
 
 ### `device.safety_sensor_unreachable`
@@ -244,7 +243,7 @@ again when the set of names changes, and clears when none is left or the helper 
 
 `automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to something that was removed: a device or a helper, and for an automation also a scene, a workflow it calls or a geofence. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
 
-- A save of the automation, scene or shared dashboard, a publish of a workflow and the removal of a device, helper, scene, workflow or geofence lead to a check of exactly the objects concerned. An alert is written when it is absent or its count, object name or, for an automation, names of called workflows changed, and cleared when its object no longer has a missing reference or no longer exists.
+- A save of the automation, scene or shared dashboard, a publish of a workflow and the removal of a device, helper, scene, workflow or geofence lead to a check of exactly the objects concerned. A switched-on automation that the removal of a device stops raises `automation.disabled` instead. An alert is written when it is absent or its count, object name or, for an automation, names of called workflows changed, and cleared when its object no longer has a missing reference or no longer exists.
 - Removing a meter or a camera profile raises nothing: no automation, scene or dashboard refers to one by a check of these alerts.
 - They are shown to holders of `automations.manage`, `scenes.manage` and `dashboards.manage` respectively.
 - Automation alerts follow the automation owner rule. Scene alerts follow the scene's own read rule (hidden overrides and time windows), so a hidden scene's name never reaches System status.
@@ -278,7 +277,7 @@ A Warning condition, one for the home. It is raised while the home has no locati
 - It clears once the home has a location or no such trigger is left.
 - It links to the home settings and is shown to holders of `automations.manage`. Setting the location needs `home.manage`.
 
-The alerts of missing references, unresolved helper references, the home location, the C# Script plugin, called run policies and stuck collapses follow [business events](../architecture/cluster.md#business-events) stored by the write that changes them, so a failed delivery is repeated. A new name of a device, helper, scene, dashboard, automation or workflow is sent directly; if it is lost, the open alert keeps the old name until its next change. The [device follow-ups](automation-and-workflows.md#device-follow-ups) still check them all.
+The alerts of missing references, unresolved helper references, the home location, the C# Script plugin, called run policies and stuck collapses follow [business events](../architecture/cluster.md#business-events) stored by the write that changes them, so a failed delivery is repeated. A new name of a device, helper, scene, dashboard, automation or workflow is sent directly; if it is lost, the open alert keeps the old name until its next change.
 
 ## Replica status reports
 
@@ -409,7 +408,6 @@ the checks after it still run.
 | [Replica status reports](#replica-status-reports) | 30 s |
 | [Cluster and workload conditions](#cluster-and-workload-conditions) | 30 s |
 | Failed workloads | 30 s |
-| Devices kept for meters | 30 s |
 | [Unreachable safety sensors](#devicesafety_sensor_unreachable) | 30 s |
 | Expired snoozes | 1 min |
 | Old alerts | 1 h |
@@ -419,9 +417,8 @@ A snooze therefore ends up to a minute after its time.
 
 The checks take open alerts, workload rows, retained volumes and pools from
 [the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do, or only
-alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership, the read of a
-safety sensor whose sources changed since the last pass and, while a `device.kept_for_meters` alert is open, the read of
-the kept devices.
+alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and the read of a
+safety sensor whose sources changed since the last pass.
 
 ## Cluster and workload conditions
 

@@ -1,30 +1,25 @@
-using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.ModelChanges;
 
 namespace Reeve.Infrastructure.Devices.ModelFindings;
 
-public sealed class DeviceModelRevalidator(
-    IDeviceModelFindingStore store,
-    IEnumerable<IDeviceReferenceSource> referenceSources,
-    ISystemClock clock) : IDeviceModelRevalidator
+internal static class DeviceModelRevalidator
 {
-    private readonly IDeviceReferenceSource[] sources = referenceSources.ToArray();
+    internal static DeviceModelFindingEvaluation EvaluateChange(DeviceModelScanInput input, IReadOnlyList<DeviceReference> references,
+        ModelChangeCause cause) => cause switch
+        {
+            ModelChangeCause.Structural or ModelChangeCause.Settle =>
+                EvaluateReferences(input, references, RevalidationMode.Structural, ScanScope.Complete),
+            ModelChangeCause.Passthrough { ChangedKeys: null } =>
+                EvaluateReferences(input, references, RevalidationMode.Passthrough, ScanScope.Complete),
+            ModelChangeCause.Passthrough { ChangedKeys: { } keys } => EvaluateReferences(input, Affected(references, keys.ToHashSet(StringComparer.Ordinal)),
+                RevalidationMode.Passthrough, ScanScope.References),
+            _ => throw new InvalidOperationException($"The model change cause {cause.GetType().Name} has no evaluation rule."),
+        };
 
-    public async Task RevalidateDeviceAsync(Guid deviceId, RevalidationMode mode, Guid? modelEventId,
-        IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken)
-    {
-        await store.ReconcileDeviceAsync(deviceId,
-            async (input, ct) =>
-            {
-                var references = new List<DeviceReference>();
-                foreach (var source in sources) references.AddRange(await source.ReadForDeviceAsync(deviceId, ct));
-                if (changedKeys is { Count: > 0 }) references = references.Where(reference => IsAffectedBy(reference, changedKeys)).ToList();
-                else if (changedKeys is { Count: 0 }) references.Clear();
-                return EvaluateReferences(input, references, mode, changedKeys is null ? ScanScope.Complete : ScanScope.References);
-            }, modelEventId, clock.UtcNow, HoldSettling.PlaceAndLift, cancellationToken);
-    }
+    private static DeviceReference[] Affected(IEnumerable<DeviceReference> references, IReadOnlySet<string> changedKeys) =>
+        references.Where(reference => IsAffectedBy(reference, changedKeys)).ToArray();
 
     internal static DeviceModelFindingEvaluation EvaluateReferences(
         DeviceModelScanInput input, IReadOnlyList<DeviceReference> references, RevalidationMode mode, ScanScope scope)

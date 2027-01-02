@@ -24,7 +24,6 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!renumbered.Values.Any(number => number is not null)) return [];
-        await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         var candidates = ChannelRenumberRewritePlanner.Plan(deviceId, renumbered, perSource,
             await ReadReferencesAsync(deviceId, cancellationToken).ConfigureAwait(false));
         var draftCandidates = await drafts.CandidatesAsync([deviceId], cancellationToken).ConfigureAwait(false);

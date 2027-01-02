@@ -19,7 +19,7 @@ public sealed class ChangeChannelTests
     private readonly ObservedTime time = new();
     private readonly FakeClusterBus bus = new();
     private readonly ScriptedLoads devices = new();
-    private readonly ScriptedLoads references = new();
+    private readonly ScriptedLoads upkeep = new();
     private readonly RecordedReplica replica = new(ChangeKind.Device);
     private readonly RecordedWriter writer = new(ChangeKind.LiveDevice);
     private readonly RecordedClients clients = new();
@@ -30,7 +30,7 @@ public sealed class ChangeChannelTests
     {
         snapshot = devices.Snapshot(ConfigGroup.Devices, time);
         channel = new ChangeChannel(
-            [snapshot, references.Snapshot(ConfigGroup.References, time)], [replica], [writer], [clients], bus, time,
+            [snapshot, upkeep.Snapshot(ConfigGroup.Upkeep, time)], [replica], [writer], [clients], bus, time,
             NullLogger<ChangeChannel>.Instance);
     }
 
@@ -48,7 +48,7 @@ public sealed class ChangeChannelTests
         await publish.Guarded();
 
         snapshot.Current.Values.Should().Equal(1);
-        references.Started.Should().Be(0);
+        upkeep.Started.Should().Be(0);
     }
 
     [Fact]
@@ -98,9 +98,9 @@ public sealed class ChangeChannelTests
     [Fact]
     public async Task Nobody_waits_for_a_group_that_only_a_background_job_reads()
     {
-        await channel.PublishAsync(ChangeSet.Of(ConfigGroup.References), CancellationToken.None).Guarded();
+        await channel.PublishAsync(ChangeSet.Of(ConfigGroup.Upkeep), CancellationToken.None).Guarded();
 
-        (await references.NextAsync()).SetResult([1]);
+        (await upkeep.NextAsync()).SetResult([1]);
     }
 
     [Fact]
@@ -127,10 +127,10 @@ public sealed class ChangeChannelTests
         var slow = Substitute.For<IClusterBus>();
         slow.PublishAsync(Arg.Any<string>(), Arg.Any<ChangeMessage>(), Arg.Any<CancellationToken>()).Returns(held.Task);
         var waiting = new ChangeChannel(
-            [references.Snapshot(ConfigGroup.References, time)], [replica], [], [], slow, time, NullLogger<ChangeChannel>.Instance);
+            [upkeep.Snapshot(ConfigGroup.Upkeep, time)], [replica], [], [], slow, time, NullLogger<ChangeChannel>.Instance);
 
         await waiting.PublishAsync(ChangeSet.Of(new Change(ChangeKind.Device, Device)), CancellationToken.None).Guarded();
-        await waiting.PublishAsync(ChangeSet.Of(ConfigGroup.References), CancellationToken.None).Guarded();
+        await waiting.PublishAsync(ChangeSet.Of(ConfigGroup.Upkeep), CancellationToken.None).Guarded();
 
         slow.ReceivedCalls().Should().HaveCount(2);
         held.SetException(new InvalidOperationException("no bus"));
@@ -199,7 +199,7 @@ public sealed class ChangeChannelTests
     {
         var reconcile = channel.ReconcileAsync(CancellationToken.None);
         (await devices.NextAsync()).SetResult([1]);
-        (await references.NextAsync()).SetResult([2]);
+        (await upkeep.NextAsync()).SetResult([2]);
         await reconcile.Guarded();
 
         replica.Reconciled.Should().Be(1);
@@ -240,7 +240,7 @@ public sealed class ChangeChannelTests
     {
         var reconcile = channel.ReconcileAsync(CancellationToken.None);
         (await devices.NextAsync()).SetResult([1]);
-        (await references.NextAsync()).SetResult([2]);
+        (await upkeep.NextAsync()).SetResult([2]);
         await reconcile.Guarded();
         clients.Missed.Should().Be(0);
 
@@ -248,7 +248,7 @@ public sealed class ChangeChannelTests
         var load = await devices.NextAsync();
         clients.Missed.Should().Be(0);
         load.SetResult([1]);
-        (await references.NextAsync()).SetResult([2]);
+        (await upkeep.NextAsync()).SetResult([2]);
         await afterLoss.Guarded();
 
         clients.Missed.Should().Be(1);

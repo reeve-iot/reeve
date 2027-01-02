@@ -94,7 +94,6 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
         var service = new LogicalDeviceService(
             database,
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             world.Clock,
             NullLogger<LogicalDeviceService>.Instance,
             accessor,
@@ -135,7 +134,6 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
         return new LogicalDeviceService(
             database,
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             world.Clock,
             NullLogger<LogicalDeviceService>.Instance,
             accessor,

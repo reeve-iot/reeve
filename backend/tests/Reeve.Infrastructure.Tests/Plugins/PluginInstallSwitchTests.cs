@@ -135,7 +135,6 @@ public sealed class PluginInstallSwitchTests
         return new PluginManagementService(
             db,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(),
                 new DiscoveryMatcherIndex([])),

@@ -88,30 +88,6 @@ public sealed class DeviceModelGateRenumberRewriteTests
     private static Task<DeviceModelGateResult> RenumberAsync(ReeveDbContext db, Rig rig) =>
         Gate(db).ApplyAsync(rig.SourceId, ModelChangeOrigin.Discovery, Strip(4), CancellationToken.None);
 
-    private static async Task DrainJobsAsync(Rig rig)
-    {
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(Now);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddScoped(_ => Open(rig));
-        services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
-        services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
-        services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
-        services.AddSingleton<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(new Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings.RecordedEvents());
-        services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
-        services.AddScoped<IDeviceReferenceSource, SceneActionReferenceSource>();
-        services.AddScoped<IDeviceReferenceSource, ChannelLabelReferenceSource>();
-        services.AddSingleton(clock);
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
-        services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
-        services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
-        await using var provider = services.BuildServiceProvider();
-        var runner = new DeviceModelJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance);
-
-        await runner.DrainAsync([DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse], CancellationToken.None);
-    }
 
     private static string KeyOf(AutomationTrigger trigger) =>
         JsonNode.Parse(trigger.ConfigurationJson)!["canonicalCapabilityKey"]!.GetValue<string>();
@@ -143,13 +119,11 @@ public sealed class DeviceModelGateRenumberRewriteTests
         var rig = await SeedAsync(nameof(The_scan_after_a_rewriting_renumber_raises_no_finding_and_disables_nothing));
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
 
-        await DrainJobsAsync(rig);
+        await ModelChangeRows.DeliverAsync(() => Open(rig), Now);
 
         await using var check = Open(rig);
         (await check.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync()).Should().BeEmpty();
         AutomationRun.RunsNow(await check.StoredAutomationAsync(rig.AutomationId)).Should().BeTrue();
-        (await check.DeviceModelJobs.AsNoTracking().Where(item => item.DeviceId == rig.DeviceId).ToListAsync())
-            .Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
     [Fact]

@@ -164,7 +164,6 @@ public sealed class LiveResetTests(LiveDeviceWorld world) : IClassFixture<LiveDe
         await change(new LogicalDeviceService(
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             world.Clock,
             NullLogger<LogicalDeviceService>.Instance,
             accessor,

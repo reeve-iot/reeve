@@ -1,32 +1,18 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
-using Reeve.Application.Generations;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Devices.MissingReferences;
 
-public interface IDeviceKeptForMetersAlerts
-{
-    Task KeptAsync(Guid deviceId, string deviceName, IReadOnlyList<string> meterNames, CancellationToken cancellationToken);
+internal sealed record KeptDeviceChanged(Guid DeviceId);
 
-    Task<int> ReconcileAsync(CancellationToken cancellationToken);
-}
-
-public interface IDeviceKeptForMetersFacts
-{
-    Task<IReadOnlySet<Guid>> ReadStillKeptAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken);
-}
-
-public sealed class DeviceKeptForMetersAlerts(
-    IDeviceKeptForMetersFacts facts,
-    IAlertRegistry alerts,
-    IConfigView<OpenAlertState> openAlerts,
-    ISystemClock clock,
-    ILogger<DeviceKeptForMetersAlerts> logger) : IDeviceKeptForMetersAlerts
+internal sealed class DeviceKeptForMetersAlerts(ReeveDbContext db, EfAlertRegistry alerts, ISystemClock clock)
+    : IFollow<KeptDeviceChanged>, IFollow<DeviceRemoved>
 {
     public const string Code = "device.kept_for_meters";
 
@@ -35,55 +21,42 @@ public sealed class DeviceKeptForMetersAlerts(
 
     private static AlertKindDefinition Kind => AlertKindCatalog.All[Code];
 
-    public async Task KeptAsync(Guid deviceId, string deviceName, IReadOnlyList<string> meterNames, CancellationToken cancellationToken)
+    public static bool IsOpenFor(OpenAlertState? open, Guid deviceId) =>
+        open?.Open([Code]).Any(alert => alert.Parameters.GetValueOrDefault("deviceId") == deviceId.ToString("D")) == true;
+
+    async Task IFollow<KeptDeviceChanged>.HandleAsync(KeptDeviceChanged happened, IEventContext context, CancellationToken ct)
     {
-        try
-        {
-            var message = AlertMessages.Fill(Kind.MessageTemplate, new Dictionary<string, string>
-            {
-                ["device"] = deviceName,
-                ["meters"] = string.Join(", ", meterNames.Select(name => $"'{name}'")),
-            });
-            await alerts.RaiseAsync(new AlertRaiseRequest(FingerprintOf(deviceId), IssueSeverity.Warning,
-                new AlertPayload(message, FixHint, null, Kind.DocumentationPath, null), clock.UtcNow),
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "The kept-for-meters alert for device {DeviceId} was not raised.", deviceId);
-        }
+        var raise = await DeriveAsync(happened.DeviceId, ct).ConfigureAwait(false);
+        await (raise is null
+            ? ClearAsync([happened.DeviceId], ct)
+            : alerts.SettleWithinAsync([raise], [], clock.UtcNow, ct)).ConfigureAwait(false);
     }
 
-    public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
-    {
-        var open = new List<Guid>();
-        foreach (var row in openAlerts.TryGet()?.Open([Code]) ?? [])
-            if (row.Parameters.TryGetValue("deviceId", out var value) && Guid.TryParse(value, out var deviceId))
-                open.Add(deviceId);
-        if (open.Count == 0) return 0;
+    Task IFollow<DeviceRemoved>.HandleAsync(DeviceRemoved happened, IEventContext context, CancellationToken ct) =>
+        ClearAsync(happened.Ids(), ct);
 
-        var kept = await facts.ReadStillKeptAsync(open, cancellationToken).ConfigureAwait(false);
-        var cleared = 0;
-        foreach (var deviceId in open.Where(id => !kept.Contains(id)))
+    private Task ClearAsync(IReadOnlyList<Guid> deviceIds, CancellationToken cancellationToken) =>
+        alerts.SettleWithinAsync([], [.. deviceIds.Select(id => FingerprintOf(id).Hash)], clock.UtcNow, cancellationToken);
+
+    private async Task<AlertRaiseRequest?> DeriveAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        var unreachable = db.LogicalDevices.AsNoTracking()
+            .Where(device => device.Id == deviceId && device.Sources.All(source => source.Health == SourceHealth.Offline));
+        var name = await unreachable.Select(device => device.FriendlyName).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (name is null) return null;
+        var meters = await LogicalDeviceRemoval.MetersReadingFromAsync(db, unreachable.Select(device => device.Id), cancellationToken)
+            .ConfigureAwait(false);
+        if (meters.Count == 0) return null;
+
+        var message = AlertMessages.Fill(Kind.MessageTemplate, new Dictionary<string, string>
         {
-            await alerts.ClearAsync(FingerprintOf(deviceId).Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
-            cleared++;
-        }
-        return cleared;
+            ["device"] = name,
+            ["meters"] = string.Join(", ", meters.Select(meter => $"'{meter}'")),
+        });
+        return new AlertRaiseRequest(FingerprintOf(deviceId), IssueSeverity.Warning,
+            new AlertPayload(message, FixHint, null, Kind.DocumentationPath, null), clock.UtcNow);
     }
 
-    private static AlertFingerprint FingerprintOf(Guid deviceId) =>
+    internal static AlertFingerprint FingerprintOf(Guid deviceId) =>
         AlertFingerprint.Create(Kind, new Dictionary<string, string?> { ["deviceId"] = deviceId.ToString("D") });
-}
-
-public sealed class EfDeviceKeptForMetersFacts(ReeveDbContext db) : IDeviceKeptForMetersFacts
-{
-    public async Task<IReadOnlySet<Guid>> ReadStillKeptAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken)
-    {
-        var kept = await db.LogicalDevices.AsNoTracking()
-            .Where(device => deviceIds.Contains(device.Id) && device.Sources.All(source => source.Health == SourceHealth.Offline))
-            .Select(device => device.Id)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return kept.ToHashSet();
-    }
 }

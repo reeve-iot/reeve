@@ -144,7 +144,7 @@ public sealed class DeviceRediscoveryServiceTests
     {
         var rig = new Rig();
         var job = rig.Job(state, reason);
-        rig.StoreReads(new DeviceModelJobRead(job, null));
+        rig.StoreReads(job);
 
         var response = await rig.Service.GetAsync(rig.SourceId, job.Id, CancellationToken.None);
 
@@ -155,33 +155,18 @@ public sealed class DeviceRediscoveryServiceTests
         response.Revalidation.Should().Be(revalidation);
     }
 
-    [Theory]
-    [InlineData(DeviceModelJobStates.Queued, "pending")]
-    [InlineData(DeviceModelJobStates.Running, "pending")]
-    [InlineData(DeviceModelJobStates.Done, "done")]
-    public async Task Get_reports_the_applied_event_and_the_state_of_its_revalidation(string pairedState, string expected)
+    [Fact]
+    public async Task Get_reports_the_applied_event_with_its_revalidation_done()
     {
         var rig = new Rig();
         var eventId = Guid.NewGuid();
         var job = rig.Job(DeviceModelJobStates.Applied, modelEventId: eventId);
-        var paired = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, rig.DeviceId, "{}", null, eventId, null, DateTimeOffset.UtcNow);
-        Set(paired, nameof(DeviceModelJob.State), pairedState);
-        rig.StoreReads(new DeviceModelJobRead(job, paired));
+        rig.StoreReads(job);
 
         var response = await rig.Service.GetAsync(rig.SourceId, job.Id, CancellationToken.None);
 
         response!.ModelEventId.Should().Be(eventId);
-        response.Revalidation.Should().Be(expected);
-    }
-
-    [Fact]
-    public async Task Get_reads_a_purged_revalidation_as_done()
-    {
-        var rig = new Rig();
-        var job = rig.Job(DeviceModelJobStates.Applied, modelEventId: Guid.NewGuid());
-        rig.StoreReads(new DeviceModelJobRead(job, null));
-
-        (await rig.Service.GetAsync(rig.SourceId, job.Id, CancellationToken.None))!.Revalidation.Should().Be("done");
+        response.Revalidation.Should().Be("done");
     }
 
     [Fact]
@@ -197,11 +182,11 @@ public sealed class DeviceRediscoveryServiceTests
     {
         var rig = new Rig();
         var other = rig.Job(DeviceModelJobStates.Queued, sourceId: Guid.NewGuid());
-        var revalidation = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, rig.DeviceId, "{}", null, Guid.NewGuid(), null, DateTimeOffset.UtcNow);
-        rig.StoreReads(new DeviceModelJobRead(other, null), new DeviceModelJobRead(revalidation, null));
+        var collapse = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Collapse, rig.SourceId, rig.DeviceId, "{}", null, null, DateTimeOffset.UtcNow);
+        rig.StoreReads(other, collapse);
 
         (await rig.Service.GetAsync(rig.SourceId, other.Id, CancellationToken.None)).Should().BeNull();
-        (await rig.Service.GetAsync(rig.SourceId, revalidation.Id, CancellationToken.None)).Should().BeNull();
+        (await rig.Service.GetAsync(rig.SourceId, collapse.Id, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -209,7 +194,7 @@ public sealed class DeviceRediscoveryServiceTests
     {
         var rig = new Rig { CanView = false };
         var job = rig.Job(DeviceModelJobStates.Queued);
-        rig.StoreReads(new DeviceModelJobRead(job, null));
+        rig.StoreReads(job);
 
         (await rig.Service.GetAsync(rig.SourceId, job.Id, CancellationToken.None)).Should().BeNull();
     }
@@ -219,7 +204,7 @@ public sealed class DeviceRediscoveryServiceTests
     {
         var rig = new Rig { WithinPatScope = false };
         var job = rig.Job(DeviceModelJobStates.Queued);
-        rig.StoreReads(new DeviceModelJobRead(job, null));
+        rig.StoreReads(job);
 
         (await rig.Service.GetAsync(rig.SourceId, job.Id, CancellationToken.None)).Should().BeNull();
     }
@@ -232,7 +217,7 @@ public sealed class DeviceRediscoveryServiceTests
         var act = () => rig.Service.GetAsync(rig.SourceId, Guid.NewGuid(), CancellationToken.None);
 
         await act.Should().ThrowAsync<LogicalDeviceForbiddenException>();
-        await rig.Store.DidNotReceive().ReadWithRevalidationAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await rig.Store.DidNotReceive().ReadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     private static void Set(DeviceModelJob job, string property, object? value)
@@ -259,7 +244,7 @@ public sealed class DeviceRediscoveryServiceTests
                 .Returns(new DeviceModelRedescribeSource(pluginInstanceId, "ext-1", DeviceId));
             Store.EnqueueRedescribeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
                 .Returns(call => Task.FromResult(Job(DeviceModelJobStates.Queued)));
-            Store.ReadWithRevalidationAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((DeviceModelJobRead?)null);
+            Store.ReadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((DeviceModelJob?)null);
             Apply();
             Service = new DeviceRediscoveryService(sources, plugins, Store, currentUser, authorization,
                 Options.Create(new DeviceModelOptions { RedescribeCallTimeout = TimeSpan.FromSeconds(45) }));
@@ -280,7 +265,7 @@ public sealed class DeviceRediscoveryServiceTests
         public DeviceModelJob Job(string state, string? reason = null, Guid? modelEventId = null, Guid? sourceId = null)
         {
             var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, sourceId ?? SourceId, DeviceId, "{}", Guid.NewGuid(),
-                null, [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2));
+                null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2));
             Set(job, nameof(DeviceModelJob.State), state);
             Set(job, nameof(DeviceModelJob.ResultReason), reason);
             Set(job, nameof(DeviceModelJob.ModelEventId), modelEventId);
@@ -291,10 +276,10 @@ public sealed class DeviceRediscoveryServiceTests
             => Store.EnqueueRedescribeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(job));
 
-        public void StoreReads(params DeviceModelJobRead[] reads)
+        public void StoreReads(params DeviceModelJob[] jobs)
         {
-            foreach (var read in reads)
-                Store.ReadWithRevalidationAsync(read.Job.Id, Arg.Any<CancellationToken>()).Returns(read);
+            foreach (var job in jobs)
+                Store.ReadAsync(job.Id, Arg.Any<CancellationToken>()).Returns(job);
         }
 
         public Task NothingQueued() => Store.DidNotReceive().EnqueueRedescribeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(),

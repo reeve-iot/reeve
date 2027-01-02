@@ -632,7 +632,7 @@ public sealed class PhysicalDeviceServiceTests
         var runtime = new PluginDeviceRuntimeService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), _clock, new NoOpDeviceRealtimeNotifier(),
-            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock));
+            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock), new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>());
         await runtime.SyncDiscoveredDeviceAsync(
             new PluginDeviceRuntimeDiscoveryRequest(
                 pluginInstanceId, "0x00124b0022aa0001", "0x00124b0022aa0001", "Light", "Vendor Renamed", "v1"),
@@ -811,7 +811,6 @@ public sealed class PhysicalDeviceServiceTests
         return new LogicalDeviceService(
             dbContext,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
@@ -826,7 +825,6 @@ public sealed class PhysicalDeviceServiceTests
         => new(
             dbContext,
             modelGate ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             _clock,
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,

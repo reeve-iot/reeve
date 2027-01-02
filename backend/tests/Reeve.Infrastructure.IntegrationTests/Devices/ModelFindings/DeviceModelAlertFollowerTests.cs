@@ -219,8 +219,8 @@ public sealed class DeviceModelAlertFollowerTests
         (await db.AlertRows.AsNoTracking().CountAsync()).Should().Be(0);
     }
 
-    private static DeviceModelRevalidator Revalidator(ReeveDbContext db) =>
-        new(new EfDeviceModelFindingStore(db, new RecordedEvents()), [new AutomationTriggerReferenceSource(db)], new TestClock(Now));
+    private static TestRevalidation Revalidator(ReeveDbContext db) =>
+        new(db, new RecordedEvents(), [new AutomationTriggerReferenceSource(db)], new TestClock(Now));
 
     private static async Task<string> NewDatabaseAsync(string test)
     {

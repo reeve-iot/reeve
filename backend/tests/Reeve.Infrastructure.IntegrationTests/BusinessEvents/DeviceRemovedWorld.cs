@@ -15,10 +15,12 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Changes;
 using Reeve.Infrastructure.Devices;
@@ -59,6 +61,8 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
     public ISystemAlertBus Bus { get; } = Substitute.For<ISystemAlertBus>();
 
     public FailingAlertWrite Faults { get; } = new();
+
+    public SettableConfigView<OpenAlertState> OpenAlerts { get; } = new();
 
     public IServiceProvider Main => Cluster.Silos[0].Main;
 
@@ -170,7 +174,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
                 new Reeve.Contracts.EffectiveDeviceAccessResponse((Guid)call[1], true, true, "RolePermissions", null)));
         authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
-        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
+        return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), clock,
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             scope.GetRequiredService<IBusinessEvents>(),
             Substitute.For<ISourceRemovalNotifier>(), new NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(),
@@ -184,7 +188,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         return new PluginManagementService(
             db,
             Substitute.For<IDeviceModelGate>(),
-            Substitute.For<IDeviceModelJobSignal>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instances,
@@ -233,6 +236,7 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         GateTestKit.AddGate(services);
         services.AddLogging();
         services.AddSingleton<IClientChangeListener>(Changes);
+        services.AddSingleton<IConfigView<OpenAlertState>>(OpenAlerts);
         services.AddAlertStore();
         services.AddSingleton<IOpenAlertReader, EfOpenAlertReader>();
         services.AddSingleton<IClusterBus>(new FakeClusterBus());
@@ -248,7 +252,6 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
-        services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
         services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(removed.Writer);
         services.AddBusinessEvents();
@@ -261,6 +264,8 @@ internal sealed class DeviceRemovedWorld : IAsyncDisposable
         services.AddSingleton<Reeve.Application.Configuration.IDeploymentCapabilities>(Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
         services.AddScoped(provider => WorkflowContextForTests.SharingStoreWith(provider.GetRequiredService<ReeveDbContext>()));
         services.AddHomeAlertFollowers();
+        services.AddAutomationFollowers();
+        services.AddDeviceModelFollowers();
         services.AddFollower<AlertsDomainGrain, DeviceRemoved, RemovedDeviceAlerts>();
         services.AddFollower<FirstDomainGrain, DeviceRemoved, HearsRemovals>();
         services.AddBusinessEvent<FindingsChanged>("devices.findings-changed");
@@ -285,7 +290,7 @@ internal sealed class HearsRemovals(ChannelWriter<IReadOnlyList<Guid>> heard) : 
     {
         context.AfterCommit(_ =>
         {
-            heard.TryWrite(happened.DeviceIds);
+            heard.TryWrite(happened.Ids());
             return Task.CompletedTask;
         });
         return Task.CompletedTask;
@@ -298,15 +303,31 @@ internal sealed class AlertChanges : IClientChangeListener
 
     private readonly Channel<Change> alerts = Channel.CreateUnbounded<Change>();
 
+    private readonly Channel<Guid> removedDevices = Channel.CreateUnbounded<Guid>();
+
     public void Changed(IReadOnlyCollection<Change> changes)
     {
         foreach (var change in changes.Where(change => change.Kind == ChangeKind.Alert))
         {
             alerts.Writer.TryWrite(change);
         }
+
+        foreach (var change in changes)
+        {
+            if (change is { Kind: ChangeKind.Device, Removed: true, Id: { } id })
+            {
+                removedDevices.Writer.TryWrite(id);
+            }
+        }
     }
 
     public Task MissedAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public async Task<Guid> NextRemovedDeviceAsync()
+    {
+        using var hang = new CancellationTokenSource(HangBound);
+        return await removedDevices.Reader.ReadAsync(hang.Token);
+    }
 
     public async Task<Change> NextAsync()
     {
@@ -323,6 +344,10 @@ internal sealed class FailingAlertWrite : DbCommandInterceptor
     public int Failed => Volatile.Read(ref failed);
 
     public void FailOnce() => Interlocked.Exchange(ref toFail, 1);
+
+    private volatile string? unreadable;
+
+    public void FailReadsOf(string? table) => unreadable = table;
 
     public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
@@ -342,6 +367,11 @@ internal sealed class FailingAlertWrite : DbCommandInterceptor
 
     private void Check(DbCommand command)
     {
+        if (unreadable is { } table && command.CommandText.Contains(table, StringComparison.Ordinal))
+        {
+            throw new TimeoutException("The database is away.");
+        }
+
         if ((command.CommandText.Contains("UPDATE core.alerts ", StringComparison.Ordinal)
                 || command.CommandText.Contains("INSERT INTO core.alerts ", StringComparison.Ordinal))
             && Interlocked.Exchange(ref toFail, 0) == 1)

@@ -35,10 +35,8 @@ public sealed class DeviceModelEvent
 
 public static class DeviceModelJobKinds
 {
-    public const string Revalidate = "revalidate";
     public const string Redescribe = "redescribe";
     public const string Collapse = "collapse";
-    public const string Settle = "settle";
 }
 
 public static class DeviceModelJobStates
@@ -66,16 +64,12 @@ public sealed class DeviceModelJob
     public int Attempts { get; private set; }
     public DateTimeOffset? DeadlineUtc { get; private set; }
     public Guid? ModelEventId { get; private set; }
-    public string[]? ChangedKeys { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public DateTimeOffset? NextAttemptAtUtc { get; private set; }
 
-    public static DeviceModelJob NewSettle(Guid id, Guid deviceId, DateTimeOffset createdAtUtc)
-        => new(id, DeviceModelJobKinds.Settle, null, deviceId, "{}", null, null, null, createdAtUtc);
-
     public DeviceModelJob(Guid id, string kind, Guid? sourceId, Guid deviceId, string options,
-        Guid? requesterId, Guid? modelEventId, string[]? changedKeys, DateTimeOffset createdAtUtc,
+        Guid? requesterId, Guid? modelEventId, DateTimeOffset createdAtUtc,
         DateTimeOffset? deadlineUtc = null)
     {
         Id = id;
@@ -85,7 +79,6 @@ public sealed class DeviceModelJob
         Options = options;
         RequesterId = requesterId;
         ModelEventId = modelEventId;
-        ChangedKeys = changedKeys;
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = createdAtUtc;
         DeadlineUtc = deadlineUtc;

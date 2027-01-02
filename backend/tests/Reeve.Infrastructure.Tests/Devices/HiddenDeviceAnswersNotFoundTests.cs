@@ -97,7 +97,7 @@ public sealed class HiddenDeviceAnswersNotFoundTests : IDisposable
         authz.GetEffectiveDeviceAccessAsync(memberId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => new EffectiveDeviceAccessResponse(call.ArgAt<Guid>(1), true, true, "RolePermissions", null));
         var service = new LogicalDeviceService(
-            db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
+            db, Substitute.For<IDeviceModelGate>(), new TestClock(Now),
             NullLogger<LogicalDeviceService>.Instance, accessor, authz,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), Substitute.For<ISourceRemovalNotifier>(),
             Substitute.For<IWorkflowDraftRewriter>(),

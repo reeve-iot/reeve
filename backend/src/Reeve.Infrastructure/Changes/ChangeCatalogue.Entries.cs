@@ -53,7 +53,6 @@ internal sealed partial class ChangeCatalogue
                 ChangeKind.DeviceSource, e => e.DeviceSourceId, e => e.CapturedAtUtc, e => e.LastSeenAtUtc, e => e.RawPayloadJson,
                 e => e.SourceObservedAtUtc, e => e.StateVersion, e => e.TypedStateJson),
         For<DeviceModelFinding>()
-            .Group(ConfigGroup.References, e => e.ClearedAtUtc, e => e.Severity)
             .Owner(ChangeKind.DeviceFinding, e => e.DeviceId),
         For<DeviceCapability>().Owner(ChangeKind.Device, e => e.LogicalDeviceId),
         For<DeviceChannelLabel>().Owner(ChangeKind.Device, e => e.LogicalDeviceId),
@@ -72,10 +71,8 @@ internal sealed partial class ChangeCatalogue
 
         For<Scene>()
             .Group(ConfigGroup.Matter, e => e.Name, e => e.IsEnabled)
-            .Group(ConfigGroup.References, e => e.Name)
             .Own(ChangeKind.Scene, e => e.LastActivatedAtUtc),
         For<SceneDeviceAction>()
-            .Group(ConfigGroup.References, e => e.SceneId, e => e.LogicalDeviceId)
             .Owner(ChangeKind.Scene, e => e.SceneId),
         For<SceneBridgeExposure>()
             .Group(ConfigGroup.Matter, e => e.IsExposed)
@@ -92,7 +89,6 @@ internal sealed partial class ChangeCatalogue
             .Group(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey)
             .Owner(ChangeKind.Helper, e => e.HelperId),
         For<SharedDashboard>()
-            .Group(ConfigGroup.References, e => e.Name, e => e.DefinitionJson)
             .Own(ChangeKind.Dashboard),
         For<UserDashboard>().Owner(ChangeKind.Preferences, e => e.UserId),
         For<UserPinnedDashboard>().Owner(ChangeKind.Preferences, e => e.UserId),
@@ -102,14 +98,12 @@ internal sealed partial class ChangeCatalogue
             .Group(
                 ConfigGroup.Automations, e => e.Name, e => e.IsEnabled, e => e.WorkflowId, e => e.InputParametersJson, e => e.IsDebugMode,
                 e => e.CreatedByUserId, e => e.TriggerMatchMode)
-            .Group(ConfigGroup.References, e => e.Name, e => e.IsEnabled)
             .Own(ChangeKind.Automation),
         For<AutomationTrigger>()
             .Group(ConfigGroup.Automations, e => e.AutomationId, e => e.TriggerTypeId, e => e.ConfigurationJson, e => e.IsEnabled)
             .Owner(ChangeKind.Automation, e => e.AutomationId),
         For<AutomationHold>()
             .Group(ConfigGroup.Automations)
-            .Group(ConfigGroup.References)
             .Owner(ChangeKind.Automation, e => e.AutomationId),
         For<AutomationFolder>().Own(ChangeKind.AutomationFolder),
         For<Workflow>()
@@ -117,7 +111,6 @@ internal sealed partial class ChangeCatalogue
                 ConfigGroup.Workflows, e => e.Name, e => e.CreatedByUserId, e => e.CurrentVersionId, e => e.ImportWarningsJson,
                 e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson, e => e.Mode, e => e.MaxConcurrentRuns, e => e.MaxQueuedRuns,
                 e => e.OverflowBehavior)
-            .Group(ConfigGroup.References, e => e.Name, e => e.CurrentVersionId, e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson)
             .Own(ChangeKind.Workflow),
         For<WorkflowVersion>().Owner(ChangeKind.Workflow, e => e.WorkflowId),
         For<WorkflowEnabledState>()

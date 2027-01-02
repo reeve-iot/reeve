@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Alerts;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
 using Reeve.Application.Devices.Canonical;
@@ -23,6 +24,7 @@ using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions;
@@ -813,7 +815,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext,
                 () => RemoveSourceAsync(scope.ServiceProvider, dbContext, resolution, deviceSourceId, removal, cancellationToken),
                 cancellationToken);
-            if (removal.ModelRemovalRecorded) scope.ServiceProvider.GetRequiredService<IDeviceModelJobSignal>().Pulse();
             if (removal is { ActiveSourceSwitched: true, LogicalDevice: { } remaining }) QueueSwitches([remaining.Id]);
 
             await FinishSourceRemovalAsync(scope.ServiceProvider, dbContext, deviceSourceId, removal, cancellationToken);
@@ -835,6 +836,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             .FirstOrDefaultAsync(cancellationToken);
         if (ownerId == Guid.Empty) return;
         dbContext.ChangeTracker.Clear();
+        await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {ownerId} FOR UPDATE", cancellationToken);
         var logicalDevice = await dbContext.LogicalDevices
@@ -855,32 +857,21 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             removal.KeptForMeters = await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext,
                 dbContext.LogicalDevices.Where(item => item.Id == ownerId).Select(item => item.Id), cancellationToken);
             if (removal.KeptForMeters.Count > 0) return;
-            await DeleteLastSourceDeviceAsync(
+            await LogicalDeviceRemoval.RemoveAsync(
                 dbContext, services.GetRequiredService<IBusinessEvents>(), logicalDevice, cancellationToken);
         }
         else
         {
             await gate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, cancellationToken);
-            removal.ModelRemovalRecorded = true;
+            await CollapseStuckAlerts.NoteSourcesAsync(dbContext, services.GetRequiredService<IBusinessEvents>(),
+                dbContext.DeviceSources.Where(item => item.Id == source.Id), cancellationToken);
             var previousActiveSourceId = logicalDevice.ActiveSourceId;
             dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, DateTimeOffset.UtcNow));
             removal.ActiveSourceSwitched = ActiveSourceSelection.Switched(previousActiveSourceId, logicalDevice.ActiveSourceId);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    private static async Task DeleteLastSourceDeviceAsync(
-        ReeveDbContext dbContext, IBusinessEvents events, LogicalDevice logicalDevice, CancellationToken cancellationToken)
-    {
-        var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
-        dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(cancellationToken));
-        dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-        await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(cancellationToken);
-        dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-        dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-
-        await LogicalDeviceRemoval.RemoveAsync(dbContext, events, logicalDevice, cancellationToken);
+        await gate.SettleChannelLabelsAsync(cancellationToken);
     }
 
     private async Task FinishSourceRemovalAsync(IServiceProvider services, ReeveDbContext dbContext, string deviceSourceId,
@@ -907,9 +898,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             logger.LogWarning(
                 "Plugin instance {InstanceId}: source {SourceId} was reported removed, but utility meters read from logical device {LogicalDeviceId}; the device is kept and marked offline.",
                 instanceId, deviceSourceId, logicalDevice.Id);
-            await RecordAvailabilityLockedAsync(services, deviceSourceId, online: false, cancellationToken);
-            await services.GetRequiredService<IDeviceKeptForMetersAlerts>()
-                .KeptAsync(logicalDevice.Id, logicalDevice.FriendlyName, removal.KeptForMeters, cancellationToken);
+            await KeepOfflineAsync(services, dbContext, logicalDevice.Id, removal.Source, deviceSourceId, cancellationToken);
             return;
         }
 
@@ -918,6 +907,21 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _health.ForgetHealth(deviceSourceId);
 
         services.GetRequiredService<TelemetryLastValues>().Forget(removal.TelemetryCacheSourceIds);
+    }
+
+    private async Task KeepOfflineAsync(IServiceProvider services, ReeveDbContext dbContext, Guid deviceId, DeviceSource source,
+        string deviceSourceId, CancellationToken cancellationToken)
+    {
+        dbContext.ChangeTracker.Clear();
+        var alreadyTold = source.Health == Reeve.Domain.Entities.SourceHealth.Offline && DeviceKeptForMetersAlerts.IsOpenFor(
+            services.GetRequiredService<IConfigView<OpenAlertState>>().TryGet(), deviceId);
+        if (!alreadyTold)
+        {
+            services.GetRequiredService<IBusinessEvents>().Raise(dbContext, new KeptDeviceChanged(deviceId));
+        }
+
+        await RecordAvailabilityLockedAsync(services, deviceSourceId, online: false, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private sealed class SourceRemoval
@@ -929,8 +933,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         public List<Guid> TelemetryCacheSourceIds { get; set; } = [];
 
         public IReadOnlyList<string> KeptForMeters { get; set; } = [];
-
-        public bool ModelRemovalRecorded { get; set; }
 
         public bool ActiveSourceSwitched { get; set; }
     }

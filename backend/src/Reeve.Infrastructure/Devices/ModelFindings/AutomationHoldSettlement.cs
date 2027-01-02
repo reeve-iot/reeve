@@ -54,19 +54,6 @@ public static class AutomationHoldSettlement
             Automation.Holds.Any(hold => hold.Reason == reason) ? null : Place.SingleOrDefault(hold => hold.Reason == reason)?.Fact;
     }
 
-    internal static async Task<IReadOnlyList<HoldChange>> SettleLockedAsync(ReeveDbContext db, IBusinessEvents events,
-        IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
-        Func<Guid, string?>? nameOf = null)
-    {
-        if (automationIds.Count == 0) return [];
-        await using var write = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken,
-            () => DeviceModelLock.TakeAsync(db, cancellationToken)).ConfigureAwait(false);
-        var settlement = await SettleRowsAsync(db, events, automationIds, settling, now, null, nameOf, null, cancellationToken)
-            .ConfigureAwait(false);
-        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return settlement.Changes;
-    }
-
     internal static async Task<IReadOnlyList<HoldChange>> SettleAsync(ReeveDbContext db, IBusinessEvents events,
         IReadOnlyCollection<Guid> automationIds, HoldSettling settling, DateTimeOffset now, CancellationToken cancellationToken,
         WorkflowClosureLookup? closures = null, Func<Guid, string?>? nameOf = null) =>
@@ -96,7 +83,7 @@ public static class AutomationHoldSettlement
         return new Settlement(plans, changes);
     }
 
-    internal static async Task<IReadOnlyList<HoldPlan>> PlanAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
+    private static async Task<IReadOnlyList<HoldPlan>> PlanAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
         HoldSettling settling, CancellationToken cancellationToken, WorkflowClosureLookup? closures = null,
         Func<Guid, string?>? nameOf = null, InputsPublish? publish = null)
     {
@@ -150,7 +137,7 @@ public static class AutomationHoldSettlement
         var blocking = RemovedDeviceStopPlan.Blocking(automation, misses);
         if (blocking.Count == 0) return new HoldVerdict.Free();
         var devices = blocking.Select(miss => miss.TargetId).ToArray();
-        if (nameOf is not null && devices.All(device => nameOf(device) is not null))
+        if (nameOf is not null && devices.Any(device => nameOf(device) is not null))
             return new HoldVerdict.Held(RemovedDeviceStopPlan.Detail(devices, nameOf));
         if (Stored(automation, AutomationDisabledReasons.DeviceRemoved)?.Detail is { } kept) return new HoldVerdict.Held(kept);
         return new HoldVerdict.Held(nameOf is null ? null : RemovedDeviceStopPlan.Detail(devices, nameOf));

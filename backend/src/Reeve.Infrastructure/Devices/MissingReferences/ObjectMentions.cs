@@ -13,6 +13,12 @@ internal static class ObjectMentions
         HomeObjectKind kind, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
     {
         var automations = await AutomationsAsync(db, workflowDb, ids, cancellationToken).ConfigureAwait(false);
+        return [(HomeObjectKind.Automation, automations), .. await BesideAutomationsAsync(db, kind, ids, cancellationToken).ConfigureAwait(false)];
+    }
+
+    public static async Task<IReadOnlyList<(HomeObjectKind Kind, Guid[] Ids)>> BesideAutomationsAsync(ReeveDbContext db,
+        HomeObjectKind kind, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
         var scenes = kind == HomeObjectKind.Device
             ? await db.SceneDeviceActions.AsNoTracking().Where(action => ids.Contains(action.LogicalDeviceId))
                 .Select(action => action.SceneId).Distinct().ToArrayAsync(cancellationToken).ConfigureAwait(false)
@@ -24,7 +30,6 @@ internal static class ObjectMentions
         var helpers = await HelpersAsync(db, ids, cancellationToken).ConfigureAwait(false);
         return
         [
-            (HomeObjectKind.Automation, automations),
             (HomeObjectKind.Scene, scenes),
             (HomeObjectKind.Dashboard, dashboards),
             (HomeObjectKind.Helper, helpers),

@@ -130,14 +130,16 @@ public sealed partial class DemoContentBuilderTests
         ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets? secrets = null,
         Reeve.Application.Auditing.IAuditWriter? audit = null,
         Reeve.Application.Automations.IAutomationService? automations = null,
-        WorkflowBlockRegistry? blocks = null) =>
+        WorkflowBlockRegistry? blocks = null,
+        Reeve.Infrastructure.BusinessEvents.IBusinessEvents? events = null,
+        ISystemClock? clock = null) =>
         new(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext),
-            new TestClock(Now),
+            clock ?? new TestClock(Now),
             WorkflowContextForTests.DraftPublisherFor(dbContext, blocks ?? DemoBlocks()),
             secrets ?? new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks ?? DemoBlocks(), null),
             audit ?? Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             automations ?? Substitute.For<Reeve.Application.Automations.IAutomationService>(),
-            Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
+            events ?? Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(),
             Substitute.For<ILogger<DemoContentBuilder>>());
 
     internal static WorkflowBlockRegistry DemoBlocks() => new(
@@ -297,6 +299,39 @@ public sealed partial class DemoContentBuilderTests
 
         var devices = await dbContext.LogicalDevices.Where(d => inventory.Values.Contains(d.Id)).ToListAsync();
         devices.Should().NotBeEmpty().And.OnlyContain(d => d.RoomId != null, "every synced device is assigned to its simulator-declared room");
+    }
+
+    [Fact]
+    public async Task BuildAsync_assigns_a_room_to_a_device_that_was_updated_after_the_run_began()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(BuildAsync_assigns_a_room_to_a_device_that_was_updated_after_the_run_began), ensureCreated: false);
+        await TestDbContextFactory.MigrateEveryChainAsync(dbContext);
+        var (target, inventory, rooms) = await SeedInventoryAsync(dbContext);
+        var updatedId = inventory["front-door-lock"];
+        (await dbContext.LogicalDevices.SingleAsync(device => device.Id == updatedId)).Rename("Lock", Now.AddMinutes(1));
+        await dbContext.SaveChangesAsync();
+
+        await CreateBuilder(dbContext, clock: new SteppingClock(Now, TimeSpan.FromMinutes(2)))
+            .BuildAsync(target, inventory, rooms, CancellationToken.None);
+
+        var updated = await dbContext.LogicalDevices.AsNoTracking().SingleAsync(device => device.Id == updatedId);
+        updated.RoomId.Should().NotBeNull();
+        updated.UpdatedAtUtc.Should().BeAfter(Now.AddMinutes(1));
+    }
+
+    private sealed class SteppingClock(DateTimeOffset start, TimeSpan step) : ISystemClock
+    {
+        private DateTimeOffset next = start;
+
+        public DateTimeOffset UtcNow
+        {
+            get
+            {
+                var read = next;
+                next = read + step;
+                return read;
+            }
+        }
     }
 
     [Fact]

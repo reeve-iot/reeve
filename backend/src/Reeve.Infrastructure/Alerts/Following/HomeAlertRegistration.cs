@@ -22,6 +22,7 @@ internal static class HomeAlertRegistration
         services.AddBusinessEvent<PluginTypeChanged>("plugins.type-changed");
         services.AddBusinessEvent<WorkflowFactsChanged>("workflows.facts-changed");
         services.AddBusinessEvent<CollapseJobChanged>("devices.collapse-job-changed");
+        services.AddBusinessEvent<KeptDeviceChanged>("devices.kept-device-changed");
 
         services.AddScoped<MissingReferenceAlerts>();
         services.AddScoped<HelperReferenceAlerts>();
@@ -29,6 +30,7 @@ internal static class HomeAlertRegistration
         services.AddScoped<ScriptPluginAlert>();
         services.AddScoped<CalledRunPolicyAlert>();
         services.AddScoped<CollapseStuckAlerts>();
+        services.AddScoped<DeviceKeptForMetersAlerts>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.ICollapseStuckAlerts>(provider =>
             provider.GetRequiredService<CollapseStuckAlerts>());
 
@@ -44,6 +46,8 @@ internal static class HomeAlertRegistration
         services.AddFollower<AlertsDomainGrain, WorkflowFactsChanged, CalledRunPolicyAlert>();
         services.AddFollower<AlertsDomainGrain, CollapseJobChanged, CollapseStuckAlerts>();
         services.AddFollower<AlertsDomainGrain, ObjectRenamed, RenamedObjectAlerts>();
+        services.AddFollower<AlertsDomainGrain, KeptDeviceChanged, DeviceKeptForMetersAlerts>();
+        services.AddFollower<AlertsDomainGrain, DeviceRemoved, DeviceKeptForMetersAlerts>();
         return services;
     }
 }

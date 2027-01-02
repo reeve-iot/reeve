@@ -158,7 +158,6 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         await act(new LogicalDeviceService(
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
             scope.ServiceProvider.GetRequiredService<IDeviceModelGate>(),
-            Substitute.For<IDeviceModelJobSignal>(),
             home.Clock,
             NullLogger<LogicalDeviceService>.Instance,
             user,

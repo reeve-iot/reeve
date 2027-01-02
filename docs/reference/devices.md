@@ -221,7 +221,7 @@ A delta-usage series (a utility meter's consumption) stores an equal reading onl
 
 ### Removal
 
-When a plugin reports a device gone but a utility meter reads from it, Reeve keeps the device and its last source, records the source Offline and raises the warning alert `device.kept_for_meters`. The plugin's call returns normally. Re-pointing or deleting the meter, then deleting the device, clears the alert.
+When a plugin reports a device gone but a utility meter reads from it, Reeve keeps the device and its last source, records the source Offline and raises the warning alert `device.kept_for_meters`. The plugin's call returns normally. Re-pointing or deleting the meter, then deleting the device, clears the alert. It also clears when the plugin reports the device again.
 
 ### Camera motion
 
@@ -297,7 +297,7 @@ The object is scanned in the transaction that saves or deletes it, so a failure 
 changes nothing is not scanned, nor is one that leaves a scene's action list, an automation's triggers, inputs and
 workflow, or a device's channel labels as they were.
 
-Discovery, redescribe and capabilities-changed reports commit the new descriptor, a model event and a revalidation job in one transaction. An unchanged report creates neither. A new source on an existing device, or a source removed from a device that survives, also records an event and a scan.
+Discovery, redescribe and capabilities-changed reports commit the new descriptor, a model event and the business event `devices.model-changed` in one transaction. An unchanged report creates no model event. A new source on an existing device, or a source removed from a device that survives, also records an event and is scanned.
 
 ### Renumbered channels
 
@@ -346,8 +346,8 @@ A re-home re-identifies every endpoint of the old device. A collapse into an exp
 | `404` | The source, or the job, is not visible to the caller or token scope. |
 | `422` | The plugin instance is running and does not support redescribe. |
 
-The job has a `state` and a failure `reason`. Its `revalidation` is `pending` until the scan that follows the applied
-model event is `done`, and absent when no event was applied. The deadline is `DeviceModel:RedescribeCallTimeout` (2
+The job has a `state` and a failure `reason`. Its `revalidation` is `done` once a model event was applied, and absent
+when none was. The automations, scenes, meters and profiles that use the device are judged shortly after. The deadline is `DeviceModel:RedescribeCallTimeout` (2
 minutes), plus 30 seconds. The background step `device-redescribe` runs the job and asks the plugin instance in its pool.
 
 | Failure reason | Meaning |
@@ -367,7 +367,7 @@ The web app offers Rediscover in the More actions menu of a source's page when t
 
 Model events and finished jobs are kept for `DeviceModel:EventRetention` (30 days; 1 to 3650 days) and outlive the device. The jobs are durable. The background steps `device-model-jobs` and `device-redescribe` run them, one at a time each, at once when a job is queued ([background steps](../operations/running-multiple-replicas.md#background-steps)). A failed job other than a redescribe is tried again after 10 seconds, and each further failure doubles the delay, up to an hour. A job that a crashed or stopped replica left unfinished is taken again by the next run. See [Configuration](../operations/configuration.md) for the options.
 
-A revalidation of a structural event is one job per event. Passthrough jobs for a device merge into one queued job, with the changed keys combined. After a report that leaves the descriptor unchanged, a device that still has an open Warning (other than `device.channel.labels-orphaned`) and no source awaiting description gets one settle scan. It judges the whole device at structural severity, so a warning no source resolves becomes an Error and disables its automation.
+What uses a device is judged by [the domains that own it](../architecture/device-model.md#how-a-change-reaches-references), not by these jobs. After a report that leaves the descriptor unchanged, a device that still has an open Warning (other than `device.channel.labels-orphaned`) and no source awaiting description gets a settle scan. It judges the whole device at structural severity, so a warning no source resolves becomes an Error and disables its automation.
 
 ## Scene activation
 

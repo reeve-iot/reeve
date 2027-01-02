@@ -193,7 +193,6 @@ public sealed class PluginInstanceDeleteReleaseTests : IAsyncDisposable
         return new PluginManagementService(
             db,
             Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             manager,

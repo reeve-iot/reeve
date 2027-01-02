@@ -80,8 +80,8 @@ public sealed class DeviceModelGateRehomeTests
             (await db.DeviceModelEvents.SingleAsync(item => item.DeviceId == target.Id)).Deltas,
             CapabilityDescriptorSerialization.Options);
         targetDeltas.Should().Contain(delta => delta.Kind == DescriptorDeltaKind.DeviceTypeChanged);
-        (await db.DeviceModelJobs.CountAsync(item => item.DeviceId == deviceId)).Should().Be(1);
-        (await db.DeviceModelJobs.CountAsync(item => item.DeviceId == target.Id)).Should().Be(1);
+        (await ModelChangeRows.OfAsync(db, deviceId)).Should().HaveCount(1);
+        (await ModelChangeRows.OfAsync(db, target.Id)).Should().HaveCount(1);
         var stored = await db.DeviceCurrentStates.Where(item => item.DeviceSourceId == sourceId)
             .Select(item => item.CapabilityDescriptorJson).SingleAsync();
         stored!.Deserialize<CapabilityAvailabilityDescriptor>(CapabilityDescriptorSerialization.Options)!.DeviceType.Should().Be(DeviceType.Switch);
@@ -380,6 +380,7 @@ public sealed class DeviceModelGateRehomeTests
             .Select(row => EF.Property<Guid>(row, "LogicalDeviceId")).SingleAsync()).Should().Be(deviceId);
         (await verify.DeviceModelEvents.CountAsync()).Should().Be(0);
         (await verify.DeviceModelJobs.CountAsync()).Should().Be(0);
+        (await ModelChangeRows.OfAsync(verify)).Should().BeEmpty();
     }
 
     [Fact]
@@ -602,7 +603,7 @@ public sealed class DeviceModelGateRehomeTests
             seed.DeviceCurrentStates.Add(new Reeve.Domain.Entities.DeviceCurrentState(source.Id, null, created, created,
                 capabilityDescriptorJson: JsonSerializer.SerializeToDocument(Descriptor(DeviceType.Light, "light.state"), CapabilityDescriptorSerialization.Options)));
             seed.DeviceModelJobs.Add(new Reeve.Domain.Entities.DeviceModelJob(jobId, Reeve.Domain.Entities.DeviceModelJobKinds.Redescribe,
-                source.Id, ownerId, "{}", Guid.NewGuid(), null, null, created, DateTimeOffset.UtcNow.AddMinutes(2)));
+                source.Id, ownerId, "{}", Guid.NewGuid(), null, created, DateTimeOffset.UtcNow.AddMinutes(2)));
             await seed.SaveChangesAsync();
         }
 

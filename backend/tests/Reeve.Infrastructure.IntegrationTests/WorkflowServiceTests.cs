@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Nodes;
@@ -32,7 +33,6 @@ using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.Workflows;
-using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -751,7 +751,7 @@ public sealed class WorkflowServiceTests
         await db.SaveChangesAsync();
         var events = new RecordedEvents();
         await using var delivery = TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}", ensureFresh: false);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock);
+        var revalidator = new TestRevalidation(db, events, [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock);
         await revalidator.RevalidateDeviceAsync(device, Reeve.Application.Devices.ModelFindings.RevalidationMode.Structural, null, null, CancellationToken.None);
         (await RunsAsync(db, automationId)).Should().BeFalse();
         await events.DeliverAsync(delivery, _clock.UtcNow);
@@ -770,6 +770,47 @@ public sealed class WorkflowServiceTests
         (await db.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed")).Should().Be(switchedOn ? 1 : 0);
         await events.DeliverAsync(delivery, _clock.UtcNow);
         (await db.AlertRows.AsNoTracking().AnyAsync(row => row.Kind == "automation.disabled" && row.Active)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Publishing_a_version_without_the_removed_device_lifts_the_hold_the_removal_placed()
+    {
+        var db = TestDbContextFactory.Create(nameof(Publishing_a_version_without_the_removed_device_lifts_the_hold_the_removal_placed));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var device = await Devices.ModelFindings.ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
+        var needsDevice = JsonSerializer.Serialize(new
+        {
+            nodes = new[]
+            {
+                new { id = "read", blockTypeId = "GetDeviceNumberProperty", configuration = new { Device = device.ToString(), CanonicalCapabilityKey = "sensor.temperature" } },
+            },
+            edges = Array.Empty<object>(),
+        });
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Door", null, needsDevice, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", null);
+        var events = new RecordedEvents();
+        await db.LogicalDevices.Where(row => row.Id == device).ExecuteDeleteAsync();
+        db.ChangeTracker.Clear();
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSettlement.SettleAsync(db, events, [automationId],
+                HoldSettling.PlaceAndLift, _clock.UtcNow, CancellationToken.None);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        (await db.AutomationHolds.AsNoTracking().SingleAsync(hold => hold.AutomationId == automationId)).Reason
+            .Should().Be(AutomationDisabledReasons.DeviceRemoved);
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db, events),
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
+
+        await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
+
+        (await db.AutomationHolds.AsNoTracking().AnyAsync(hold => hold.AutomationId == automationId)).Should().BeFalse();
     }
 
     [Fact]
@@ -1063,7 +1104,7 @@ public sealed class WorkflowServiceTests
         await stage.Db.SaveChangesAsync();
         if (reason == AutomationDisabledReasons.DeviceModel)
         {
-            await new DeviceModelRevalidator(new EfDeviceModelFindingStore(stage.Db, stage.Events),
+            await new TestRevalidation(stage.Db, stage.Events,
                     [new AutomationTriggerReferenceSource(stage.Db)], _clock)
                 .RevalidateDeviceAsync(lamp, RevalidationMode.Structural, null, null, CancellationToken.None);
         }
@@ -1077,9 +1118,8 @@ public sealed class WorkflowServiceTests
             }
 
             stage.Db.ChangeTracker.Clear();
-            var devices = DeviceState.Load([], DeviceState.Load([new DeviceRow(lamp, "Hall lamp", "Light", null, [])]));
-            await new AutomationHoldSweep(stage.Db, stage.Events, new FakeConfigView<DeviceState>(devices), _clock)
-                .RunAsync(CancellationToken.None);
+            await AutomationHoldSettlement.SettleAsync(stage.Db, stage.Events, [stage.AutomationId], HoldSettling.PlaceAndLift,
+                _clock.UtcNow, CancellationToken.None, nameOf: _ => "Hall lamp");
         }
 
         return (lamp, other, trigger.Id);

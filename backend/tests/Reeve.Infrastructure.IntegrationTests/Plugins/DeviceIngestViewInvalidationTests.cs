@@ -39,7 +39,7 @@ public sealed class DeviceIngestViewInvalidationTests
             rig.Clock,
             new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
-            rig.Cache);
+            rig.Cache, new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>());
         await runtime.RecordSourceHealthAsync(
             rig.DeviceId, rig.SourceId, ContractSourceHealth.Offline, Start.AddSeconds(1));
 
@@ -318,7 +318,6 @@ public sealed class DeviceIngestViewInvalidationTests
         return new LogicalDeviceService(
             context,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             rig.Clock,
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,

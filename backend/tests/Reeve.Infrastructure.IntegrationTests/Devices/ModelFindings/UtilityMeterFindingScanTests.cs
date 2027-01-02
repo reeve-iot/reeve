@@ -21,7 +21,7 @@ public sealed class UtilityMeterFindingScanTests
     private const string MeterType = "utility-meter";
     private static readonly DateTimeOffset Now = new(2026, 10, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private sealed record Stage(ReeveDbContext Db, DeviceModelRevalidator Revalidator, UtilityMeterService Meters, Guid DeviceId, Guid SourceId)
+    private sealed record Stage(ReeveDbContext Db, TestRevalidation Revalidator, UtilityMeterService Meters, Guid DeviceId, Guid SourceId)
         : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Db.DisposeAsync();
@@ -41,7 +41,7 @@ public sealed class UtilityMeterFindingScanTests
 
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()), [new UtilityMeterReferenceSource(db)], clock);
+        var revalidator = new TestRevalidation(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), [new UtilityMeterReferenceSource(db)], clock);
         var meters = new UtilityMeterService(db, clock, TestAccessContexts.Create(db),
             new ObjectFindings(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()),
             new PluginDeletionMeterSourceGuard(db), Substitute.For<Reeve.Application.Devices.IDeviceService>());

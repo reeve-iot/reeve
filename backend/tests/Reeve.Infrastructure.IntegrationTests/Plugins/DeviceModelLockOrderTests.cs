@@ -284,7 +284,7 @@ public sealed class DeviceModelLockOrderTests
         var clock = new TestClock(Now.AddMinutes(1));
         return new PluginDeviceRuntimeService(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), clock,
             Substitute.For<IDeviceRealtimeNotifier>(), NullLogger<PluginDeviceRuntimeService>.Instance,
-            IngestViewCaching.Standalone(clock));
+            IngestViewCaching.Standalone(clock), new SettableConfigView<Reeve.Application.Alerts.OpenAlertState>());
     }
 
     private static PluginInstanceOutage Outage(ReeveDbContext db, IDeviceRealtimeNotifier? notifier = null)
@@ -497,7 +497,7 @@ public sealed class DeviceModelLockOrderTests
             "the device keeps the merged-in source of the other plugin");
         (await check.DeviceModelEvents.AsNoTracking().Select(item => item.Origin + ":" + item.SourceId).ToListAsync())
             .Should().Contain($"source-removed:{seed.S1}");
-        (await check.DeviceModelJobs.AsNoTracking().AnyAsync(item => item.DeviceId == seed.DeviceD)).Should().BeTrue();
+        (await ModelChangeRows.OfAsync(check, seed.DeviceD)).Should().NotBeEmpty();
     }
 
     [Fact]
@@ -566,8 +566,7 @@ public sealed class DeviceModelLockOrderTests
             .SingleAsync(item => item.DeviceId == seed.DeviceD && item.SourceId == expectedSource);
         recorded.Origin.Should().Be(op == Operator.Merge ? "source-attached" : "source-removed");
         (op == Operator.Merge ? recorded.NewDescriptor : recorded.OldDescriptor).Should().NotBeNull();
-        (await check.DeviceModelJobs.AsNoTracking().AnyAsync(job => job.DeviceId == seed.DeviceD
-            && job.Kind == DeviceModelJobKinds.Revalidate && job.ModelEventId == recorded.Id)).Should().BeTrue();
+        (await ModelChangeRows.OfAsync(check, seed.DeviceD)).Should().Contain(change => change.Cause == new ModelChangeCause.Structural(recorded.Id));
     }
 
     [Fact]
@@ -579,7 +578,7 @@ public sealed class DeviceModelLockOrderTests
         await using var check = Context(seed);
         (await SourcesOfAsync(check, seed.DeviceD)).Should().Contain("b-x");
         (await check.DeviceModelEvents.AsNoTracking().AnyAsync(item => item.Origin == "source-attached")).Should().BeFalse();
-        (await check.DeviceModelJobs.AsNoTracking().AnyAsync(job => job.DeviceId == seed.DeviceD)).Should().BeFalse();
+        (await ModelChangeRows.OfAsync(check, seed.DeviceD)).Should().BeEmpty();
     }
 
     [Fact]
@@ -591,7 +590,7 @@ public sealed class DeviceModelLockOrderTests
         await using var check = Context(seed);
         (await check.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == seed.DeviceX)).Should().BeFalse();
         (await check.DeviceModelEvents.AsNoTracking().AnyAsync(item => item.SourceId == seed.Sx)).Should().BeFalse();
-        (await check.DeviceModelJobs.AsNoTracking().AnyAsync(job => job.DeviceId == seed.DeviceX)).Should().BeFalse();
+        (await ModelChangeRows.OfAsync(check, seed.DeviceX)).Should().BeEmpty();
     }
 
     [Theory]
@@ -607,6 +606,7 @@ public sealed class DeviceModelLockOrderTests
         await using var check = Context(seed);
         (await check.DeviceModelEvents.AsNoTracking().CountAsync()).Should().Be(0);
         (await check.DeviceModelJobs.AsNoTracking().CountAsync()).Should().Be(0);
+        (await ModelChangeRows.OfAsync(check)).Should().BeEmpty();
         (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "b-1", "a-2", "a-3" });
         (await check.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == seed.DeviceX)).Should().BeTrue();
     }
@@ -737,8 +737,8 @@ public sealed class DeviceModelLockOrderTests
         authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { "devices.view", "devices.control", "devices.manage" }));
         var clock = new TestClock(DateTimeOffset.UtcNow);
-        var (gate, signal) = Gate(db);
-        return new LogicalDeviceService(db, gate, signal, clock,
+        var (gate, _) = Gate(db);
+        return new LogicalDeviceService(db, gate, clock,
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
     }
@@ -746,9 +746,9 @@ public sealed class DeviceModelLockOrderTests
     private static PluginManagementService PluginManagement(ReeveDbContext db)
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
-        var (gate, signal) = Gate(db);
+        var (gate, _) = Gate(db);
         return new PluginManagementService(
-            db, gate, signal,
+            db, gate,
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
