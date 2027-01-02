@@ -86,6 +86,7 @@ import { declaresNoInputs, readDebugStartRefusal, type DebugStartRefusal } from 
 import { useWorkflowDebugSession, type DebugSessionStatus } from './hooks/useWorkflowDebugSession'
 import { PortTypeVocabularyGate } from './library/PortTypeVocabularyGate'
 import { fieldValueText } from './library/fieldValueText'
+import type { ExpressionAutocompleteNode } from './components/ExpressionEditor'
 
 interface WorkflowEditorProps {
   workflow?: WorkflowResponse
@@ -1133,6 +1134,12 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     staleTime: Infinity,
   })
   const draftVersionData = draftVersionQuery.data
+  const expressionScope = workflow?.id ? `workflow:${workflow.id}` : 'global'
+  const expressionSchema = useQuery({
+    queryKey: queryKeys.expressionContextSchema(expressionScope),
+    queryFn: ({ signal }) => api.expressions.getContextSchema(expressionScope, signal),
+    staleTime: 60_000,
+  }).data?.namespaces as ExpressionAutocompleteNode[] | undefined
 
   const [lastSyncedWorkflow, setLastSyncedWorkflow] = useState<WorkflowResponse | undefined>(undefined)
   const [lastSyncedDraftVersionId, setLastSyncedDraftVersionId] = useState<string | null | undefined>(undefined)
@@ -1184,7 +1191,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     canvasLabel(nodeId, canvasPath, rootNodes, blockTypes)
   const labelProblemOnCanvas = (problem: CompileProblem) =>
     problemLabel(problem, rootNodes, blockTypes, inputParameters, outputParameters)
-  const wordProblem = (problem: ProblemToWord) => problemText(problem, rootNodes, blockTypes)
+  const wordProblem = (problem: ProblemToWord) => problemText(problem, rootNodes, blockTypes, expressionSchema)
 
   const validationSummary = buildValidationSummary(
     validationErrorFindings,

@@ -1,16 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using AwesomeAssertions;
-using ReeveWorkflow.Core.Compilation;
-using DraftAnalysisRequest = ReeveWorkflow.Editor.DraftAnalysisRequest;
-using DraftAnalysisResponse = ReeveWorkflow.Editor.DraftAnalysisResponse;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -343,59 +338,6 @@ public sealed class HelpersApiTests : IDisposable
         result.GetProperty("ok").GetBoolean().Should().BeTrue();
         result.GetProperty("value").GetDouble().Should().Be(75);
     }
-
-    [Fact]
-    public async Task A_workflow_reads_an_attached_helper_by_its_id_and_its_check_refuses_the_names()
-    {
-        await _factory.ResetDatabaseAsync();
-        await _factory.SeedHouseholdMemberAsync();
-        var pluginId = await _factory.CreatePluginInstanceAsync("test", "Test Plugin");
-        var deviceId = await _factory.CreateLogicalDeviceAsync("Light", "KitchenLight", null, pluginId, "ext-1");
-        var createResponse = await _client.PostAsJsonAsync(
-            "api/helpers", new CreateHelperRequest("Number", "brightness", "Brightness", "75", "{}", deviceId));
-        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-        var helper = await createResponse.Content.ReadFromJsonAsync<JsonElement>();
-        var helperId = helper.GetProperty("id").GetGuid();
-        var workflow = await _client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest(
-            "Brightness", null, ReadingWorkflow($"{helperId:N}"), null,
-            JsonSerializer.Serialize(new[] { new { name = "brightness", type = "Number" } })));
-        workflow.EnsureSuccessStatusCode();
-        var workflowId = (await workflow.Content.ReadCreatedWorkflowAsync())!.Id;
-        (await _client.PostAsJsonAsync($"api/helpers/{helperId}/value", new { ValueJson = "80" })).EnsureSuccessStatusCode();
-
-        var run = await _client.PostAsJsonAsync($"api/workflows/{workflowId}/execute", new { });
-        var check = await _client.PostAsJsonAsync(
-            "api/workflows/analysis", new DraftAnalysisRequest(null, 1, ReadingWorkflow("KitchenLight.brightness")));
-
-        run.EnsureSuccessStatusCode();
-        (await run.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("brightness").GetDouble().Should().Be(80);
-        check.EnsureSuccessStatusCode();
-        var analysis = await check.Content.ReadFromJsonAsync<DraftAnalysisResponse>(new JsonSerializerOptions(JsonSerializerDefaults.Web)
-        {
-            Converters = { new JsonStringEnumConverter() },
-        });
-        analysis!.Diagnostics.Should().ContainSingle(diagnostic => diagnostic.RuleId == CompilationRules.ExpressionUnknownNamespace)
-            .Which.Message.Should().Contain("helper.KitchenLight.brightness");
-    }
-
-    private static string ReadingWorkflow(string helper) => SeededWorkflow.WellFormed(JsonSerializer.Serialize(new
-    {
-        nodes = new object[]
-        {
-            new { id = "in1", blockTypeId = "WorkflowInput", configuration = new { } },
-            new { id = "read1", blockTypeId = "Expression", configuration = new { Expression = "expr:${helper." + helper + "}" } },
-            new { id = "out1", blockTypeId = "WorkflowOutput", configuration = new { } },
-        },
-        edges = new object[]
-        {
-            new { id = "c1", sourceNodeId = "in1", targetNodeId = "read1", mappings = new { } },
-            new
-            {
-                id = "c2", sourceNodeId = "read1", targetNodeId = "out1",
-                mappings = new { brightness = new { type = "direct", sourceOutputName = "Result" } },
-            },
-        },
-    }));
 
     [Fact]
     public async Task Create_ExpressionDerived_with_oversized_body_is_rejected_by_transport_validation()

@@ -592,9 +592,6 @@ public sealed partial class HelperService : IHelperService
         }).ToArray();
     }
 
-    public Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyCollection<HelperDto>>([]);
-
     public async Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken) =>
         ChangeOf(id, await _values.SetAsync(id, valueJson, cancellationToken).ConfigureAwait(false));
 
@@ -710,33 +707,15 @@ public sealed partial class HelperService : IHelperService
         string expressionBody, HelperDeviceVisibility visible, CancellationToken cancellationToken)
     {
         var uses = expressionBody.Length <= ExpressionLimits.MaxExpressionLength && Parses(expressionBody)
-            ? HelperExpressionIds.DeviceUses(expressionBody)
+            ? HelperExpressionIds.NameUses(expressionBody)
             : [];
         if (uses.Count == 0)
             return new HelperExpressionStorage.Stored(expressionBody);
 
-        var devices = LiveDevices();
-        var segments = uses.Select(use => use.Device).ToHashSet(StringComparer.Ordinal);
-        var ids = segments.Select(HelperIdSegment.Of).OfType<Guid>().ToHashSet();
-        var candidates = devices
-            .Where(device => ids.Contains(device.Id) || segments.Contains(device.FriendlyName))
-            .Select(device => device.Id)
-            .ToList();
-        var shown = candidates.Count == 0
-            ? new HashSet<Guid>()
-            : await visible(candidates, cancellationToken).ConfigureAwait(false);
-        var attached = shown.Count == 0 || uses.All(use => use.Helper is null)
-            ? []
-            : _helpers.Current.Helpers.Values
-                .Where(helper => helper.AttachedDeviceId is { } owner && shown.Contains(owner))
-                .ToList();
-
-        return HelperExpressionIds.Store(expressionBody, uses, new HelperStorageDevices(
-            devices.Select(device => device.Id).ToHashSet(),
-            shown,
-            devices.Where(device => shown.Contains(device.Id))
-                .ToLookup(device => device.FriendlyName, device => device.Id, StringComparer.Ordinal),
-            attached.ToLookup(helper => (helper.AttachedDeviceId!.Value, helper.Name), helper => helper.Id)));
+        var devices = await HelperStorageDevicesReading
+            .ReadAsync(_devices.Current, _helpers.Current, uses, visible, cancellationToken)
+            .ConfigureAwait(false);
+        return HelperExpressionIds.Store(expressionBody, uses, devices);
     }
 
     public Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken) =>

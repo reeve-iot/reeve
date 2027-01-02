@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;
 
-public sealed class HelpersControllerReadingDeviceTests
+public sealed class HelpersControllerListTests
 {
     private static readonly Guid UserId = Guid.Parse("33333333-0000-0000-0000-000000000000");
     private static readonly Guid DeviceId = Guid.Parse("33333333-0000-0000-0000-000000000001");
@@ -60,19 +60,19 @@ public sealed class HelpersControllerReadingDeviceTests
     [Fact]
     public async Task A_caller_who_cannot_view_the_device_is_told_of_no_helper()
     {
-        var answer = await Controller().ListReadingDevice(HiddenDeviceId, CancellationToken.None);
+        var answer = await Controller().List(HiddenDeviceId, CancellationToken.None);
 
         Names(answer).Should().BeEmpty();
-        await service.DidNotReceiveWithAnyArgs().ListReadingDeviceAsync(default, default);
+        await service.DidNotReceiveWithAnyArgs().ListAsync(default, default);
     }
 
     [Fact]
     public async Task A_helper_of_a_hidden_device_is_left_out()
     {
-        service.ListReadingDeviceAsync(DeviceId, Arg.Any<CancellationToken>())
+        service.ListAsync(DeviceId, Arg.Any<CancellationToken>())
             .Returns([Helper("free", null), Helper("visible", DeviceId), Helper("secret", HiddenDeviceId)]);
 
-        var answer = await Controller().ListReadingDevice(DeviceId, CancellationToken.None);
+        var answer = await Controller().List(DeviceId, CancellationToken.None);
 
         Names(answer).Should().BeEquivalentTo(["free", "visible"]);
     }

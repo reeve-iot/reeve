@@ -4,13 +4,26 @@ using ReeveWorkflow.Core.Expressions;
 
 namespace Reeve.Infrastructure.Helpers;
 
-internal sealed record HelperDeviceUse(int Start, int Length, string Device, string? Helper);
+internal abstract record HelperNameUse(int Start, int Length)
+{
+    internal sealed record OfDevice(int Start, int Length, string Device) : HelperNameUse(Start, Length);
+
+    internal sealed record OfDeviceHelper(int Start, int Length, string Device, string Helper) : HelperNameUse(Start, Length);
+
+    internal sealed record OfStandalone(int Start, int Length, string Name) : HelperNameUse(Start, Length);
+}
 
 internal sealed record HelperStorageDevices(
     IReadOnlySet<Guid> Live,
     IReadOnlySet<Guid> Visible,
     ILookup<string, Guid> VisibleByName,
-    ILookup<(Guid Device, string Name), Guid> Helpers);
+    ILookup<(Guid Device, string Name), Guid> Helpers,
+    IReadOnlyDictionary<string, Guid> Standalone);
+
+internal sealed record HelperExpressionConversion(
+    string Body,
+    IReadOnlyList<HelperReplacedText> Replaced,
+    IReadOnlyList<HelperExpressionStorage.Refused> Refusals);
 
 internal static class HelperExpressionIds
 {
@@ -40,7 +53,7 @@ internal static class HelperExpressionIds
         internal sealed record Fault(HelperNameFault Reason) : Owner;
     }
 
-    internal static IReadOnlyList<HelperDeviceUse> DeviceUses(string expressionBody)
+    internal static IReadOnlyList<HelperNameUse> NameUses(string expressionBody)
     {
         try
         {
@@ -49,7 +62,7 @@ internal static class HelperExpressionIds
                 .. new ExpressionLexer(expressionBody).Tokenize()
                     .Where(token => token.Kind == TokenKind.Variable)
                     .Select(UseOf)
-                    .OfType<HelperDeviceUse>(),
+                    .OfType<HelperNameUse>(),
             ];
         }
         catch (ExpressionSyntaxException)
@@ -59,11 +72,21 @@ internal static class HelperExpressionIds
     }
 
     internal static HelperExpressionStorage Store(
-        string expressionBody, IReadOnlyList<HelperDeviceUse> uses, HelperStorageDevices devices)
+        string expressionBody, IReadOnlyList<HelperNameUse> uses, HelperStorageDevices devices)
+    {
+        var converted = Convert(expressionBody, uses, devices);
+        return converted.Refusals is [var first, ..]
+            ? first
+            : new HelperExpressionStorage.Stored(converted.Body, converted.Replaced.Count == 0 ? null : converted.Replaced);
+    }
+
+    internal static HelperExpressionConversion Convert(
+        string expressionBody, IReadOnlyList<HelperNameUse> uses, HelperStorageDevices devices)
     {
         var stored = new StringBuilder();
         var copied = 0;
         var replaced = new List<HelperReplacedText>();
+        var refusals = new List<HelperExpressionStorage.Refused>();
         foreach (var use in uses)
         {
             switch (TargetOf(use, devices))
@@ -76,15 +99,30 @@ internal static class HelperExpressionIds
                     copied = use.Start + use.Length;
                     break;
                 case Target.Fault fault:
-                    return new HelperExpressionStorage.Refused(new HelperNamedReference(use.Device, use.Helper), fault.Reason, use.Start);
+                    refusals.Add(new HelperExpressionStorage.Refused(NamedBy(use), fault.Reason, use.Start));
+                    break;
                 case var target:
                     throw new InvalidOperationException($"Unknown storage target {target.GetType().Name}.");
             }
         }
 
-        return new HelperExpressionStorage.Stored(
-            stored.Append(expressionBody, copied, expressionBody.Length - copied).ToString(),
-            replaced.Count == 0 ? null : replaced);
+        return new HelperExpressionConversion(
+            stored.Append(expressionBody, copied, expressionBody.Length - copied).ToString(), replaced, refusals);
+    }
+
+    internal static string NameStandalone(string expressionBody, Func<Guid, string?> nameOf)
+    {
+        var written = new StringBuilder();
+        var copied = 0;
+        foreach (var use in NameUses(expressionBody).OfType<HelperNameUse.OfStandalone>())
+        {
+            if (HelperIdSegment.Of(use.Name) is not { } id || nameOf(id) is not { } name)
+                continue;
+            written.Append(expressionBody, copied, use.Start - copied).Append(name);
+            copied = use.Start + use.Length;
+        }
+
+        return written.Append(expressionBody, copied, expressionBody.Length - copied).ToString();
     }
 
     internal static string ReplaceDevice(string expressionBody, Guid fromId, Guid toId)
@@ -100,7 +138,7 @@ internal static class HelperExpressionIds
         return new string(rewritten);
     }
 
-    private static HelperDeviceUse? UseOf(Token token)
+    private static HelperNameUse? UseOf(Token token)
     {
         var path = token.Text;
         var start = token.Position + "${".Length;
@@ -110,17 +148,35 @@ internal static class HelperExpressionIds
                 continue;
             var end = path.AsSpan(prefix.Length).IndexOfAny('.', '[');
             var length = end < 0 ? path.Length - prefix.Length : end;
-            return new HelperDeviceUse(start + prefix.Length, length, path.Substring(prefix.Length, length), null);
+            return new HelperNameUse.OfDevice(start + prefix.Length, length, path.Substring(prefix.Length, length));
         }
 
-        var parts = path.Split('.');
-        return parts is [HelperNamespace, var device, var helper] && !path.Contains('[')
-            ? new HelperDeviceUse(start + HelperNamespace.Length + 1, path.Length - HelperNamespace.Length - 1, device, helper)
-            : null;
+        var helperStart = start + HelperNamespace.Length + 1;
+        var helperLength = path.Length - HelperNamespace.Length - 1;
+        return path.Contains('[') ? null : path.Split('.') switch
+        {
+            [HelperNamespace, var name] => new HelperNameUse.OfStandalone(helperStart, helperLength, name),
+            [HelperNamespace, var device, var helper] => new HelperNameUse.OfDeviceHelper(helperStart, helperLength, device, helper),
+            _ => null,
+        };
     }
 
-    private static Target TargetOf(HelperDeviceUse use, HelperStorageDevices devices) =>
-        use.Helper is { } helper ? HelperTargetOf(OwnerOf(use.Device, devices), helper, devices) : DeviceTargetOf(OwnerOf(use.Device, devices));
+    private static Target TargetOf(HelperNameUse use, HelperStorageDevices devices) => use switch
+    {
+        HelperNameUse.OfDevice read => DeviceTargetOf(OwnerOf(read.Device, devices)),
+        HelperNameUse.OfDeviceHelper read => HelperTargetOf(OwnerOf(read.Device, devices), read.Helper, devices),
+        HelperNameUse.OfStandalone read => devices.Standalone.TryGetValue(read.Name, out var id)
+            ? new Target.Becomes(id)
+            : new Target.AsWritten(),
+        _ => throw new InvalidOperationException($"Unknown name use {use.GetType().Name}."),
+    };
+
+    private static HelperNamedReference NamedBy(HelperNameUse use) => use switch
+    {
+        HelperNameUse.OfDevice read => new HelperNamedReference(read.Device, null),
+        HelperNameUse.OfDeviceHelper read => new HelperNamedReference(read.Device, read.Helper),
+        _ => throw new InvalidOperationException($"A {use.GetType().Name} is never refused."),
+    };
 
     private static Target DeviceTargetOf(Owner owner) => owner switch
     {

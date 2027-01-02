@@ -35,7 +35,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         clock.UtcNow.Returns(Now);
 
         var blocks = new WorkflowBlockRegistry([], [], true);
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
     }
 
     internal static WorkflowBundleService CreateBundleService(ReeveDbContext db, IWorkflowService workflowService) =>
@@ -48,7 +48,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         return new WorkflowBundleService(db, db.WorkflowStore(), clock, workflowService,
             WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([], [], true)),
             new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), capabilities, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), capabilities, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), WorkflowContextForTests.NamesFor(db));
     }
 
     private const string DefinitionThatDoesNotCompile =
@@ -331,7 +331,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         var blocks = new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.AuthorizingSubWorkflowBlockFactory()], [], true);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var real = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+        var real = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db), WorkflowContextForTests.NamesFor(db));
         var service = Substitute.For<IWorkflowService>();
         service.ValidateWorkflowImportAsync(Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(call => real.ValidateWorkflowImportAsync(call.ArgAt<string?>(0), call.ArgAt<string?>(1), call.ArgAt<string?>(2), call.ArgAt<CancellationToken>(3)));
@@ -344,7 +344,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         var bundleService = new WorkflowBundleService(db, db.WorkflowStore(), clock, service,
             WorkflowContextForTests.DraftPublisherFor(db, blocks),
             new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>()),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), WorkflowContextForTests.NamesFor(db));
 
         var (sourceA, sourceB) = (Guid.NewGuid(), Guid.NewGuid());
         var workflows = new Dictionary<string, WorkflowExportDto>

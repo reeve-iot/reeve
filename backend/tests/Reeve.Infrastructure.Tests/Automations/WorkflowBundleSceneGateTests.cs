@@ -33,7 +33,7 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
         clock.UtcNow.Returns(Now);
         sut = new WorkflowBundleService(db, db.WorkflowStore(), clock, Substitute.For<IWorkflowService>(), draftPublisher: new WorkflowDraftPublisher(null!, null!, null!, null!),
             findings: findings,
-            secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), DeploymentCapabilities.All, scenes, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+            secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), DeploymentCapabilities.All, scenes, NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), WorkflowContextForTests.NamesFor(db));
     }
 
     public void Dispose() => db.Dispose();

@@ -4,6 +4,7 @@ import { apiClient } from '../../lib/api'
 import type { Helper } from '../../contracts/helperContracts'
 import { render } from '../../test/render'
 import { setupUser } from '../../test/userEvent'
+import { expressionText } from '../../test/expressionField'
 import { HelpersPage } from './HelpersPage'
 
 const NOW = '2026-05-21T10:00:00Z'
@@ -69,7 +70,7 @@ async function openEditor() {
   render(<HelpersPage />)
   const row = await screen.findByTestId('helper-row-too_warm')
   await user.click(within(row).getByRole('button', { name: /edit/i }))
-  const field = await screen.findByLabelText<HTMLTextAreaElement>('expression body')
+  const field = await screen.findByLabelText('expression body')
   await waitFor(() => expect(apiClient.expressions.getContextSchema).toHaveBeenCalled())
   return { user, field }
 }
@@ -96,11 +97,11 @@ describe('helper expression references', () => {
     await searchValues(user, 'kitchen → sensor')
     await user.click(await screen.findByRole('option', { name: /Kitchen → sensor\.temperature/ }))
 
-    expect(field.value).toBe(`\${device.${KITCHEN}.sensor.temperature}`)
+    expect(expressionText(field)).toBe(`\${device.${KITCHEN}.sensor.temperature}`)
     expect(field).toHaveFocus()
     expect(screen.getByRole('combobox', { name: 'Insert value' })).toHaveValue('')
-    expect(await screen.findByRole('list', { name: 'Values this expression reads' }))
-      .toHaveTextContent('Kitchen → sensor.temperature')
+    expect(field).toHaveTextContent('${device.Kitchen.sensor.temperature}')
+    expect(field).not.toHaveTextContent(KITCHEN)
   })
 
   it('finds a value by room and by property, and picks it with the keyboard', async () => {
@@ -114,7 +115,7 @@ describe('helper expression references', () => {
     await searchValues(user, 'pantry')
     await user.keyboard('{ArrowDown}{Enter}')
 
-    expect(field.value).toBe(`\${device.${PANTRY}.sensor.temperature}`)
+    expect(expressionText(field)).toBe(`\${device.${PANTRY}.sensor.temperature}`)
   })
 
   it('combines words: a device or a room with a property, and a trailing space changes nothing', async () => {
@@ -141,7 +142,7 @@ describe('helper expression references', () => {
     await user.type(picker, 'Plug 149 → sensor')
     await user.click(await screen.findByRole('option', { name: /Plug 149 → sensor/ }))
 
-    expect(field.value).toBe(`\${device.${(149).toString(16).padStart(32, '0')}.sensor.temperature}`)
+    expect(expressionText(field)).toBe(`\${device.${(149).toString(16).padStart(32, '0')}.sensor.temperature}`)
   })
 
   it('inserts the id of a helper attached to a device', async () => {
@@ -151,18 +152,18 @@ describe('helper expression references', () => {
     await searchValues(user, 'armed')
     await user.click(await screen.findByRole('option', { name: /Kitchen → armed/ }))
 
-    expect(field.value).toBe(`\${helper.${ARMED}}`)
+    expect(expressionText(field)).toBe(`\${helper.${ARMED}}`)
   })
 
-  it('inserts a standalone helper by its name', async () => {
+  it('inserts the id of a standalone helper and shows its name', async () => {
     stubApi(helper())
     const { user, field } = await openEditor()
 
     await searchValues(user, 'away from')
     await user.click(await screen.findByRole('option', { name: /vacation_mode/ }))
 
-    expect(field.value).toBe('${helper.vacation_mode}')
-    expect(screen.queryByTestId('expression-legend')).not.toBeInTheDocument()
+    expect(expressionText(field)).toBe(`\${helper.${VACATION}}`)
+    expect(field).toHaveTextContent('${helper.vacation_mode}')
   })
 
   it('suggests a standalone helper by its name while typing', async () => {
@@ -172,14 +173,14 @@ describe('helper expression references', () => {
     await user.type(field, '${{helper.vac')
     await user.click(await screen.findByTestId('expression-autocomplete-item-vacation_mode'))
 
-    expect(field.value).toBe('${helper.vacation_mode')
+    expect(expressionText(field)).toBe(`\${helper.${VACATION}`)
   })
 
   it('names a standalone helper that an expression reads by id', async () => {
     stubApi(helper({ expressionBody: `\${helper.${VACATION}}`, dependencies: [`helper:${VACATION}`] }))
-    await openEditor()
+    const { field } = await openEditor()
 
-    expect(await screen.findByTestId('expression-legend')).toHaveTextContent('vacation_mode')
+    await waitFor(() => expect(field).toHaveTextContent('${helper.vacation_mode}'))
     expect(within(screen.getByRole('dialog')).getByText('vacation_mode', { selector: '.MuiChip-label' })).toBeInTheDocument()
   })
 
@@ -190,7 +191,7 @@ describe('helper expression references', () => {
     await user.type(field, '${{device.Kit')
     await user.click(await screen.findByTestId('expression-autocomplete-item-Kitchen'))
 
-    expect(field.value).toBe(`\${device.${KITCHEN}`)
+    expect(expressionText(field)).toBe(`\${device.${KITCHEN}`)
   })
 
   it('writes the id for a device that was typed by hand before a suggestion is picked', async () => {
@@ -200,29 +201,36 @@ describe('helper expression references', () => {
     await user.type(field, '${{device.Kitchen.sen')
     await user.click(await screen.findByTestId('expression-autocomplete-item-sensor'))
 
-    expect(field.value).toBe(`\${device.${KITCHEN}.sensor`)
+    expect(expressionText(field)).toBe(`\${device.${KITCHEN}.sensor`)
   })
 
-  it('tells two devices apart in the legend and shows the current name of a renamed one', async () => {
-    stubApi(helper({ expressionBody: `\${device.${KITCHEN}.sensor.temperature} > \${device.${PANTRY}.sensor.temperature}` }), 'Cellar')
-    await openEditor()
+  it('tells two devices apart in the field and shows the current name of a renamed one', async () => {
+    const body = `\${device.${KITCHEN}.sensor.temperature} > \${device.${PANTRY}.sensor.temperature}`
+    stubApi(helper({ expressionBody: body }), 'Cellar')
+    const update = vi.spyOn(apiClient.helpers, 'update').mockResolvedValue(helper({ expressionBody: body }))
+    const { user, field } = await openEditor()
 
-    const legend = await screen.findByTestId('expression-legend')
-    expect(legend).toHaveTextContent('Cellar → sensor.temperature')
-    expect(legend).toHaveTextContent('Lamp (Pantry) → sensor.temperature')
+    await waitFor(() => expect(field).toHaveTextContent('${device.Cellar.sensor.temperature} > ${device.Lamp (Pantry).sensor.temperature}'))
+    expect(expressionText(field)).toBe(body)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0]?.[1].expressionBody).toBe(body)
   })
 
-  it('says the same for any id it cannot name, and shows no id in the dependency list or the warnings', async () => {
+  it('says a reference it cannot name is gone, keeps the id reachable, and names the dependencies and warnings', async () => {
     stubApi(helper({
       expressionBody: `\${deviceRaw.${GONE}}`,
       dependencies: [`deviceRaw:${GONE}`, `device:${KITCHEN}:sensor:temperature`],
       lastEvaluationStatus: 'UnresolvedReference',
       lastEvaluationDetail: `Unresolved: \${device.${KITCHEN}.sensor.temperature}`,
     }))
-    await openEditor()
+    const { field } = await openEditor()
 
-    expect(await screen.findByTestId('expression-legend'))
-      .toHaveTextContent('a device that no longer exists or that you cannot view → raw data')
+    const gone = await within(field).findByText('a device that no longer exists or that you cannot view')
+    expect(gone).toHaveAttribute('title', GONE)
+    expect(gone).toHaveAttribute('tabindex', '0')
+    expect(field).not.toHaveTextContent(GONE)
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByTestId('helper-evaluation-warning')).toHaveTextContent('Kitchen → sensor.temperature')
     expect(within(dialog).getByText('Kitchen → sensor.temperature', { selector: '.MuiChip-label' })).toBeInTheDocument()
@@ -230,7 +238,7 @@ describe('helper expression references', () => {
     expect(screen.getByTestId('helper-row-too_warm')).not.toHaveTextContent(KITCHEN)
   })
 
-  it('saves an expression that reads by name exactly as it was stored, and adds no legend or result type', async () => {
+  it('saves an expression that reads by name exactly as it was stored, and adds no result type', async () => {
     const body = '${device.Kitchen.sensor.temperature} > 22\n'
     stubApi(helper({ expressionBody: body }))
     const update = vi.spyOn(apiClient.helpers, 'update').mockResolvedValue(helper({ expressionBody: body }))
@@ -241,6 +249,5 @@ describe('helper expression references', () => {
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(update.mock.calls[0]?.[1].expressionBody).toBe(body)
     expect(update.mock.calls[0]?.[1]).not.toHaveProperty('resultType')
-    expect(screen.queryByTestId('expression-legend')).not.toBeInTheDocument()
   })
 })

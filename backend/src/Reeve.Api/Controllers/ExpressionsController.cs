@@ -55,8 +55,11 @@ public sealed class ExpressionsController(
             return Ok(new ExpressionContextSchemaResponse(helperRoots));
         }
 
+        if (!TryGetCurrentUserId(out var userId))
+            return Unauthorized();
+
         IReadOnlyList<ExpressionContextSchemaNode>? triggerLeaves = null;
-        if (TryParseWorkflowScope(scope, out var workflowId) && TryGetCurrentUserId(out var userId))
+        if (TryParseWorkflowScope(scope, out var workflowId))
         {
             var leaves = await workflowService.GetTriggerPayloadSchemaAsync(userId, workflowId, cancellationToken);
             triggerLeaves = leaves.Count == 0 ? null : leaves.ToArray();
@@ -68,7 +71,7 @@ public sealed class ExpressionsController(
             ClockExpressionSchema.Now,
             new("parameter", NamespaceKey, null),
             new("previous", NamespaceKey, null),
-            new("helper", NamespaceKey, null),
+            await helperSchemaProvider.GetWorkflowHelperSchemaAsync(userId, cancellationToken),
         };
         return Ok(new ExpressionContextSchemaResponse(roots));
     }

@@ -95,7 +95,7 @@ describe('the value of a Set Property block', () => {
     await user.click(await screen.findByTestId('mode-expression-Value'))
 
     expect(configuration()).toEqual({ Value: 'expr:' })
-    expect(screen.getByLabelText('Value expression')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Value expression')).toBeInTheDocument()
   })
 
   it('edits a value stored on the connection there, in one field', async () => {

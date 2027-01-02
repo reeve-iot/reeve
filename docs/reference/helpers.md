@@ -28,8 +28,8 @@ config can change, and the type can change as described in [Type change](#type-c
 | Standalone | One global namespace | `${helper.<name>}` |
 | Attached | Unique per device, so the same name may recur on different devices | `${helper.<helper id>}` |
 
-A standalone helper can be read by its id too. In a helper expression, `${helper.<device>.<name>}` can be typed for a
-helper of a device and is stored as the id, see [Names and ids](#names-and-ids).
+In an expression, a standalone helper's name and `${helper.<device>.<name>}` can be typed. Saving stores the id of the
+helper in both cases, see [Names and ids](#names-and-ids).
 
 Deleting a logical device deletes its attached helpers. Expressions that still reference a deleted helper resolve to
 null and log one warning. A helper that read one raises `helper.reference_unresolved`
@@ -60,7 +60,6 @@ is gated on `helpers.manage`.
 | Endpoint | Verb | Notes |
 |---|---|---|
 | `/api/helpers?deviceId=` | GET | Optionally filtered by attached device |
-| `/api/helpers/reading-device/{deviceId}` | GET | Helpers that a rename of the device would stop updating. Stored expressions hold ids, so the list is empty |
 | `/api/helpers/{id}` | GET / PUT / DELETE | PUT updates the display name and config (and, for an expression helper, the expression and debounce). A different `type` (with `valueJson`) or `resultType` is a [type change](#type-change). |
 | `/api/helpers` | POST | Expression helpers supply `expressionBody` (at most 4096 characters), a required `resultType` and optionally `evaluationDebounceMs` |
 | `/api/helpers/{id}/value` | POST | Type-checked against the config |
@@ -162,7 +161,7 @@ An expression helper is event-driven and is never polled.
 1. On save, the expression is parsed and its dependencies are stored with the helper. References normalise to
    colon-separated keys: `${device.<device id>.sensor.temperature}` becomes
    `device:<device id>:sensor:temperature`, `${deviceRaw.<device id>}` becomes `deviceRaw:<device id>` and
-   `${helper.vacation_mode}` becomes `helper:vacation_mode`. The
+   `${helper.<helper id>}` becomes `helper:<helper id>`. The
    expression is also typed against the helper scope. A result that is not the declared type (or, for a nullable
    declaration, its non-null form) is refused with `expression-result-type-mismatch`.
 2. When a device or helper it depends on changes, an evaluation of the dependent helper is requested.
@@ -180,11 +179,18 @@ hexadecimal digits without hyphens: `${device.<device id>.sensor.temperature}`, 
 `${helper.<helper id>}`. A device segment is looked up as an id first and then as a name. A one-segment helper path is
 looked up as a name first and then as an id.
 
-Save and preview store an expression with ids: a device name becomes the id of the device, and
-`${helper.<device>.<name>}` becomes `${helper.<helper id>}`. The name of a standalone helper stays, because it cannot
-change. A name is looked up among the live devices you can view. A name that none of them has, or more than one has, is
-refused, and so is a device name that has no helper of the given name. A save answers `400`. The preview runs while you
-type, so it answers `200` with `ok` false and the reason, and it reports a syntax error before a name.
+Names are for typing and reading; what is stored is the id. Saving an expression, in a helper or in a workflow, turns a
+device name into the id of the device, and `${helper.<name>}` and `${helper.<device>.<name>}` into
+`${helper.<helper id>}`. A device name is looked up among the live devices you can view. A standalone name that no
+helper has stays as written. A stored expression that still holds a standalone name reads the helper by it.
+
+For a helper, a device name that no such device or more than one has is refused, and so is a device name that has no
+helper of the given name. A save answers `400`. The preview runs while you type, so it answers `200` with `ok` false and
+the reason, and it reports a syntax error before a name.
+
+Saving a workflow turns what it can and leaves the rest as written. The check of the workflow then shows it at its
+block: the draft is kept, and it is not published until every name leads to one helper. Publishing a draft turns its
+names first. A blueprint is a template for other homes and is not changed; the workflow made from it is.
 
 A reference by id survives a rename and a second device of the same name, and it can name a device whose name cannot be
 written. When devices are merged, or a device is replaced by a new one because its type changed, Reeve writes the new
@@ -213,9 +219,8 @@ a device or helper again, when the expression is edited, or when the helper is d
 A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression. Its id can be written,
 and the editor writes it.
 
-A workflow expression that names `${helper.<device>.<helper>}` raises no alert. The check of the workflow refuses it: a
-save keeps a draft that cannot be published, and a published workflow does not start and leaves a Failed run with the
-reason in its history.
+A workflow expression raises no such alert. The check of the workflow refuses a reference that leads nowhere: a
+published workflow that holds one does not start and leaves a Failed run with the reason in its history.
 
 ### The expression editor
 
@@ -223,11 +228,10 @@ reason in its history.
 can view, the standalone helpers, and the helpers of those devices; a personal access token limited to some devices
 gets only those. Type part of a device name, a room or a property to narrow the list; it shows 100 entries at a time.
 Devices with the same name show their room. Picking a value, or a suggestion while you type, writes the id of a device
-or of a device's helper, and the name of a standalone helper, which cannot change. A suggestion is found by name.
+or of a helper. A suggestion is found by name, and the field shows the current name in place of the id.
 
-Under the field, each reference by id is shown with the current name, for example `Kitchen → sensor.temperature`. A
-device or helper that no longer exists and one that you cannot view read the same. The dialog also shows names in place
-of ids in the dependency list and in the evaluation warnings.
+A device or helper that no longer exists and one that you cannot view read the same. The dialog also shows names in
+place of ids in the dependency list and in the evaluation warnings.
 
 ### Result type
 

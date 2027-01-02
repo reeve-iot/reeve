@@ -1,4 +1,6 @@
 import { visibleNodeName, type BlockTypeDescriptor, type WorkflowNode } from '@reeve-iot/workflow-core'
+import { referenceNames } from '../../../helpers/helperReferences'
+import type { ExpressionAutocompleteNode } from '../components/ExpressionEditor'
 import { labelOfBlockId } from './blockLabels'
 import { allNodes } from './findingCanvas'
 
@@ -23,6 +25,7 @@ export function problemText(
   problem: ProblemToWord,
   rootNodes: readonly WorkflowNode[],
   blockTypes: readonly BlockTypeDescriptor[],
+  schema?: readonly ExpressionAutocompleteNode[],
 ): string {
   const nodes = allNodes(rootNodes)
   const labelOf = (nodeId: string) => labelOfBlockId(nodeId, rootNodes, blockTypes) ?? nodeId
@@ -39,7 +42,7 @@ export function problemText(
     return problem.ruleId !== undefined && RULES_LISTING_IDS.has(problem.ruleId)
       ? named.replace(new RegExp(`(?<=[:,] )${id}(?=[,.])`, 'g'), label)
       : named
-  }, problem.message)
+  }, referenceNames(schema).text(problem.message))
 }
 
 function missingChoice(

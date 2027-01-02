@@ -74,7 +74,8 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
             WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
             Substitute.For<IAuditWriter>(), WorkflowContextForTests.SettlementsFor(db),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
-            DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
+            DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db),
+            WorkflowContextForTests.NamesFor(db));
         return new(
             db: db, workflowDb: db.WorkflowStore(), settlements: null!, workflowTransaction: null!, workflowService: workflows,
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),

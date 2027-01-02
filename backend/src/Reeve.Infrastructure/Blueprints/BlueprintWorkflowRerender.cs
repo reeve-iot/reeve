@@ -36,10 +36,11 @@ internal sealed class BlueprintWorkflowRerender(
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
-    public async Task<WorkflowExportDto> MigrateAsync(WorkflowExportDto export, CancellationToken cancellationToken)
+    public async Task<WorkflowExportDto> MigrateAsync(
+        Guid userId, WorkflowExportDto export, CancellationToken cancellationToken)
     {
-        var migrated = await workflowService.MigrateImportAsync(
-            export.DefinitionJson, export.InputParametersJson, export.OutputParametersJson, null, null, cancellationToken)
+        var (migrated, _) = await workflowService.MigrateImportAsync(
+            userId, export.DefinitionJson, export.InputParametersJson, export.OutputParametersJson, null, null, cancellationToken)
             .ConfigureAwait(false);
         return export with
         {

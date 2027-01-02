@@ -83,3 +83,22 @@ describe('problemText with named blocks', () => {
       .toBe("Node 'Gate (inner) in Body of Every room' has no incoming connection")
   })
 })
+
+describe('problemText with helpers', () => {
+  const ID = '0123456789abcdef0123456789abcdef'
+  const schema = [{
+    name: 'helper', type: 'namespace',
+    children: [{ name: ID, type: 'Number', reference: ID, label: 'Lamp → armed' }],
+  }]
+
+  it('shows the name of a helper where the message holds its id', () => {
+    expect(problemText({ message: `'helper.${ID}' is not published here`, nodeId: null }, nodes, blockTypes, schema))
+      .toBe("'Lamp → armed' is not published here")
+  })
+
+  it('keeps the message while the names are not read', () => {
+    const message = `'helper.${ID}' is not published here`
+
+    expect(text({ message })).toBe(message)
+  })
+})

@@ -91,8 +91,9 @@ caller acts on the outcome, not on the status code:
 | `DraftCompiles`, `DraftDoesNotCompile`, `DraftUnchanged`, `DraftNotJudged` | A draft was written but is not current. |
 | `PublishDeferred` | A publish is still owed and nothing is known to be wrong. |
 
-A create or import that does not compile is therefore **201 with a draft**, not a refusal. The workflow exists, the
-diagnostics say why it cannot run, and automations keep running the version already published. The editor clears its
+A create that does not compile is therefore **201 with a draft**, not a refusal. The workflow exists, the
+diagnostics say why it cannot run, and automations keep running the version already published. An import that does not
+compile is refused with 400 and creates nothing ([sharing and import](#sharing-and-import)). The editor clears its
 "not published" markers only on `Published` and `DraftCompiles`, and never offers Publish on `Unchanged`.
 
 `PublishDeferred` is a **503** carrying the stored draft and a `Retry-After`. Resubmitting would create a second
@@ -1059,12 +1060,15 @@ methods: `JoinDebugSession`, `LeaveDebugSession`, `Step`, `StepInto`, `StepOver`
 
 Export produces a self-contained document. Import validates it, reports missing block types and references needing
 remapping, then creates the workflow and publishes a version immediately. Internal ids are regenerated and only
-natural keys survive. Device and room mappings are applied before the version is created. Import is **rejected
+natural keys survive. An expression of the export names a standalone [helper](helpers.md), so the import finds the
+helper of that name here. A helper of a device stays an id, as a device does, and a document that reads one imports only
+into the installation it was written in. Device and room mappings are applied before the version is created. Import is **rejected
 outright** when a referenced block type is not installed. Device and room mismatches do not block it. A document with
 a named block is refused with `stored-key-unknown` by a Reeve from before block names.
 
 A document is judged as sent: it is validated as received, the unmapped device, room and `Property<T>` ids are mapped,
-and it is validated again. Nothing is rewritten. This holds at every door (single import, plugin API, bundle,
+and it is validated again. The only rewrite is that a helper name in an expression becomes the id of that helper, see
+[names and ids](helpers.md#names-and-ids). This holds at every door (single import, plugin API, bundle,
 blueprint install, rollback, update and repair, and `import/validate`). A document that does not compile (for example
 a `SetDeviceState` node, an alias or `Any` type name, or a text literal on a `Boolean`, `Int` or `Number` site) is
 refused with a 400 and the diagnostics a publish would answer. A bundle holding one is refused whole, and its

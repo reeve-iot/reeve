@@ -15,6 +15,7 @@ namespace Reeve.Infrastructure.Helpers;
 public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProvider
 {
     private const string NamespaceNodeKind = "namespace";
+    private const string HelperRoot = "helper";
 
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authorizationService;
@@ -36,19 +37,24 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         this.helperState = helperState;
     }
 
+    public async Task<ExpressionContextSchemaNode> GetWorkflowHelperSchemaAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var liveDevices = LiveDevices();
+        var helpers = OfferedHelpers();
+        var owners = await ReadOwnersAsync(userId, liveDevices, helpers, cancellationToken).ConfigureAwait(false);
+        return new ExpressionContextSchemaNode(
+            HelperRoot, NamespaceNodeKind, BuildHelperNodes(helpers, LookupOf(liveDevices, helpers), owners));
+    }
+
     public async Task<IReadOnlyList<ExpressionContextSchemaNode>> GetHelperSchemaAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
-        var liveDevices = deviceState.Current.Devices.Values.Where(d => d.RetiredAtUtc is null).ToList();
-        var helpers = helperState.Current.Helpers.Values
-            .OrderBy(h => h.Name, StringComparer.Ordinal)
-            .ThenBy(h => h.Id)
-            .Select(h => new OfferedHelper(h.Id, h.Name, h.DisplayName, h.Type, h.ResultType, h.AttachedDeviceId))
-            .ToList();
-        var lookup = new HelperNameLookup(
-            liveDevices.Select(d => d.Id),
-            helpers.Select(h => (h.Id, h.Name, h.DeviceId)));
+        var liveDevices = LiveDevices();
+        var helpers = OfferedHelpers();
+        var lookup = LookupOf(liveDevices, helpers);
         var bearers = liveDevices.ToLookup(d => d.FriendlyName, d => d.Id, StringComparer.Ordinal);
 
         var offered = await ReadDevicesAsync(userId, bearers, cancellationToken);
@@ -64,13 +70,57 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             {
                 Description = "A device's raw vendor payload, JSON read through jsonPath or jsonPathText.",
             },
-            new ExpressionContextSchemaNode("helper", NamespaceNodeKind, BuildHelperNodes(helpers, lookup, offered))
+            new ExpressionContextSchemaNode(HelperRoot, NamespaceNodeKind, BuildHelperNodes(
+                helpers, lookup, offered.ToDictionary(device => device.Id, device => new OfferedOwner(device.Label, device.Room))))
             {
                 Description = "The current value of another helper. Circular references are refused on save.",
             },
             ClockExpressionSchema.Now,
         ];
     }
+
+    private List<DeviceRecord> LiveDevices() =>
+        [.. deviceState.Current.Devices.Values.Where(d => d.RetiredAtUtc is null)];
+
+    private List<OfferedHelper> OfferedHelpers() =>
+    [
+        .. helperState.Current.Helpers.Values
+            .OrderBy(h => h.Name, StringComparer.Ordinal)
+            .ThenBy(h => h.Id)
+            .Select(h => new OfferedHelper(h.Id, h.Name, h.DisplayName, h.Type, h.ResultType, h.AttachedDeviceId)),
+    ];
+
+    private static HelperNameLookup LookupOf(
+        IReadOnlyList<DeviceRecord> liveDevices, IReadOnlyList<OfferedHelper> helpers) =>
+        new(liveDevices.Select(d => d.Id), helpers.Select(h => (h.Id, h.Name, h.DeviceId)));
+
+    private async Task<IReadOnlyDictionary<Guid, OfferedOwner>> ReadOwnersAsync(
+        Guid userId,
+        IReadOnlyList<DeviceRecord> liveDevices,
+        IReadOnlyList<OfferedHelper> helpers,
+        CancellationToken cancellationToken)
+    {
+        if (helpers.All(helper => helper.DeviceId is null))
+            return new Dictionary<Guid, OfferedOwner>();
+
+        var accessible = await authorizationService
+            .GetAccessibleDevicesFilterAsync(userId, cancellationToken)
+            .ConfigureAwait(false);
+        var viewable = await db.LogicalDevices
+            .AsNoTracking()
+            .Where(accessible)
+            .Where(d => d.RetiredAtUtc == null)
+            .Select(d => d.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var shown = await WithinTokenScopeAsync(viewable, cancellationToken).ConfigureAwait(false);
+
+        var devices = liveDevices.Where(d => shown.Contains(d.Id)).ToList();
+        var labels = LabelsOf([.. devices.Select(d => (d.Id, d.FriendlyName, d.RoomName))]);
+        return devices.ToDictionary(d => d.Id, d => new OfferedOwner(labels[d.Id], d.RoomName));
+    }
+
+    private sealed record OfferedOwner(string Label, string? Room);
 
     private sealed record OfferedHelper(
         Guid Id, string Name, string DisplayName, HelperType Type, string? ResultType, Guid? DeviceId);
@@ -99,9 +149,10 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             .ThenInclude(s => s.CurrentState)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        devices = await WithinTokenScopeAsync(devices, cancellationToken).ConfigureAwait(false);
+        var shown = await WithinTokenScopeAsync([.. devices.Select(d => d.Id)], cancellationToken).ConfigureAwait(false);
+        devices = [.. devices.Where(d => shown.Contains(d.Id))];
 
-        var labels = LabelsOf(devices);
+        var labels = LabelsOf([.. devices.Select(d => (d.Id, d.FriendlyName, d.Room?.Name))]);
         return
         [
             .. devices
@@ -112,16 +163,13 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         ];
     }
 
-    private async Task<List<LogicalDevice>> WithinTokenScopeAsync(List<LogicalDevice> devices, CancellationToken cancellationToken)
-    {
-        if (currentUserAccessor.Principal is not { } principal)
-            return devices;
-
-        var allowed = await authorizationService
-            .FilterDevicesWithinPatScopeAsync(principal, [.. devices.Select(d => d.Id)], cancellationToken)
-            .ConfigureAwait(false);
-        return [.. devices.Where(d => allowed.Contains(d.Id))];
-    }
+    private async Task<IReadOnlySet<Guid>> WithinTokenScopeAsync(
+        IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
+        currentUserAccessor.Principal is { } principal
+            ? await authorizationService
+                .FilterDevicesWithinPatScopeAsync(principal, deviceIds, cancellationToken)
+                .ConfigureAwait(false)
+            : deviceIds.ToHashSet();
 
     private static string WrittenName(ILookup<string, Guid> bearers, LogicalDevice device) =>
         bearers[device.FriendlyName].Count() == 1
@@ -130,16 +178,16 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             ? device.FriendlyName
             : device.Id.ToString("N");
 
-    private static Dictionary<Guid, string> LabelsOf(IReadOnlyCollection<LogicalDevice> devices)
+    private static Dictionary<Guid, string> LabelsOf(IReadOnlyCollection<(Guid Id, string Name, string? Room)> devices)
     {
         var repeated = devices
-            .GroupBy(d => d.FriendlyName, StringComparer.Ordinal)
+            .GroupBy(d => d.Name, StringComparer.Ordinal)
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)
             .ToHashSet(StringComparer.Ordinal);
         var labels = devices.ToDictionary(
             d => d.Id,
-            d => repeated.Contains(d.FriendlyName) ? $"{d.FriendlyName} ({d.Room?.Name ?? "no room"})" : d.FriendlyName);
+            d => repeated.Contains(d.Name) ? $"{d.Name} ({d.Room ?? "no room"})" : d.Name);
         foreach (var same in labels.GroupBy(label => label.Value, StringComparer.Ordinal).Where(group => group.Count() > 1).ToList())
         {
             foreach (var (id, label) in same)
@@ -172,9 +220,8 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
     private static IReadOnlyList<ExpressionContextSchemaNode>? BuildHelperNodes(
         IReadOnlyList<OfferedHelper> helpers,
         HelperNameLookup lookup,
-        IReadOnlyList<OfferedDevice> devices)
+        IReadOnlyDictionary<Guid, OfferedOwner> owners)
     {
-        var owners = devices.ToDictionary(device => device.Id);
         var nodes = new List<ExpressionContextSchemaNode>();
         foreach (var helper in helpers)
         {
@@ -185,7 +232,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             var (written, label, description) = helper.DeviceId switch
             {
                 null => lookup.Find(new HelperReference.Helper(helper.Name)) is HelperTarget.Found found && found.Id == helper.Id
-                    ? (helper.Name, null, helper.DisplayName)
+                    ? (helper.Name, helper.Name, helper.DisplayName)
                     : (id, helper.Name, helper.DisplayName),
                 { } ownerId when owners.TryGetValue(ownerId, out var owner) =>
                     (id, $"{owner.Label} → {helper.Name}", WithRoom(helper.DisplayName, owner.Room)),
