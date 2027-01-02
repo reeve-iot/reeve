@@ -68,9 +68,9 @@ internal sealed class ComposeStack
 
     public Task CompleteAsync() => ComposeAsync("up", "-d", "--no-build", "--no-recreate");
 
-    public Task KillAsync(string service) => DockerAsync("kill", Container(service));
+    public static Task KillAsync(string service) => DockerAsync("kill", Container(service));
 
-    public Task StartAsync(string service) => DockerAsync("start", Container(service));
+    public static Task StartAsync(string service) => DockerAsync("start", Container(service));
 
     public Task StopAsync(params string[] services) => ComposeAsync(["stop", .. services]);
 
@@ -79,9 +79,9 @@ internal sealed class ComposeStack
     public Task RecreateAsync(string service) =>
         ComposeAsync("up", "-d", "--no-build", "--no-deps", "--force-recreate", service);
 
-    public Task PauseAsync(string service) => DockerAsync("pause", Container(service));
+    public static Task PauseAsync(string service) => DockerAsync("pause", Container(service));
 
-    public async Task ResumeAsync(string service)
+    public static async Task ResumeAsync(string service)
     {
         await DockerAsync("unpause", Container(service));
 
@@ -91,16 +91,16 @@ internal sealed class ComposeStack
             await Task.Delay(TimeSpan.FromSeconds(1), limit.Token);
     }
 
-    public Task CutNetworkAsync(string service) => DockerAsync("network", "disconnect", "-f", Network, Container(service));
+    public static Task CutNetworkAsync(string service) => DockerAsync("network", "disconnect", "-f", Network, Container(service));
 
-    public Task RestoreNetworkAsync(string service) =>
+    public static Task RestoreNetworkAsync(string service) =>
         DockerAsync("network", "connect", "--alias", service, Network, Container(service));
 
-    public Task CutFromDatabaseAsync(string service) => RouteToDatabaseAsync(service, "add");
+    public static Task CutFromDatabaseAsync(string service) => RouteToDatabaseAsync(service, "add");
 
-    public Task ReconnectToDatabaseAsync(string service) => RouteToDatabaseAsync(service, "del");
+    public static Task ReconnectToDatabaseAsync(string service) => RouteToDatabaseAsync(service, "del");
 
-    private async Task RouteToDatabaseAsync(string service, string change)
+    private static async Task RouteToDatabaseAsync(string service, string change)
     {
         var image = await DockerAsync("inspect", "-f", "{{.Config.Image}}", Container(Database));
         await DockerAsync(
@@ -108,13 +108,13 @@ internal sealed class ComposeStack
             "route", change, "blackhole", $"{await AddressAsync(Database)}/32");
     }
 
-    public Task<string> AddressAsync(string service) =>
+    public static Task<string> AddressAsync(string service) =>
         DockerAsync("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", Container(service));
 
-    public Task<string> StartTimeAsync(string service) =>
+    public static Task<string> StartTimeAsync(string service) =>
         DockerAsync("inspect", "-f", "{{.State.StartedAt}}", Container(service));
 
-    public async Task<IAsyncDisposable> OccupyFreedAddressesAsync()
+    public static async Task<IAsyncDisposable> OccupyFreedAddressesAsync()
     {
         var placeholders = Backends.Keys.Select(backend => Container($"placeholder-{backend}")).ToArray();
         var occupied = new RemovedAtTheEnd(placeholders);
@@ -123,7 +123,7 @@ internal sealed class ComposeStack
         return occupied;
     }
 
-    public async Task<IReadOnlyDictionary<string, string>> StartTimesAsync()
+    public static async Task<IReadOnlyDictionary<string, string>> StartTimesAsync()
     {
         var containers = Lines(await DockerAsync("ps", "-q", "--filter", $"network={Network}"));
         return Lines(await DockerAsync(["inspect", "-f", "{{.Name}} {{.State.StartedAt}}", .. containers]))
@@ -131,7 +131,7 @@ internal sealed class ComposeStack
             .ToDictionary(parts => parts[0], parts => parts[1]);
     }
 
-    public async Task WriteLogsAsync(string directory)
+    public static async Task WriteLogsAsync(string directory)
     {
         Directory.CreateDirectory(directory);
         foreach (var name in await ContainersAsync($"network={Network}", $"label=com.docker.compose.project={Project}"))

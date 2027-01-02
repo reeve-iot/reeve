@@ -1,4 +1,3 @@
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { CapabilityKind } from '../../contracts/capabilityAvailability'
 import {
   countsTowardsAverageTemperature,
@@ -10,6 +9,7 @@ import type { HomeElectricityBasis, HomeElectricityCount } from '../../contracts
 import { summariseCurrentDraw } from '../energy/energyOverviewModel'
 import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../devices/deviceCategory'
 import { isChannelGang } from './tileHeadline'
+import type { Device } from '../devices/deviceStore'
 
 export interface HomeSummary {
   lights: { onCount: number; rooms: string[] } | null
@@ -18,12 +18,12 @@ export interface HomeSummary {
   openings: { openNames: string[]; openRooms: (string | null)[] } | null
 }
 
-function toggleOf(device: TypedDeviceSummary, key: string): boolean | null {
+function toggleOf(device: Device, key: string): boolean | null {
   const value = device.canonicalState?.[key]
   return value?.kind === CapabilityKind.Toggle ? (value.toggle ?? null) : null
 }
 
-export function isLightOn(device: TypedDeviceSummary): boolean {
+export function isLightOn(device: Device): boolean {
   if (normalizeDeviceCategory(device.deviceType) === DeviceCategory.Light) return toggleOf(device, 'light.isOn') === true
   return Object.keys(device.canonicalState ?? {}).some((key) => isChannelGang(key) && toggleOf(device, key) === true)
 }
@@ -33,7 +33,7 @@ function average(values: number[]): number | null {
 }
 
 export function summariseHome(
-  devices: readonly TypedDeviceSummary[],
+  devices: readonly Device[],
   unavailableIds: ReadonlySet<string>,
   draw: HomeElectricityCount | null = null,
 ): HomeSummary {

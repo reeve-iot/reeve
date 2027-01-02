@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import CircularProgress from '@mui/material/CircularProgress'
-import type { TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
+import type { Device } from '../../devices/deviceStore'
 import { DevicePanel } from '../../widget-sdk/react/DevicePanel'
 import { useWatch } from '../../widget-sdk/react/useWatch'
 import type { DeviceWidget as DeviceWidgetType } from '../types'
@@ -10,20 +10,17 @@ interface DeviceWidgetProps {
   widget: DeviceWidgetType
 }
 
-function withoutHidden<D extends TypedDeviceDetail>(device: D, hidden: readonly string[]): D {
-  if (hidden.length === 0) return device
+function withoutHidden<D extends Device>(device: D, hidden: readonly string[]): D {
+  if (hidden.length === 0 || !device.availabilityDescriptor) return device
   return {
     ...device,
-    capabilities: device.capabilities?.filter((cap) => !hidden.includes(cap.capabilityKey)),
-    availabilityDescriptor: device.availabilityDescriptor
-      ? {
-          ...device.availabilityDescriptor,
-          capabilities: device.availabilityDescriptor.capabilities.filter((cap) => {
-            const lastSegment = cap.key.includes('.') ? cap.key.slice(cap.key.lastIndexOf('.') + 1) : cap.key
-            return !hidden.includes(cap.key) && !hidden.includes(lastSegment)
-          }),
-        }
-      : device.availabilityDescriptor,
+    availabilityDescriptor: {
+      ...device.availabilityDescriptor,
+      capabilities: device.availabilityDescriptor.capabilities.filter((cap) => {
+        const lastSegment = cap.key.includes('.') ? cap.key.slice(cap.key.lastIndexOf('.') + 1) : cap.key
+        return !hidden.includes(cap.key) && !hidden.includes(lastSegment)
+      }),
+    },
   }
 }
 

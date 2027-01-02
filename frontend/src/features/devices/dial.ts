@@ -1,11 +1,11 @@
 import { CapabilityKind } from '../../contracts/capabilityAvailability'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
+import type { Device } from './deviceStore'
 
 export const DIAL_ROTATED = 'dial.rotated'
 
 export type RotationFilter = 'exclude' | 'latestPerButton'
 
-export type ChannelLabelSource = Pick<TypedDeviceSummary, 'availabilityDescriptor'>
+export type ChannelLabelSource = Pick<Device, 'availabilityDescriptor'>
 
 export function declaredChannelLabel(device: ChannelLabelSource | undefined, index: number): string | undefined {
   const declared = device?.availabilityDescriptor?.capabilities.find((capability) => capability.key === 'scenecontroller.channels')

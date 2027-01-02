@@ -42,7 +42,7 @@ public sealed class HelperExpressionPreviewServiceTests
     private static string WildcardUnions(int width, int depth)
         => "$" + string.Concat(Enumerable.Repeat("[" + string.Join(",", Enumerable.Repeat("*", width)) + "]", depth));
 
-    private HelperExpressionPreviewService Preview()
+    private static HelperExpressionPreviewService Preview()
         => new(
             HelperContexts.Builder(Substitute.For<IServiceScopeFactory>(), Substitute.For<ISystemClock>(), HomeConfigs.Default),
             ExpressionDependencyWalker.Instance,

@@ -1,4 +1,5 @@
 import { StrictMode, type ReactNode } from 'react'
+import { seedDevice } from '../../../test/devices'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, render as renderBare, screen, waitFor } from '@testing-library/react'
@@ -101,7 +102,7 @@ describe('useWatch', () => {
   })
 
   it('has a cached device on screen the first time the browser could paint', async () => {
-    queryClient.setQueryData(queryKeys.typedDevice(id), detail('Cached lamp'))
+    seedDevice(queryClient, detail('Cached lamp'))
     const container = document.body.appendChild(document.createElement('div'))
     const painted: string[] = []
     const observer = new MutationObserver(() => painted.push(container.textContent ?? ''))
@@ -130,7 +131,7 @@ describe('useWatch', () => {
     { next: '00000000-0000-4000-8000-000000000078', case: 'another device' },
     { next: null, case: 'no reference' },
   ])('never shows the previous device for $case', async ({ next }) => {
-    queryClient.setQueryData(queryKeys.typedDevice(id), detail('Cached lamp'))
+    seedDevice(queryClient, detail('Cached lamp'))
     server.use(http.get('/api/devices/bulk', () => new Promise<never>(() => {})))
     const shown: string[] = []
     function Recorded({ deviceId }: { deviceId: string | null }) {

@@ -20,7 +20,8 @@ import { SubWorkflowPropertyArguments } from '../components/SubWorkflowPropertyA
 import { PropertyValueSection } from '../components/PropertyValueSection'
 import { SET_PROPERTY_BLOCK_ID, isPropertyBlock } from '../../propertyTargets'
 import { devicesOffered, isDeviceTerm } from '../../deviceSubtypes'
-import { typedDevicesQueryOptions } from '../../../devices/typedDevicesQuery'
+import { useDevices } from '../../../devices/deviceTable'
+import type { Device } from '../../../devices/deviceStore'
 
 const PICKED_TYPE_ARGUMENT_BLOCKS = new Set(['SetHelperValue'])
 
@@ -28,7 +29,7 @@ const RAW_PICKER_FIELDS = new Set(['PropertyKey'])
 
 type EditorStoreState = ReturnType<typeof useWorkflowEditorStore.getState>
 type EditorNode = EditorStoreState['nodes'][number]
-type TypedDevices = Awaited<ReturnType<typeof apiClient.devices.getTypedDevices>>
+type TypedDevices = Device[]
 type WorkflowOptions = Awaited<ReturnType<typeof apiClient.workflows.list>>
 
 function pickerStateOf(node: EditorNode | undefined, devices: TypedDevices | undefined, edges: EditorStoreState['edges']) {
@@ -114,7 +115,7 @@ export function useReeveNodeConfigCustomization(contextScope: string): NodeConfi
 
   const node = selectedNodeId === null ? undefined : nodes.find((n) => n.id === selectedNodeId)
 
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
   const workflowsQuery = useQuery({
     queryKey: queryKeys.workflows,
     queryFn: ({ signal }) => apiClient.workflows.list(signal),

@@ -15,14 +15,14 @@ import CircularProgress from '@mui/material/CircularProgress'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { useEffect, useState, useMemo, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import type { WorkflowParameter } from './workflow-editor/types/workflow'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { PropertyTargetPicker } from './PropertyTargetPicker'
 import { channelAtomOfTerm, propertyArgumentOfTerm, readPropertyRef } from './propertyTargets'
 import { devicesOfTerm, deviceTypeOfSubtypeTerm, isDeviceTerm, isNullableTerm, isUnlistedDeviceId, unknownDeviceLabel } from './deviceSubtypes'
 import { useStableEmit } from './useStableEmit'
 import { DecimalField } from '../../components/DecimalField'
+import type { Device } from '../devices/deviceStore'
 
 interface WorkflowInputParametersFormProps {
   workflowId: string
@@ -39,7 +39,7 @@ interface ParameterContext {
   setValues: Dispatch<SetStateAction<Record<string, unknown>>>
   pendingDevices: Record<string, string>
   setPendingDevices: Dispatch<SetStateAction<Record<string, string>>>
-  devices: TypedDeviceSummary[]
+  devices: Device[]
   devicesQuery: { isPending: boolean; isSuccess: boolean; isLoading: boolean }
   disabled: boolean | undefined
   removedDeviceIds: ReadonlySet<string> | undefined
@@ -205,7 +205,7 @@ export function WorkflowInputParametersForm({
     enabled: !!workflowId,
   })
 
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const scenesQuery = useQuery({
     queryKey: queryKeys.scenes,

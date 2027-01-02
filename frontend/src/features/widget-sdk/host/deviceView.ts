@@ -1,8 +1,8 @@
 import type { CanonicalCapabilityStateValue } from '../../../contracts/capabilityAvailability'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
-import { isSilentDevice, silenceListing } from '../../devices/sensorSilence'
+import { isSilentDevice } from '../../devices/sensorSilence'
 import type { DeviceValue } from '../contract/frame'
 import type { DeviceView, HostDeviceView, RoomDeviceView } from '../contract/refs'
+import type { Device } from '../../devices/deviceStore'
 
 function valueOf(entry: CanonicalCapabilityStateValue): DeviceValue | null | undefined {
   switch (entry.kind) {
@@ -21,7 +21,7 @@ function valueOf(entry: CanonicalCapabilityStateValue): DeviceValue | null | und
   }
 }
 
-function valuesOf(device: TypedDeviceSummary | TypedDeviceDetail): Record<string, DeviceValue> {
+function valuesOf(device: Device): Record<string, DeviceValue> {
   return Object.fromEntries(
     Object.entries(device.canonicalState ?? {}).flatMap(([key, entry]) => {
       const value = entry === null ? undefined : valueOf(entry)
@@ -30,7 +30,7 @@ function valuesOf(device: TypedDeviceSummary | TypedDeviceDetail): Record<string
   )
 }
 
-function commonView(device: TypedDeviceSummary | TypedDeviceDetail, silent: boolean): DeviceView {
+function commonView(device: Device, silent: boolean): DeviceView {
   return {
     id: device.id,
     name: device.friendlyName,
@@ -46,25 +46,19 @@ function commonView(device: TypedDeviceSummary | TypedDeviceDetail, silent: bool
   }
 }
 
-function deviceView(device: TypedDeviceDetail, silent: boolean, silenceKnown: boolean): HostDeviceView {
-  return { ...commonView(device, silent), silenceKnown, model: { ...device, silent } }
+function deviceView(device: Device): HostDeviceView {
+  const silent = isSilentDevice(device)
+  return { ...commonView(device, silent), model: { ...device, silent } }
 }
 
-export function roomDeviceView(device: TypedDeviceSummary): RoomDeviceView {
-  const silent = isSilentDevice(device.deviceType, silenceListing([device], device.id))
-  return { ...commonView(device, silent), model: device }
+export function roomDeviceView(device: Device): RoomDeviceView {
+  return { ...commonView(device, isSilentDevice(device)), model: device }
 }
 
-export function createDeviceViewMemo(): (
-  device: TypedDeviceDetail,
-  silent: boolean,
-  silenceKnown: boolean,
-) => HostDeviceView {
-  let last: { device: TypedDeviceDetail; view: HostDeviceView } | null = null
-  return (device, silent, silenceKnown) => {
-    if (last?.device !== device || last.view.silent !== silent || last.view.silenceKnown !== silenceKnown) {
-      last = { device, view: deviceView(device, silent, silenceKnown) }
-    }
+export function createDeviceViewMemo(): (device: Device) => HostDeviceView {
+  let last: { device: Device; view: HostDeviceView } | null = null
+  return (device) => {
+    if (last?.device !== device) last = { device, view: deviceView(device) }
     return last.view
   }
 }

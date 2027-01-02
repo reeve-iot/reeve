@@ -59,6 +59,18 @@ public sealed class BackendTestClusterFakeTimeTests : IAsyncLifetime
         await AssertEverySiloIsActiveAsync();
     }
 
+    [Fact]
+    public async Task A_reminder_fires_when_the_fake_clock_stops_less_than_a_millisecond_before_it_is_due()
+    {
+        var due = TimeSpan.FromHours(1);
+        await cluster.Silos[0].Grains.GetGrain<IBridgeProbeGrain>("reminded")
+            .RegisterReminderAsync("between-milliseconds", due + TimeSpan.FromMicroseconds(500));
+
+        clock.Advance(due);
+
+        await recorder.FiredOn("between-milliseconds").WaitAsync(Generous);
+    }
+
     private async Task AssertEverySiloIsActiveAsync()
     {
         (await cluster.ActiveSiloNamesAsync()).Should().HaveCount(3);

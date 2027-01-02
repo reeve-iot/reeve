@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import FormControl from '@mui/material/FormControl'
 import FormHelperText from '@mui/material/FormHelperText'
 import InputLabel from '@mui/material/InputLabel'
@@ -9,7 +8,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { CAMERA_MOTION_EDGES, type CameraMotionEdge, validateCooldownSeconds } from './cameraTriggerConfig'
-import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
+import { useDevices } from '../devices/deviceTable'
 import { useStableEmit } from './useStableEmit'
 
 interface CameraMotionConfig {
@@ -56,7 +55,7 @@ function parseConfig(configurationJson: string): CameraMotionConfig {
 }
 
 export function CameraMotionTriggerForm({ configurationJson, onChange, disabled }: CameraMotionTriggerFormProps) {
-  const devicesQuery = useQuery(typedDevicesQueryOptions)
+  const devicesQuery = useDevices()
 
   const [config, setConfig] = useState<CameraMotionConfig>(() => parseConfig(configurationJson))
 

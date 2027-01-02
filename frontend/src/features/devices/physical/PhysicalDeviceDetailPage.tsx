@@ -50,6 +50,7 @@ import { useDiagnosticsVisible } from '../components/useDiagnosticsVisible'
 import { DeviceCommandTargetProvider } from '../DeviceCommandTargetProvider'
 import { UnmappedPropertyList } from '../controls/UnmappedPropertiesPanel'
 import type { CapabilityAvailability } from '../../../contracts/capabilityAvailability'
+import { deviceQueryOptions } from '../joinedDeviceRead'
 
 const NO_CAPABILITIES: readonly CapabilityAvailability[] = []
 
@@ -112,8 +113,7 @@ function usePhysicalDevicePage() {
   })
 
   const logicalDeviceQuery = useQuery({
-    queryKey: queryKeys.typedDevice(detailQuery.data?.logicalDeviceId ?? ''),
-    queryFn: ({ signal }) => apiClient.devices.getTypedDevice(detailQuery.data?.logicalDeviceId ?? '', signal),
+    ...deviceQueryOptions(detailQuery.data?.logicalDeviceId ?? ''),
     enabled: Boolean(detailQuery.data?.logicalDeviceId),
   })
   useHistoryFollowsDeviceState(logicalDeviceQuery.data?.id, logicalDeviceQuery.data?.canonicalState)

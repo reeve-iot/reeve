@@ -9,9 +9,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import { BASIC_TILE_ANCHOR } from '../basicTileAnchor'
 import { DeviceCategory, getCategoryName, normalizeDeviceCategory } from '../deviceCategory'
 import { DeviceTile } from '../../home/DeviceTile'
@@ -24,6 +22,7 @@ import {
   tileCapabilityEntries,
   type BasicTilePreferences,
 } from '../../home/tileHeadline'
+import { patchDevice, type Device } from '../deviceStore'
 
 type Visibility = BasicTilePreferences['visibility']
 type PresentsAs = NonNullable<BasicTilePreferences['presentsAs']>
@@ -130,7 +129,7 @@ function OptionField({
   )
 }
 
-export function BasicTileSection({ typed, canManage }: { typed: TypedDeviceDetail; canManage: boolean }) {
+export function BasicTileSection({ typed, canManage }: { typed: Device; canManage: boolean }) {
   const queryClient = useQueryClient()
   const { hash, key: navigationKey } = useLocation()
   const section = useRef<HTMLDivElement | null>(null)
@@ -167,12 +166,7 @@ export function BasicTileSection({ typed, canManage }: { typed: TypedDeviceDetai
     mutationFn: (preferences: BasicTilePreferences) => apiClient.logicalDevices.setBasicTile(typed.id, preferences),
     onSuccess: (_result, preferences) => {
       const stored = storable(preferences)
-      queryClient.setQueryData<TypedDeviceDetail>(queryKeys.typedDevice(typed.id), (current) =>
-        current === undefined ? current : { ...current, basicTilePreferences: stored },
-      )
-      queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-        current?.map((entry) => (entry.id === typed.id ? { ...entry, basicTilePreferences: stored } : entry)),
-      )
+      patchDevice(queryClient, typed.id, (device) => ({ ...device, basicTilePreferences: stored }))
       void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setEdited(null)
       setError(null)
@@ -194,7 +188,7 @@ export function BasicTileSection({ typed, canManage }: { typed: TypedDeviceDetai
     mutation.mutate({ quickAction: AUTO, stateLine: AUTO, visibility: AUTO, presentsAs: AUTO })
   }
 
-  const preview = useMemo<TypedDeviceSummary>(
+  const preview = useMemo<Device>(
     () => ({ ...typed, basicTilePreferences: storable(toPreferences(draft, canPresentAsLight, canPresentAsOutlet)) }),
     [typed, draft, canPresentAsLight, canPresentAsOutlet],
   )

@@ -1,3 +1,4 @@
+import { answerDevice } from '../../../../test/devices'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, within, waitFor } from '@testing-library/react'
 import { setupUser } from '../../../../test/userEvent'
@@ -96,7 +97,7 @@ beforeEach(() => {
 
 function serveLockAsListAndDetail() {
   vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([{ ...LOCK_DEVICE, unmappedProperties: [] }])
-  vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({ ...LOCK_DEVICE, state: null, capabilities: [], recentCommands: [] } as TypedDeviceDetail)
+  answerDevice({ ...LOCK_DEVICE, state: null, capabilities: [], recentCommands: [] } as TypedDeviceDetail)
 }
 
 async function openRawPicker(user: ReturnType<typeof setupUser>) {
@@ -153,7 +154,7 @@ describe('RawDevicePropertyBlockConfig — raw escape hatch (separate, distinct 
 describe('RawDevicePropertyBlockConfig — while the device detail loads or fails', () => {
   function renderSavedRawBlock(detail: () => Promise<TypedDeviceDetail>) {
     vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([{ ...LOCK_DEVICE, unmappedProperties: [] }])
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockImplementation(detail)
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockImplementation(async () => [await detail()])
     mockStore('SetRawDeviceProperty', { DeviceId: LOCK_ID, PropertyKey: 'vendor_quirk', Value: 'busy' }, RAW_SET_SCHEMA)
     render(<NodeConfigPanel />)
   }
