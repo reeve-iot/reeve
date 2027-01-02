@@ -161,7 +161,7 @@ An expression helper is event-driven and is never polled.
 1. On save, the expression is parsed and its dependencies are stored with the helper. References normalise to
    colon-separated keys: `${device.<device id>.sensor.temperature}` becomes
    `device:<device id>:sensor:temperature`, `${deviceRaw.<device id>}` becomes `deviceRaw:<device id>` and
-   `${helper.vacation_mode}` becomes `helper:vacation_mode`. The
+   `${helper.<helper id>}` becomes `helper:<helper id>`. The
    expression is also typed against the helper scope. A result that is not the declared type (or, for a nullable
    declaration, its non-null form) is refused with `expression-result-type-mismatch`.
 2. When a device or helper it depends on changes, an evaluation of the dependent helper is requested.

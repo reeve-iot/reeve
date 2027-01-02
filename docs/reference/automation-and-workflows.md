@@ -91,8 +91,9 @@ caller acts on the outcome, not on the status code:
 | `DraftCompiles`, `DraftDoesNotCompile`, `DraftUnchanged`, `DraftNotJudged` | A draft was written but is not current. |
 | `PublishDeferred` | A publish is still owed and nothing is known to be wrong. |
 
-A create or import that does not compile is therefore **201 with a draft**, not a refusal. The workflow exists, the
-diagnostics say why it cannot run, and automations keep running the version already published. The editor clears its
+A create that does not compile is therefore **201 with a draft**, not a refusal. The workflow exists, the
+diagnostics say why it cannot run, and automations keep running the version already published. An import that does not
+compile is refused with 400 and creates nothing ([sharing and import](#sharing-and-import)). The editor clears its
 "not published" markers only on `Published` and `DraftCompiles`, and never offers Publish on `Unchanged`.
 
 `PublishDeferred` is a **503** carrying the stored draft and a `Retry-After`. Resubmitting would create a second
