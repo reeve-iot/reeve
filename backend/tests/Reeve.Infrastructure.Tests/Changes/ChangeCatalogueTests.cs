@@ -74,7 +74,10 @@ public sealed class ChangeCatalogueTests
         { typeof(LogicalDevice), "FriendlyName", [ChangeKind.Device] },
         { typeof(LogicalDevice), "UpdatedAtUtc", [] },
         { typeof(DeviceSource), "LastSeenAtUtc", [] },
-        { typeof(DeviceSource), "Health", [ChangeKind.DeviceSource, ChangeKind.Device] },
+        { typeof(DeviceSource), "Health", [ChangeKind.DeviceSource, ChangeKind.DeviceHealth] },
+        { typeof(DeviceSource), "OfflineByHost", [ChangeKind.DeviceSource, ChangeKind.DeviceHealth] },
+        { typeof(DeviceSource), "Priority", [ChangeKind.DeviceSource, ChangeKind.Device] },
+        { typeof(LogicalDevice), "LastActiveSourceId", [ChangeKind.DeviceHealth] },
         { typeof(DeviceCurrentState), "TypedStateJson", [] },
         { typeof(DeviceCurrentState), "CapabilityDescriptorJson", [ChangeKind.DeviceSource] },
         { typeof(Helper), "ValueJson", [] },
@@ -136,6 +139,12 @@ public sealed class ChangeCatalogueTests
             new Change(ChangeKind.DeviceSource, Removed: true),
         ]);
     }
+
+    [Theory]
+    [InlineData(typeof(LogicalDevice))]
+    [InlineData(typeof(DeviceSource))]
+    public void A_delete_is_no_change_of_health(Type entity) =>
+        Deleted(entity).Changes.Should().NotContain(change => change.Kind == ChangeKind.DeviceHealth);
 
     [Fact]
     public void A_column_a_delete_only_clears_removes_nothing()

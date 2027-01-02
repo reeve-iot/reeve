@@ -38,14 +38,16 @@ internal sealed partial class ChangeCatalogue
                 e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride, e => e.RoomId, e => e.ExcludeFromAverageTemperature,
                 e => e.BasicTilePreferences, e => e.ReplacedByDeviceId)
             .Group(ConfigGroup.BabyMonitor, e => e.RetiredAtUtc)
-            .Own(ChangeKind.Device, e => e.UpdatedAtUtc)
+            .Own(ChangeKind.Device, e => e.UpdatedAtUtc, e => e.LastActiveSourceId)
+            .WhenUpdated(ChangeKind.DeviceHealth, e => e.LastActiveSourceId)
             .WhenRemoved(ChangeKind.LiveDevice),
         For<DeviceSource>()
             .Group(
                 ConfigGroup.Devices, e => e.LogicalDeviceId, e => e.PluginInstanceId, e => e.ExternalId, e => e.Priority, e => e.DeviceType)
             .Group(ConfigGroup.Matter, e => e.LogicalDeviceId)
             .Own(ChangeKind.DeviceSource, e => e.LastSeenAtUtc)
-            .Owner(ChangeKind.Device, e => e.LogicalDeviceId, e => e.LastSeenAtUtc)
+            .Owner(ChangeKind.Device, e => e.LogicalDeviceId, e => e.LastSeenAtUtc, e => e.Health, e => e.OfflineByHost)
+            .OwnerWhenUpdated(ChangeKind.DeviceHealth, e => e.LogicalDeviceId, e => e.Health, e => e.OfflineByHost)
             .WhenLeft(ChangeKind.LiveDevice, e => e.LogicalDeviceId),
         For<DeviceCurrentState>()
             .Group(ConfigGroup.Matter, e => e.CapabilityDescriptorJson)

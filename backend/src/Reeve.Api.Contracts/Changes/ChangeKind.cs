@@ -46,4 +46,5 @@ public enum ChangeKind
     MergeSuggestion,
     DiscoveredCandidate,
     BusinessEvent,
+    DeviceHealth,
 }
