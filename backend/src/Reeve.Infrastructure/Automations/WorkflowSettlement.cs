@@ -31,7 +31,7 @@ internal sealed class WorkflowSettlement(
     {
         internal sealed record DraftPromoted(string? PreviousInputs) : Write;
 
-        internal sealed record CurrentReplaced(string? PreviousInputs) : Write;
+        internal sealed record CurrentReplaced(Func<string?> PreviousInputs) : Write;
 
         internal sealed record Removed : Write;
     }
@@ -46,7 +46,7 @@ internal sealed class WorkflowSettlement(
         var settle = written switch
         {
             Write.DraftPromoted promoted => await OfPromotionAsync(id, promoted, cancellationToken).ConfigureAwait(false),
-            Write.CurrentReplaced replaced => token => SettleAsync(id, new(id, replaced.PreviousInputs), token),
+            Write.CurrentReplaced replaced => token => SettleAsync(id, new(id, replaced.PreviousInputs()), token),
             Write.Removed => await OfRemovalAsync(id, cancellationToken).ConfigureAwait(false),
             _ => throw new InvalidOperationException($"The write {written.GetType().Name} of a workflow has no settlement."),
         };

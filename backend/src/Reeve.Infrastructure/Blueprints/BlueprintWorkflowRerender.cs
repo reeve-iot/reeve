@@ -13,7 +13,14 @@ using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Blueprints;
 
-internal sealed record BlueprintRerenderCandidate(Guid VersionId, Guid? ReplacedVersionId, string? PreviousInputs);
+internal sealed class BlueprintRerenderCandidate(Guid versionId)
+{
+    public Guid VersionId => versionId;
+
+    public string? ReplacedInputs { get; private set; }
+
+    public void Replaces(Workflow workflow) => ReplacedInputs = workflow.CurrentVersion?.InputParametersJson;
+}
 
 internal sealed class BlueprintWorkflowRerender(
     WorkflowDbContext workflowDb,
@@ -60,7 +67,7 @@ internal sealed class BlueprintWorkflowRerender(
             rerender.UserId, clock.UtcNow);
         var verdict = await compiler.EnsureAsync(candidate, null, cancellationToken);
         return verdict.IsValid
-            ? new BlueprintRerenderCandidate(candidate.Id, workflow.CurrentVersionId, workflow.CurrentVersion?.InputParametersJson)
+            ? new BlueprintRerenderCandidate(candidate.Id)
             : throw new WorkflowDoesNotCompileException(verdict.Diagnostics);
     }
 
@@ -94,8 +101,8 @@ internal sealed class BlueprintWorkflowRerender(
         if (workflow.DraftVersionId is not null && !discardDraft)
             throw new BlueprintWorkflowDraftWouldBeDiscardedException(workflow.Id);
 
-        if (candidate is null || candidate.ReplacedVersionId != workflow.CurrentVersionId)
-            throw new DuplicateResourceException("The workflow changed while its blueprint was being applied. Try again.");
+        var versionId = candidate?.VersionId
+            ?? throw new DuplicateResourceException("The workflow changed while its blueprint was being applied. Try again.");
         var now = clock.UtcNow;
 
         var nextVersionNumber = await workflowDb.WorkflowVersions
@@ -105,7 +112,7 @@ internal sealed class BlueprintWorkflowRerender(
 
         var admission = await AdmitAsync(userId, workflow, resolvedExport, DefinitionOf(resolvedExport), cancellationToken);
         var newVersion = new WorkflowVersion(
-            candidate.VersionId, workflow.Id, nextVersionNumber, admission.Definition,
+            versionId, workflow.Id, nextVersionNumber, admission.Definition,
             resolvedExport.InputParametersJson, resolvedExport.OutputParametersJson,
             userId, now, isPublished: true, publishedAtUtc: now);
 

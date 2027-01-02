@@ -22,7 +22,7 @@ public sealed class WorkflowSettlements(
     internal WorkflowSettlement Promotion(Func<Guid> workflowId, string? previousInputs) =>
         Of(workflowId, new WorkflowSettlement.Write.DraftPromoted(previousInputs));
 
-    internal WorkflowSettlement Rewrite(Guid workflowId, string? previousInputs) =>
+    internal WorkflowSettlement Rewrite(Guid workflowId, Func<string?> previousInputs) =>
         Of(() => workflowId, new WorkflowSettlement.Write.CurrentReplaced(previousInputs));
 
     internal WorkflowSettlement Removal(Guid workflowId) =>

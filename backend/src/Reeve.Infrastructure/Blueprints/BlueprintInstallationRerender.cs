@@ -36,21 +36,20 @@ internal sealed class BlueprintInstallationRerender(
     {
         var installation = rerender.Installation;
         WorkflowRerenderOutcome outcome;
-        BlueprintInstall? historyRow;
         var candidate = await workflowRerender.CompileChangeAsync(rerender, cancellationToken);
+        var bindingsJson = JsonSerializer.Serialize(rerender.Bindings);
+        var historyRow = history.StageVersionMove(installation, installation.InstalledVersion, rerender.Version);
+        await history.WriteSnapshotAsync(historyRow, rerender.ContentJson, bindingsJson, cancellationToken);
         using var accompanied = candidate is null
             ? null
-            : settlements.Accompany(settlements.Rewrite(installation.WorkflowId, candidate.PreviousInputs));
+            : settlements.Accompany(settlements.Rewrite(installation.WorkflowId, () => candidate.ReplacedInputs));
         using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
             outcome = await RerenderWorkflowAsync(rerender, candidate, cancellationToken);
 
-            var bindingsJson = JsonSerializer.Serialize(rerender.Bindings);
-            historyRow = history.StageVersionMove(installation, installation.InstalledVersion, rerender.Version);
             installation.UpdateBindings(bindingsJson, rerender.Version);
             await db.SaveChangesAsync(cancellationToken);
-            await history.WriteSnapshotAsync(historyRow, rerender.ContentJson, bindingsJson, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
         catch
@@ -81,6 +80,8 @@ internal sealed class BlueprintInstallationRerender(
 
         if (workflow != null)
         {
+            candidate?.Replaces(workflow);
+
             if (installation.WorkflowSwitchedOffByBindingError)
                 await BlueprintWorkflowSwitch.SetEnabledAsync(db, workflow.Id, true, cancellationToken);
 

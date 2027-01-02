@@ -3,6 +3,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Automations;
@@ -50,7 +51,7 @@ public sealed class WorkflowPublishSettlementTests
     private static readonly DateTimeOffset Now = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly WorkflowBlockRegistry Blocks = new([new SetDeviceStateFactory()], [], true);
 
-    private sealed class CommitCounter : DbTransactionInterceptor
+    internal sealed class CommitCounter : DbTransactionInterceptor
     {
         public int Count { get; private set; }
 
@@ -244,6 +245,28 @@ public sealed class WorkflowPublishSettlementTests
     private static Task<Guid?> CurrentVersionAsync(Stage stage, Guid workflowId) =>
         stage.Db.WorkflowStore().Workflows.AsNoTracking().Where(workflow => workflow.Id == workflowId)
             .Select(workflow => workflow.CurrentVersionId).SingleAsync();
+
+    [Fact]
+    public async Task A_draft_publisher_whose_settlement_fails_defers_the_publish_and_keeps_the_draft()
+    {
+        await using var stage = await ArrangeAsync("deferred_publish");
+        var workflow = await WorkflowAsync(stage, Sets(stage, On));
+        var automation = await AutomationAsync(stage, workflow);
+        await SaveAsync(stage, workflow, Sets(stage, Brightness), publish: false);
+        var current = await CurrentVersionAsync(stage, workflow);
+        var clock = new TestClock(Now);
+        var publisher = new WorkflowDraftPublisher(stage.Db.WorkflowStore(), WorkflowContextForTests.EditorFor(stage.Db, Blocks, clock),
+            WorkflowContextForTests.SettlementsFor(stage.Db, new RefusingEvents(), clock), NullLogger<WorkflowDraftPublisher>.Instance);
+
+        var publication = (await publisher.PublishAsync(stage.UserId, [workflow])).Should().ContainSingle().Subject;
+
+        publication.Outcome.Should().Be(WorkflowSaveOutcome.PublishDeferred);
+        (await CurrentVersionAsync(stage, workflow)).Should().Be(current);
+        (await stage.Db.WorkflowStore().Workflows.AsNoTracking().Where(item => item.Id == workflow)
+            .Select(item => item.DraftVersionId).SingleAsync()).Should().NotBeNull();
+        (await OpenFindingsAsync(stage, workflow)).Should().Be(0);
+        (await HoldsAsync(stage, automation)).Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Deleting_a_workflow_clears_its_findings()

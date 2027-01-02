@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NSubstitute;
+using Reeve.Application;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Automations;
@@ -21,6 +22,8 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Blueprints;
+using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
@@ -918,6 +921,141 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         probe.Scanned.Should().BeEmpty();
     }
 
+    private const string RoomInput = "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true}]";
+
+    private const string RoomAndTargetInputs =
+        "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true},"
+        + "{\"name\":\"Target\",\"displayName\":\"Target\",\"type\":\"Number\",\"isRequired\":true}]";
+
+    private static async Task<Guid> BindAutomationAsync(ReeveDbContext db, Guid workflowId)
+    {
+        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
+        var automation = new Automation(Guid.NewGuid(), $"Bound-{Guid.NewGuid():N}", null, workflowId,
+            "{\"Room\":\"hall\"}", true, false, OwnerUserId, now);
+        db.Automations.Add(automation);
+        db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "Webhook", "{}", true, now));
+        await db.SaveChangesAsync();
+        db.ClearBoth();
+        return automation.Id;
+    }
+
+    private static IObjectStorageProvider WritingSnapshotsBy(IObjectStorageProvider real, Func<Task> write)
+    {
+        var snapshots = Substitute.For<IObjectStorage>();
+        snapshots.PutBytesAsync(Arg.Any<string>(), Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<PutOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => write());
+        var provider = Substitute.For<IObjectStorageProvider>();
+        provider.ForCore(Arg.Any<string>())
+            .Returns(call => call.Arg<string>() == "blueprint-marketplace" ? snapshots : real.ForCore(call.Arg<string>()));
+        return provider;
+    }
+
+    [Fact]
+    public async Task An_update_that_changes_the_inputs_holds_the_bound_automation_in_the_commit_that_applies_it()
+    {
+        var dbName = nameof(An_update_that_changes_the_inputs_holds_the_bound_automation_in_the_commit_that_applies_it);
+        using var db = await TestDbContextFactory.CreateAsync(dbName);
+        using var storageDb = OpenSecondContext(db);
+        var provider = BuildProvider(storageDb);
+        var (_, entry, workflowId, installationId) = await InstallAsync(db, provider, "inputs-bp", inputParametersJson: RoomInput);
+        var automationId = await BindAutomationAsync(db, workflowId);
+        await UpdateCacheEntryAsync(db, provider, entry, "2.0.0",
+            BlueprintContentWithThreshold("v2-node", "2.0.0", inputParametersJson: RoomAndTargetInputs));
+        var commits = new WorkflowPublishSettlementTests.CommitCounter();
+        await using var updateDb = ModelFindingSaveScanTests.GatedContext(dbName, commits);
+        var events = new RecordedEvents();
+
+        await BuildService(updateDb, provider, events: events)
+            .UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
+
+        commits.Count.Should().Be(1);
+        events.Of<AutomationHoldsChanged>().Should().ContainSingle().Which.AutomationIds.Should().Equal(automationId);
+        (await db.AutomationHolds.AsNoTracking().Where(hold => hold.AutomationId == automationId)
+            .Select(hold => hold.Reason).ToListAsync()).Should().Equal(AutomationDisabledReasons.WorkflowInputsChanged);
+    }
+
+    private static Func<Task> Publishing(ReeveDbContext db, Guid workflowId, Func<WorkflowVersion, (string Definition, string? Inputs)> change) =>
+        async () =>
+        {
+            await using var other = OpenSecondContext(db);
+            var current = await other.WorkflowStore().Workflows.AsNoTracking().Include(w => w.CurrentVersion)
+                .SingleAsync(w => w.Id == workflowId);
+            var (definition, inputs) = change(current.CurrentVersion!);
+            var clock = new TestClock(new DateTimeOffset(2026, 5, 3, 0, 0, 0, TimeSpan.Zero));
+            await BuildWorkflowService(other, clock, ScriptPluginBlockFactory.RegistryWith(new MathBlockFactory()))
+                .UpdateWorkflowAsync(OwnerUserId, workflowId,
+                    new UpdateWorkflowRequest(current.Name, null, definition, inputs, null, AutoPublish: true));
+        };
+
+    [Fact]
+    public async Task An_update_with_nothing_compiled_is_refused_when_the_workflow_was_published_meanwhile()
+    {
+        using var db = await TestDbContextFactory.CreateAsync(
+            nameof(An_update_with_nothing_compiled_is_refused_when_the_workflow_was_published_meanwhile));
+        using var storageDb = OpenSecondContext(db);
+        var provider = BuildProvider(storageDb);
+        var (_, entry, workflowId, installationId) = await InstallAsync(db, provider, "raced-bp");
+        await UpdateCacheEntryAsync(db, provider, entry, "2.0.0", BlueprintContentWithThreshold("v1-node", "2.0.0"));
+        var raced = WritingSnapshotsBy(provider, Publishing(db, workflowId,
+            current => (current.DefinitionJson.Replace("v1-node", "raced-node"), null)));
+
+        var update = () => BuildService(db, raced).UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
+
+        await update.Should().ThrowAsync<DuplicateResourceException>();
+        db.ClearBoth();
+        var workflow = await db.WorkflowStore().Workflows.AsNoTracking().Include(w => w.CurrentVersion)
+            .SingleAsync(w => w.Id == workflowId);
+        workflow.CurrentVersion!.DefinitionJson.Should().Contain("raced-node");
+        (await db.WorkflowStore().WorkflowVersions.CountAsync(v => v.WorkflowId == workflowId)).Should().Be(2);
+        (await db.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId))
+            .InstalledVersion.Should().Be("1.0.0");
+        (await db.BlueprintInstalls.AsNoTracking().CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_update_holds_against_the_inputs_it_replaced_when_the_workflow_was_published_while_it_compiled()
+    {
+        using var db = await TestDbContextFactory.CreateAsync(
+            nameof(An_update_holds_against_the_inputs_it_replaced_when_the_workflow_was_published_while_it_compiled));
+        using var storageDb = OpenSecondContext(db);
+        var provider = BuildProvider(storageDb);
+        var (_, entry, workflowId, installationId) =
+            await InstallAsync(db, provider, "replaced-bp", inputParametersJson: RoomAndTargetInputs);
+        var automationId = await BindAutomationAsync(db, workflowId);
+        await UpdateCacheEntryAsync(db, provider, entry, "2.0.0",
+            BlueprintContentWithThreshold("v2-node", "2.0.0", inputParametersJson: RoomAndTargetInputs));
+        var raced = WritingSnapshotsBy(provider, Publishing(db, workflowId, current => (current.DefinitionJson, RoomInput)));
+
+        await BuildService(db, raced).UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
+
+        db.ClearBoth();
+        (await db.AutomationHolds.AsNoTracking().Where(hold => hold.AutomationId == automationId)
+            .Select(hold => hold.Reason).ToListAsync()).Should().Equal(AutomationDisabledReasons.WorkflowInputsChanged);
+        (await db.WorkflowStore().WorkflowVersions.CountAsync(v => v.WorkflowId == workflowId)).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task An_update_whose_snapshot_cannot_be_written_changes_nothing()
+    {
+        using var db = await TestDbContextFactory.CreateAsync(nameof(An_update_whose_snapshot_cannot_be_written_changes_nothing));
+        using var storageDb = OpenSecondContext(db);
+        var provider = BuildProvider(storageDb);
+        var (_, entry, workflowId, installationId) = await InstallAsync(db, provider, "unwritten-bp", inputParametersJson: RoomInput);
+        var automationId = await BindAutomationAsync(db, workflowId);
+        var revisionBefore = await RevisionAsync(db, workflowId);
+        await UpdateCacheEntryAsync(db, provider, entry, "2.0.0",
+            BlueprintContentWithThreshold("v2-node", "2.0.0", inputParametersJson: RoomAndTargetInputs));
+        var failing = WritingSnapshotsBy(provider, () => throw new IOException("The object storage is unreachable."));
+
+        var update = () => BuildService(db, failing).UpdateInstallationAsync(OwnerUserId, Guid.Empty, installationId);
+
+        await update.Should().ThrowAsync<IOException>();
+        await AssertNothingAppliedAsync(db, workflowId, installationId);
+        (await RevisionAsync(db, workflowId)).Should().Be(revisionBefore);
+        (await db.BlueprintInstalls.AsNoTracking().CountAsync()).Should().Be(0);
+        (await db.AutomationHolds.AsNoTracking().CountAsync(hold => hold.AutomationId == automationId)).Should().Be(0);
+    }
+
     private sealed class ScanProbe(ReeveDbContext db) : IDeviceReferenceSource
     {
         private Guid _workflowId;
@@ -1296,7 +1434,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         IDeviceReferenceSource? probe = null,
         Reeve.Application.Authorization.IAuthorizationService? authorization = null,
         WorkflowBlockRegistry? blocks = null, ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null,
-        WorkflowBlockRegistry? compilerBlocks = null)
+        WorkflowBlockRegistry? compilerBlocks = null, Reeve.Infrastructure.BusinessEvents.IBusinessEvents? events = null)
     {
         var httpClientFactory = Substitute.For<IHttpClientFactory>();
 
@@ -1322,7 +1460,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         var workflowService = BuildWorkflowService(db, clock, blockRegistry, codec);
 
         return new BlueprintRepositoryService(
-            db, db.WorkflowStore(), WorkflowContextForTests.SettlementsFor(db, sources: probe is null ? [] : [probe]), WorkflowContextForTests.TransactionFor(db),
+            db, db.WorkflowStore(), WorkflowContextForTests.SettlementsFor(db, events, sources: probe is null ? [] : [probe]), WorkflowContextForTests.TransactionFor(db),
             workflowService, WorkflowContextForTests.DraftPublisherFor(db, blockRegistry),
             Reeve.Tests.Shared.TestWorkflowCompiler.CompilerOver(db.WorkflowStore(), compilerBlocks ?? blockRegistry),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), audit, clock, httpClientFactory, bindingValidator,

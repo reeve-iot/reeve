@@ -9,7 +9,8 @@ references, along with the automations bound to it and the workflows that call i
 version current, so problems appear as they do after an editor publish, and automations get the same
 [holds](automation-and-workflows.md#switch-and-holds). A rollback, update or repair whose rendered definition and
 input/output parameter documents are structurally unchanged writes no new workflow version and skips the scan. One whose
-rendered workflow does not compile changes nothing.
+rendered workflow does not compile changes nothing. An update, repair or rollback that found the workflow already
+as rendered answers `409` and changes nothing when the workflow was published before it could be applied.
 
 The official blueprints are in [reeve-iot/reeve-blueprints](https://github.com/reeve-iot/reeve-blueprints).
 
