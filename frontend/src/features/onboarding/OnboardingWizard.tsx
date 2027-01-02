@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -168,7 +168,6 @@ function DemoPreflightNotices({
 
 export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoStarted }: OnboardingWizardProps) {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
 
   const browserLocale = getBrowserLocale()
 
@@ -231,7 +230,6 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
     setErrorMessage(null)
     try {
       await apiClient.users.skipOnboarding()
-      await queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.status })
       onClose()
     } catch (err) {
       setErrorMessage(err instanceof ApiError ? err.message : 'Could not skip setup. Please try again.')
@@ -262,7 +260,6 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
       }
 
       await saveHomeLocation(latitude, longitude, onToast)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.status })
 
       if (choseDemo) {
         onDemoStarted?.(demoSeed)

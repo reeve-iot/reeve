@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -27,7 +27,6 @@ export default function TariffPlanDetailPage() {
   const navigate = useNavigate()
   const [tab, setTab] = useState(0)
   const [editing, setEditing] = useState(false)
-  const queryClient = useQueryClient()
 
   const {
     data: plan,
@@ -43,8 +42,6 @@ export default function TariffPlanDetailPage() {
   const updateMutation = useMutation({
     mutationFn: (data: CreateTariffPlanRequest) => apiClient.utility.tariffs.update(id!, data),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(id ?? '') })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
       setEditing(false)
     },
   })

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -35,7 +35,6 @@ const SOURCE_UNAVAILABLE_HINT =
   'The device this meter reads from is offline or was removed by its plugin, so the meter gets no new readings. Point the meter at another device, or check the device page.'
 
 export default function UtilityMetersPage() {
-  const queryClient = useQueryClient()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingMeter, setEditingMeter] = useState<UtilityMeterResponse | null>(null)
   const [deleteConfirmMeter, setDeleteConfirmMeter] = useState<UtilityMeterResponse | null>(null)
@@ -63,15 +62,9 @@ export default function UtilityMetersPage() {
     if (searchParams.has(OPEN_EDITOR_PARAM)) setSearchParams({}, { replace: true })
   }
 
-  const refreshMeterFigures = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.aggregation })
-  }
-
   const createMutation = useMutation({
     mutationFn: (data: CreateUtilityMeterRequest) => apiClient.utility.meters.create(data),
     onSuccess: () => {
-      refreshMeterFigures()
       closeDialog()
     },
     onError: showSaveError,
@@ -81,7 +74,6 @@ export default function UtilityMetersPage() {
     mutationFn: ({ id, data }: { id: string; data: CreateUtilityMeterRequest }) =>
       apiClient.utility.meters.update(id, data),
     onSuccess: () => {
-      refreshMeterFigures()
       closeDialog()
     },
     onError: showSaveError,
@@ -89,9 +81,6 @@ export default function UtilityMetersPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.meters.delete(id),
-    onSuccess: () => {
-      refreshMeterFigures()
-    },
   })
 
   const [dialogInstance, setDialogInstance] = useState(0)

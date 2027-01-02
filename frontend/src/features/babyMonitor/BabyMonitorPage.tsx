@@ -182,8 +182,11 @@ export function BabyMonitorPage() {
       shown?.mode === 'edit'
         ? apiClient.babyMonitor.update(shown.profile.id, request)
         : apiClient.babyMonitor.create(request),
-    onSuccess: async () => {
-      await invalidate()
+    onSuccess: (saved) => {
+      queryClient.setQueryData<BabyMonitorProfile[]>(queryKeys.babyMonitorProfiles, (held) =>
+        held && (held.some((profile) => profile.id === saved.id)
+          ? held.map((profile) => (profile.id === saved.id ? saved : profile))
+          : [...held, saved]))
       closeEditor()
     },
     onError: (mutationError) => {
@@ -199,8 +202,8 @@ export function BabyMonitorPage() {
   })
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.babyMonitor.delete(id),
-    onSuccess: () => {
-      void invalidate()
+    onSuccess: (_result, id) => {
+      queryClient.setQueryData<BabyMonitorProfile[]>(queryKeys.babyMonitorProfiles, (held) => held?.filter((profile) => profile.id !== id))
       setDeleteTarget(null)
       setDeleteError(null)
     },

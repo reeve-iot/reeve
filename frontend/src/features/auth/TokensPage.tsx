@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -240,7 +240,6 @@ function describeScope(token: PersonalAccessToken): { permissions: string; devic
 }
 
 export function TokensPage() {
-  const queryClient = useQueryClient()
   const tokensOn = useIsCapabilityOn('personalAccessTokens')
   const [createState, setCreateState] = useState<CreateDialogState>(initialCreateState)
   const [revealState, setRevealState] = useState<RevealDialogState>(initialRevealState)
@@ -273,7 +272,6 @@ export function TokensPage() {
         warnings: response.warnings ?? null,
         copied: false,
       })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.personalAccessTokens.list })
     },
     onError: (error: Error) => {
       setCreateState((current) => ({ ...current, errorMessage: error.message }))
@@ -284,7 +282,6 @@ export function TokensPage() {
     mutationFn: (tokenId: string) => apiClient.personalAccessTokens.revoke(tokenId),
     onSuccess: async () => {
       setRevokeState(initialRevokeState)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.personalAccessTokens.list })
     },
   })
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import TextField from '@mui/material/TextField'
@@ -9,7 +9,6 @@ import Typography from '@mui/material/Typography'
 import Alert from '@mui/material/Alert'
 import Stack from '@mui/material/Stack'
 import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import {
   type TariffPlanResponse,
   type UpsertTariffFormulaRequest,
@@ -21,7 +20,6 @@ interface TariffFormulaEditorProps {
 }
 
 export function TariffFormulaEditor({ plan }: TariffFormulaEditorProps) {
-  const queryClient = useQueryClient()
   const [validationError, setValidationError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -43,7 +41,6 @@ export function TariffFormulaEditor({ plan }: TariffFormulaEditorProps) {
       apiClient.utility.tariffs.upsertFormula(plan.id, data),
     onSuccess: () => {
       setSaveError(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
     },
     onError: (e) => setSaveError(e instanceof Error ? e.message : String(e)),
   })

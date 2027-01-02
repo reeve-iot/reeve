@@ -85,7 +85,6 @@ export function NextStepsChecklistCard({ defaultCollapsed = false }: NextStepsCh
       if (settled) {
         adoptCustomProperty(queryClient, CHECKLIST_DISMISSED_KEY, settled)
       }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.userPreferences.me })
     },
   })
 
