@@ -66,20 +66,14 @@ public sealed class AutomationFolderService(
             ? await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false) : null;
         await using var transactionScope = ownTransaction;
 
+        if (await HoldsAnythingAsync(folderId, cancellationToken).ConfigureAwait(false))
+            await DeviceModelLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         if (!await AutomationFolderLock.TakeForDeleteAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false))
             throw new AutomationFolderNotFoundException(folderId);
         var folder = await db.AutomationFolders
             .FirstAsync(f => f.Id == folderId && f.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false);
 
         var automations = await db.Automations.Where(a => a.FolderId == folderId).ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        await using var write = await AutomationRowWrite.BeginAsync(db, automations.Select(a => a.Id).ToList(), cancellationToken).ConfigureAwait(false);
-        foreach (var automation in automations.Where(a => a.FolderId == folderId))
-        {
-            automation.Update(automation.Name, automation.Description, automation.WorkflowId, automation.InputParametersJson, clock.UtcNow, null);
-        }
-
-        db.AutomationFolders.Remove(folder);
 
         await using (var workflowScope = await workflowTransaction.BeginAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -97,9 +91,26 @@ public sealed class AutomationFolderService(
             await workflowScope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        await using var write = await AutomationRowWrite.BeginAsync(db, automations.Select(a => a.Id).ToList(), cancellationToken).ConfigureAwait(false);
+        foreach (var automation in automations.Where(a => a.FolderId == folderId))
+        {
+            automation.Update(automation.Name, automation.Description, automation.WorkflowId, automation.InputParametersJson, clock.UtcNow, null);
+        }
+
+        db.AutomationFolders.Remove(folder);
+
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (ownTransaction is not null)
             await ownTransaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> HoldsAnythingAsync(Guid folderId, CancellationToken cancellationToken)
+    {
+        var folderKey = folderId.ToString("D");
+        return await db.Automations.AnyAsync(a => a.FolderId == folderId, cancellationToken).ConfigureAwait(false)
+            || await workflowDb.Workflows
+                .AnyAsync(workflow => PostgresJsonFunctions.JsonbObjectFieldText(workflow.HostMetadata!, "folderId") == folderKey, cancellationToken)
+                .ConfigureAwait(false);
     }
 
     private static AutomationFolderResponse MapToResponse(AutomationFolder f) => new(

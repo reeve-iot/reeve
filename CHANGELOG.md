@@ -44,6 +44,17 @@ Added:
 
 Changed:
 
+- **Saving something as it already is changes nothing.** An automation, a trigger, a switch, a scene, a utility meter or
+  a baby monitor profile saved without a change is not written, adds no audit entry and keeps the time of its last change.
+- **Alerts change together with what causes them.** An alert about a finding, a stopped automation or a missing reference
+  appears and clears after the save, publish or removal behind it, and an open alert shows the new name after a rename.
+- **A new workflow version stops or resumes automations at once.** This holds for publishing, importing and rolling back.
+  If the automations that use the workflow cannot be checked, the version is not published.
+- **A blueprint update, repair or rollback stops automations whose inputs no longer fit**, as a publish does. If the
+  workflow was published while it was being applied, Reeve says that it changed, and you try again.
+- **A save that cannot be checked fails.** When Reeve cannot check the devices that an automation, a scene, a utility
+  meter, a baby monitor profile or a channel label refers to, nothing is saved. Before, it was saved and the failure only
+  logged.
 - **Helper expressions store ids.** Save and preview turn a device name into the id of the device, and
   `${helper.<device>.<helper>}` into the id of the helper, so renaming a device no longer stops a helper. The upgrade
   converts the stored expressions. A name that fits no device or several devices is not converted: Reeve raises an alert,
@@ -239,6 +250,8 @@ Changed:
 
 Fixed:
 
+- **The hidden placeholder of a secret is no longer stored as the secret.** Adding a trigger that still holds the
+  placeholder is refused; enter the secret again.
 - **An offline device keeps what it can do.** It can still be picked in automations, scenes, blueprints, widget
   settings and tile settings, and the room widget knows what an offline sensor watches. It still shows as unavailable
   and takes no command ([devices](docs/reference/devices.md)). It no longer shows an invented "Off" or temperature

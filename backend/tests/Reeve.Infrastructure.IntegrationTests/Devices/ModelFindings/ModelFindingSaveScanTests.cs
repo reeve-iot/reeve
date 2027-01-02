@@ -75,7 +75,7 @@ public sealed class ModelFindingSaveScanTests
 
         trigger.Update("StateChange", TriggerJson(brokenTarget, "light.brightness"));
         await db.SaveChangesAsync();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
+        await SettleSavedAsync(db, automation.Id);
 
         (await OpenFindings(db)).Should().ContainSingle(finding => finding.DeviceId == brokenTarget
             && finding.Code == "device.capability.missing");
@@ -117,7 +117,7 @@ public sealed class ModelFindingSaveScanTests
 
         trigger.Update("StateChange", TriggerJson(device, "switch.channels[5].isOn"));
         await db.SaveChangesAsync();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
+        await SettleSavedAsync(db, automation.Id);
 
         (await OpenFindings(db)).Should().BeEmpty();
     }
@@ -132,7 +132,7 @@ public sealed class ModelFindingSaveScanTests
         var (automation, trigger) = await SeedButtonAutomationAsync(db, userId, device, 2);
         var revalidator = NewRevalidator(db);
 
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
+        await SettleSavedAsync(db, automation.Id);
         await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await OpenFindings(db)).Should().BeEmpty();
 
@@ -148,7 +148,7 @@ public sealed class ModelFindingSaveScanTests
 
         trigger.Update("DeviceEvent", ButtonTriggerJson(device, 2));
         await db.SaveChangesAsync();
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
+        await SettleSavedAsync(db, automation.Id);
         (await OpenFindings(db)).Should().ContainSingle().Which.Id.Should().Be(dropped.Id);
 
         await DescribeRemoteAsync(db, device, withButton: 2);
@@ -298,7 +298,7 @@ public sealed class ModelFindingSaveScanTests
         warning.Severity.Should().Be(FindingSeverity.Warning);
         await DescribeAsync(db, device, "light.isOn");
 
-        await revalidator.RevalidateObjectAsync("automation", automation.Id, CancellationToken.None);
+        await SettleSavedAsync(db, automation.Id);
 
         (await OpenFindings(db)).Single().Should().Match<DeviceModelFinding>(finding => finding.Id == warning.Id && finding.Severity == FindingSeverity.Warning);
 
@@ -669,6 +669,18 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
         db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null).ToListAsync();
 
     private static string TriggerJson(Guid deviceId, string key) => JsonSerializer.Serialize(new { deviceId, canonicalCapabilityKey = key, toValue = "true" });
+
+    internal static async Task SettleSavedAsync(ReeveDbContext db, Guid automationId)
+    {
+        var events = Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var findings = new ObjectFindings(db, events);
+        await findings.LockAsync(CancellationToken.None);
+        var references = await new AutomationTriggerReferenceSource(db).ReadForObjectsAsync([automationId], CancellationToken.None);
+        await findings.SettleAsync([new FindingObject("automation", automationId)], references, Now, CancellationToken.None);
+        await AutomationHoldSettlement.SettleAsync(db, events, [automationId], HoldSettling.PlaceOnly, Now, CancellationToken.None);
+        await transaction.CommitAsync();
+    }
 
     private static DeviceModelRevalidator NewRevalidator(ReeveDbContext db)
     {

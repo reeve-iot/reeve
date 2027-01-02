@@ -88,8 +88,12 @@ public sealed class DeviceModelAlertFollowerTests
         DeviceReference Missing(FindingObject item) =>
             new(item.ObjectType, item.ObjectId, "action:one", device, "light.brightness", null, null, DeviceReferenceKind.Write);
 
-        await new EfDeviceModelFindingStore(db, events).SettleObjectsAsync([first, second, gone],
-            _ => Task.FromResult<IReadOnlyList<DeviceReference>>([Missing(first), Missing(second)]), Now, CancellationToken.None);
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await new ObjectFindings(db, events).SettleAsync([first, second, gone], [Missing(first), Missing(second)], Now,
+                CancellationToken.None);
+            await transaction.CommitAsync();
+        }
 
         var open = await db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null).ToListAsync();
         open.Select(finding => (finding.DeviceId, finding.ObjectId)).Should().BeEquivalentTo([(device, first.ObjectId), (device, second.ObjectId)]);
@@ -115,7 +119,7 @@ public sealed class DeviceModelAlertFollowerTests
         await seed.SaveChangesAsync();
         await using var saveDb = ModelFindingSaveScanTests.GatedContext(database, null);
         var pid = await ModelFindingSaveScanTests.PinnedPidAsync(saveDb);
-        var save = Task.Run(() => Revalidator(saveDb).RevalidateObjectAsync("automation", automation.Id, CancellationToken.None));
+        var save = Task.Run(() => ModelFindingSaveScanTests.SettleSavedAsync(saveDb, automation.Id));
         await ModelFindingSaveScanTests.WaitingOnAdvisoryLockAsync(database, pid);
 
         gate.Release.TrySetResult();

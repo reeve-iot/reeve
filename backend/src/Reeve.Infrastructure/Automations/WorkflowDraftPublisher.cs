@@ -24,8 +24,7 @@ public sealed class WorkflowDraftPublisher(
             .AsNoTracking()
             .Where(w => workflowIds.Contains(w.Id))
             .Where(w => w.DraftVersion != null)
-            .Select(w => new Draft(w.Id, w.DraftVersion!.Id, w.DraftVersion.VersionNumber, w.DraftVersion.DefinitionJson,
-                w.CurrentVersion != null ? w.CurrentVersion.InputParametersJson : w.DraftVersion.InputParametersJson))
+            .Select(w => new Draft(w.Id, w.DraftVersion!.Id, w.DraftVersion.VersionNumber, w.DraftVersion.DefinitionJson))
             .ToDictionaryAsync(w => w.WorkflowId, CancellationToken.None)
             .ConfigureAwait(false);
 
@@ -61,7 +60,7 @@ public sealed class WorkflowDraftPublisher(
         return order;
     }
 
-    private sealed record Draft(Guid WorkflowId, Guid VersionId, int VersionNumber, string DefinitionJson, string? ShownInputs);
+    private sealed record Draft(Guid WorkflowId, Guid VersionId, int VersionNumber, string DefinitionJson);
 
     private async Task<ImportedWorkflowPublication> PublishOneAsync(Guid userId, Draft draft)
     {
@@ -70,7 +69,7 @@ public sealed class WorkflowDraftPublisher(
 
         try
         {
-            using var accompanied = settlements.Accompany(settlements.Promotion(() => draft.WorkflowId, draft.ShownInputs));
+            using var accompanied = settlements.Accompany(settlements.Promotion(() => draft.WorkflowId));
             var published = await editor.PublishAsync(userId, draft.WorkflowId, CancellationToken.None).ConfigureAwait(false);
             return new ImportedWorkflowPublication(
                 draft.WorkflowId, WorkflowSaveOutcome.Published, published.VersionId, published.VersionNumber, []);

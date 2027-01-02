@@ -19,7 +19,7 @@ internal sealed class UtilityMeterService(
     ReeveDbContext dbContext,
     ISystemClock clock,
     DeviceAccessContextProvider accessContexts,
-    IDeviceModelRevalidator modelRevalidator,
+    IObjectFindings findings,
     IMeterSourceWriteGuard sourceWriteGuard,
     IDeviceService deviceService,
     IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IUtilityMeterService
@@ -74,8 +74,7 @@ internal sealed class UtilityMeterService(
         await EnsureSoleSupplyMeterOfItsDeviceAsync(meter, ct);
 
         dbContext.UtilityMeters.Add(meter);
-        await sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => dbContext.SaveChangesAsync(ct), ct);
-        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meter.Id, ct);
+        await sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => SaveAndSettleAsync(meter.Id, ct), ct);
 
         if (meter.LocationId.HasValue)
         {
@@ -110,11 +109,8 @@ internal sealed class UtilityMeterService(
             request.MeasuresWholeSupply ?? meter.MeasuresWholeSupply);
         await EnsureSoleSupplyMeterOfItsDeviceAsync(meter, ct);
 
-        if (repointed)
-            await sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => dbContext.SaveChangesAsync(ct), ct);
-        else
-            await dbContext.SaveChangesAsync(ct);
-        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meter.Id, ct);
+        if (dbContext.ChangeTracker.HasChanges())
+            await StoreAsync(meter, repointed, ct);
 
         if (meter.LocationId.HasValue)
         {
@@ -122,6 +118,20 @@ internal sealed class UtilityMeterService(
         }
 
         return MapToResponse(meter, await UnavailableSourceDevicesAsync([meter.SourceDeviceId], ct));
+    }
+
+    private Task StoreAsync(UtilityMeter meter, bool repointed, CancellationToken ct) =>
+        repointed
+            ? sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => SaveAndSettleAsync(meter.Id, ct), ct)
+            : LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, () => SaveAndSettleAsync(meter.Id, ct), ct);
+
+    private async Task SaveAndSettleAsync(Guid meterId, CancellationToken ct)
+    {
+        await findings.LockAsync(ct);
+        await dbContext.SaveChangesAsync(ct);
+        var references = await new UtilityMeterReferenceSource(dbContext).ReadForObjectsAsync([meterId], ct);
+        await findings.SettleAsync([new FindingObject(UtilityMeterReferenceSource.ReferenceObjectType, meterId)],
+            references, clock.UtcNow, ct);
     }
 
     private async Task EnsureSoleSupplyMeterOfItsDeviceAsync(UtilityMeter meter, CancellationToken ct)
@@ -143,8 +153,7 @@ internal sealed class UtilityMeterService(
             ?? throw new UtilityMeterNotFoundException(meterId);
 
         dbContext.UtilityMeters.Remove(meter);
-        await dbContext.SaveChangesAsync(ct);
-        await modelRevalidator.RevalidateObjectAsync(UtilityMeterReferenceSource.ReferenceObjectType, meterId, ct);
+        await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, () => SaveAndSettleAsync(meterId, ct), ct);
     }
 
     private async Task EnsureReferencesExistAsync(Guid sourceDeviceId, Guid? locationId, Guid? parentMeterId, CancellationToken ct)

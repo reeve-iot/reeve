@@ -39,13 +39,6 @@ public abstract class RevalidatorScenario
 
         public string? DeviceName { get; set; }
 
-        public async Task<IReadOnlyList<HoldChange>> SettleObjectsAsync(IReadOnlyCollection<FindingObject> objects,
-            Func<CancellationToken, Task<IReadOnlyList<DeviceReference>>> read, DateTimeOffset now, CancellationToken cancellationToken)
-        {
-            await read(cancellationToken);
-            return [];
-        }
-
         public Task<DeviceModelReconcileResult> ReconcileDeviceAsync(Guid deviceId,
             Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
             Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken)

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
@@ -23,7 +24,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     private readonly ReeveDbContext _dbContext;
     private readonly TestClock _clock;
     private readonly UtilityMeterService _service;
-    private readonly IDeviceModelRevalidator _revalidator = Substitute.For<IDeviceModelRevalidator>();
+    private readonly IObjectFindings _findings = Substitute.For<IObjectFindings>();
     private readonly IMeterSourceWriteGuard _sourceGuard = PassingGuard();
     private readonly IDeviceService _deviceService = Substitute.For<IDeviceService>();
     private readonly Guid _userId = Guid.NewGuid();
@@ -34,6 +35,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     {
         var options = new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
 
         _dbContext = new ReeveDbContext(options);
@@ -41,7 +43,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
         _clock = new TestClock(DateTimeOffset.UtcNow);
         _deviceService.GetTypedDevicesBulkAsync(default, default!, default)
             .ReturnsForAnyArgs(Array.Empty<TypedDeviceDetailResponse>());
-        _service = new UtilityMeterService(_dbContext, _clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _revalidator, _sourceGuard, _deviceService);
+        _service = new UtilityMeterService(_dbContext, _clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _findings, _sourceGuard, _deviceService);
 
         var source = new DeviceSource(Guid.NewGuid(), $"ext-{_sourceDeviceId:N}", "Sensor", "1.0", _clock.UtcNow);
         _dbContext.LogicalDevices.Add(new LogicalDevice(_sourceDeviceId, "Sensor", "Meter Source", roomId: null, source, _clock.UtcNow));
@@ -225,7 +227,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
         await act.Should().ThrowAsync<UtilityMeterSourceBeingDeletedException>();
         _dbContext.ChangeTracker.Clear();
         (await _dbContext.UtilityMeters.AnyAsync()).Should().BeFalse();
-        await _revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
+        await _findings.DidNotReceiveWithAnyArgs().SettleAsync(default!, default!, default, default);
     }
 
     [Fact]
@@ -261,41 +263,17 @@ public sealed class UtilityMeterServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Creating_and_updating_a_meter_each_run_its_object_scan()
+    public async Task A_save_that_changes_nothing_keeps_the_meter_as_it_was_and_settles_nothing()
     {
-        const string type = UtilityMeterReferenceSource.ReferenceObjectType;
         var created = await _service.CreateMeterAsync(_userId, CreateRequest());
-        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>());
-        _revalidator.ClearReceivedCalls();
+        _findings.ClearReceivedCalls();
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
 
-        await _service.UpdateMeterAsync(_userId, created.Id, UpdateRequest(_sourceDeviceId));
+        var updated = await _service.UpdateMeterAsync(_userId, created.Id, UpdateRequest(_sourceDeviceId));
 
-        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Deleting_a_meter_runs_its_object_scan_after_the_row_is_gone()
-    {
-        const string type = UtilityMeterReferenceSource.ReferenceObjectType;
-        var created = await _service.CreateMeterAsync(_userId, CreateRequest());
-        _revalidator.ClearReceivedCalls();
-        var meterStillStored = true;
-        _revalidator.When(r => r.RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>()))
-            .Do(_ => meterStillStored = _dbContext.UtilityMeters.Any(m => m.Id == created.Id));
-
-        await _service.DeleteMeterAsync(_userId, created.Id);
-
-        await _revalidator.Received(1).RevalidateObjectAsync(type, created.Id, Arg.Any<CancellationToken>());
-        meterStillStored.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_rejected_save_runs_no_scan()
-    {
-        var act = () => _service.CreateMeterAsync(_userId, CreateRequest(locationId: Guid.NewGuid()));
-
-        await act.Should().ThrowAsync<RoomNotFoundException>();
-        await _revalidator.DidNotReceiveWithAnyArgs().RevalidateObjectAsync(default!, default, default);
+        updated.UpdatedAtUtc.Should().Be(created.UpdatedAtUtc);
+        await _findings.DidNotReceiveWithAnyArgs().LockAsync(default);
+        await _findings.DidNotReceiveWithAnyArgs().SettleAsync(default!, default!, default, default);
     }
 
     [Fact]
@@ -548,7 +526,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
                 .Returns(call => Task.FromResult<IReadOnlySet<Guid>>(call.Arg<IReadOnlyCollection<Guid>>().Where(scope.Contains).ToHashSet()));
             return new UtilityMeterService(_dbContext, _clock,
                 TestAccessContexts.Create(_dbContext, authorization, accessor),
-                _revalidator, _sourceGuard, _deviceService);
+                _findings, _sourceGuard, _deviceService);
         }
 
         (await ScopedTo(mainsDevice).GetMainMeterDevicesAsync(_userId)).Mains.Should().ContainSingle(main => main.DeviceId == mainsDevice);
@@ -657,7 +635,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     }
 
     private UtilityMeterService FreshService(ISystemClock clock) =>
-        new(_dbContext, clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _revalidator, _sourceGuard, _deviceService);
+        new(_dbContext, clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _findings, _sourceGuard, _deviceService);
 
     private Task<(UtilityMeterService Service, Guid DeviceId)> ArrangePropertySourceAsync(
         params (string Key, string? Unit)[] capabilities) =>
@@ -687,7 +665,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
         var service = new UtilityMeterService(
             _dbContext,
             _clock,
-            TestAccessContexts.Create(_dbContext, authorizationService), _revalidator, _sourceGuard, _deviceService);
+            TestAccessContexts.Create(_dbContext, authorizationService), _findings, _sourceGuard, _deviceService);
 
         return (service, deviceId);
     }

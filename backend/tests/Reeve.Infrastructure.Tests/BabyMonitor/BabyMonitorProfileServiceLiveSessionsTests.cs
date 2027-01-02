@@ -67,7 +67,7 @@ public sealed class BabyMonitorProfileServiceLiveSessionsTests
             .Returns(Task.FromException(new UnauthorizedAccessException()));
         using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unused").Options);
         var service = new BabyMonitorProfileService(db, authorization, Substitute.For<ICurrentUserAccessor>(), Substitute.For<ISystemClock>(),
-            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelFindingQuery>(), Options.Create(new BabyMonitorOptions { Enabled = true }),
+            Substitute.For<IObjectFindings>(), Substitute.For<IDeviceModelFindingQuery>(), Options.Create(new BabyMonitorOptions { Enabled = true }),
             cluster, NullLogger<BabyMonitorProfileService>.Instance);
 
         var act = () => service.ListLiveSessionsAsync(Manager, Profile);

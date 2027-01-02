@@ -19,8 +19,8 @@ public sealed class WorkflowSettlements(
 {
     private readonly IDeviceReferenceSource[] sources = referenceSources.ToArray();
 
-    internal WorkflowSettlement Promotion(Func<Guid> workflowId, string? previousInputs) =>
-        Of(workflowId, new WorkflowSettlement.Write.DraftPromoted(previousInputs));
+    internal WorkflowSettlement Promotion(Func<Guid> workflowId, string? unpublishedInputs = null) =>
+        Of(workflowId, new WorkflowSettlement.Write.DraftPromoted(unpublishedInputs));
 
     internal WorkflowSettlement Rewrite(Guid workflowId, Func<string?> previousInputs) =>
         Of(() => workflowId, new WorkflowSettlement.Write.CurrentReplaced(previousInputs));

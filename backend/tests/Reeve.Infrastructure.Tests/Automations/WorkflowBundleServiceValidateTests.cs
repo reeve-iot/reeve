@@ -42,7 +42,7 @@ public sealed class WorkflowBundleServiceValidateTests : IDisposable
             .Returns(new WorkflowImportValidationResult([], [], [], []));
 
         _sut = new WorkflowBundleService(_db, _db.WorkflowStore(), clock, _workflowService, draftPublisher: null!,
-            modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            findings: Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
             secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), null), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>(), NSubstitute.Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
     }
 

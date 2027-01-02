@@ -43,7 +43,7 @@ public sealed partial class SceneService(
     ICurrentUserAccessor? currentUser = null) : ISceneService, Reeve.PluginAbstractions.Automations.ISceneService
 {
     private const string SceneAuditEntity = "Scene";
-    private const string SceneObjectKind = "scene";
+    internal const string SceneObjectKind = "scene";
     private const int MaxParallelDevices = 8;
     internal const string SceneNameTakenMessage = "A scene with that name already exists.";
 
@@ -157,14 +157,32 @@ public sealed partial class SceneService(
 
     public async Task<SceneResponse> UpdateSceneAsync(Guid userId, Guid sceneId, UpdateSceneRequest request, CancellationToken cancellationToken = default)
     {
-        var scene = await db.Scenes
-            .Include(s => s.DeviceActions)
-            .FirstOrDefaultAsync(s => s.Id == sceneId, cancellationToken)
-            ?? throw new SceneNotFoundException(sceneId);
+        var seen = await ReadSceneAsync(db.Scenes.AsNoTracking(), sceneId, cancellationToken);
         await EnsureCanAccessSceneAsync(userId, sceneId, cancellationToken);
-
         EnsureNoNullActions(request.Actions);
 
+        var plan = await PlanAsync(userId, seen, request, cancellationToken);
+        return plan switch
+        {
+            { ActionsChanged: true } => await RewriteSceneAsync(userId, sceneId, request, cancellationToken),
+            { DetailsChanged: true } => await RelabelSceneAsync(userId, sceneId, request, cancellationToken),
+            _ => await AnswerAsync(userId, seen, plan.Devices, cancellationToken),
+        };
+    }
+
+    private sealed record SceneChange(
+        Dictionary<Guid, SceneDevice> Devices,
+        IReadOnlySet<Guid> Hidden,
+        IReadOnlyList<(Guid DeviceId, string CapabilityKey, string ValueJson)> Proposed,
+        bool ActionsChanged,
+        bool DetailsChanged);
+
+    private static async Task<Scene> ReadSceneAsync(IQueryable<Scene> scenes, Guid sceneId, CancellationToken cancellationToken) =>
+        await scenes.Include(s => s.DeviceActions).FirstOrDefaultAsync(s => s.Id == sceneId, cancellationToken)
+            ?? throw new SceneNotFoundException(sceneId);
+
+    private async Task<SceneChange> PlanAsync(Guid userId, Scene scene, UpdateSceneRequest request, CancellationToken cancellationToken)
+    {
         var stored = scene.OrderedDeviceActions;
         var held = stored.Select(a => a.LogicalDeviceId).ToHashSet();
         var devices = await ReadDevicesAsync(held.Concat(request.Actions.Select(a => a.DeviceId)), cancellationToken);
@@ -172,40 +190,69 @@ public sealed partial class SceneService(
 
         var hidden = await DevicesHiddenFromAsync(userId, held, cancellationToken);
         var proposed = KeepHiddenActions(stored, request.Actions, hidden);
-        var actionsChanged = !stored.Select(Identity).SequenceEqual(proposed);
-        var detailsChanged = !scene.HasDetails(request.Name, request.Description, request.Icon, request.Color,
-            request.IsEnabled, request.BypassExecutorPermissions);
-        if (!actionsChanged && !detailsChanged)
+        return new SceneChange(devices, hidden, proposed,
+            !stored.Select(Identity).SequenceEqual(proposed),
+            !scene.HasDetails(request.Name, request.Description, request.Icon, request.Color,
+                request.IsEnabled, request.BypassExecutorPermissions));
+    }
+
+    private async Task<SceneResponse> RewriteSceneAsync(Guid userId, Guid sceneId, UpdateSceneRequest request,
+        CancellationToken cancellationToken)
+    {
+        Scene scene;
+        SceneChange plan;
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            return await AnswerAsync(userId, scene, devices, cancellationToken);
+            await findings.LockAsync(cancellationToken);
+            scene = await ReadSceneAsync(db.Scenes, sceneId, cancellationToken);
+            plan = await PlanAsync(userId, scene, request, cancellationToken);
+            if (plan.ActionsChanged || plan.DetailsChanged)
+            {
+                var audit = await ApplyAsync(userId, scene, request, plan, cancellationToken);
+                if (plan.ActionsChanged)
+                {
+                    ReplaceChangedActions(scene, plan.Proposed, clock.UtcNow);
+                }
+
+                await StoreAsync(scene, audit, plan.ActionsChanged ? ReferencesOf(scene, plan.Devices) : null, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
 
+        return await AnswerAsync(userId, scene, plan.Devices, cancellationToken);
+    }
+
+    private async Task<SceneResponse> RelabelSceneAsync(Guid userId, Guid sceneId, UpdateSceneRequest request,
+        CancellationToken cancellationToken)
+    {
+        var scene = await ReadSceneAsync(db.Scenes, sceneId, cancellationToken);
+        var plan = await PlanAsync(userId, scene, request, cancellationToken);
+        var audit = await ApplyAsync(userId, scene, request, plan, cancellationToken);
+        await SaveSceneAsync(scene, audit, null, cancellationToken);
+        return await AnswerAsync(userId, scene, plan.Devices, cancellationToken);
+    }
+
+    private async Task<AuditEntry> ApplyAsync(Guid userId, Scene scene, UpdateSceneRequest request, SceneChange plan,
+        CancellationToken cancellationToken)
+    {
         var turnsBypassOn = request.BypassExecutorPermissions && !scene.BypassExecutorPermissions;
-        var unchanged = stored.Select(Identity).ToHashSet();
+        var unchanged = scene.OrderedDeviceActions.Select(Identity).ToHashSet();
         await EnsureEditorControlsAsync(userId, request.Actions
             .Where(a => turnsBypassOn || !unchanged.Contains((a.DeviceId, a.CapabilityKey, NormalizeCanonicalActionValueJson(a))))
             .Select(a => a.DeviceId)
-            .Concat(turnsBypassOn ? hidden : []), cancellationToken);
+            .Concat(turnsBypassOn ? plan.Hidden : []), cancellationToken);
 
         var now = clock.UtcNow;
         var previousName = scene.Name;
         scene.Update(request.Name, request.Description, request.Icon, request.Color, now);
         scene.SetEnabled(request.IsEnabled, now);
         scene.SetBypassExecutorPermissions(request.BypassExecutorPermissions, now);
-        if (actionsChanged)
-        {
-            ReplaceChangedActions(scene, proposed, now);
-        }
-
         if (!string.Equals(scene.Name, previousName, StringComparison.Ordinal))
         {
             events.Raise(db, new ObjectRenamed(HomeObjectKind.Scene, scene.Id));
         }
 
-        await SaveSceneAsync(scene, new AuditEntry(userId, "scene.updated", SceneAuditEntity, scene.Id, new { scene.Name }),
-            actionsChanged ? ReferencesOf(scene, devices) : null, cancellationToken);
-
-        return await AnswerAsync(userId, scene, devices, cancellationToken);
+        return new AuditEntry(userId, "scene.updated", SceneAuditEntity, scene.Id, new { scene.Name });
     }
 
     private async Task SaveSceneAsync(Scene scene, AuditEntry audit, IReadOnlyCollection<DeviceReference>? references,
@@ -217,6 +264,13 @@ public sealed partial class SceneService(
             await findings.LockAsync(cancellationToken);
         }
 
+        await StoreAsync(scene, audit, references, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task StoreAsync(Scene scene, AuditEntry audit, IReadOnlyCollection<DeviceReference>? references,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -233,7 +287,6 @@ public sealed partial class SceneService(
         }
 
         await auditWriter.WriteAsync(audit, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
     }
 
     private static (Guid DeviceId, string CapabilityKey, string ValueJson) Identity(SceneDeviceAction action) =>

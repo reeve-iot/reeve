@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Reeve.Application;
 using Reeve.Application.Configuration;
+using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Household;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Contracts;
@@ -148,9 +149,10 @@ public sealed class HouseholdService(
     {
         await EnsureCanManageDeviceAsync(actorUserId, deviceId, cancellationToken);
 
-        var editsLabels = request.CapabilityFriendlyNames?.Keys.Any(key => TryClassifyGangKey(key, out _, out _)) == true;
+        var editsLabels = await LabelsChangeAsync(deviceId, request.CapabilityFriendlyNames, cancellationToken);
+        var findings = new ObjectFindings(dbContext, events);
         await using var labelTransaction = editsLabels ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
-        if (editsLabels) await DeviceModelLock.TakeAsync(dbContext, cancellationToken);
+        if (editsLabels) await findings.LockAsync(cancellationToken);
 
         var device = await dbContext.LogicalDevices
             .Include(entity => entity.Capabilities)
@@ -181,6 +183,7 @@ public sealed class HouseholdService(
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "devices.metadata.updated", "devices", $"Device '{device.Id}' metadata updated.", new { device.Id, device.FriendlyName }));
         await SaveDeviceMetadataAsync(cancellationToken);
+        if (editsLabels) await SettleLabelsAsync(findings, deviceId, cancellationToken);
 
         if (labelTransaction is not null) await labelTransaction.CommitAsync(cancellationToken);
 
@@ -190,6 +193,28 @@ public sealed class HouseholdService(
         }
 
         return BuildDeviceMetadataResponse(device);
+    }
+
+    private async Task<bool> LabelsChangeAsync(Guid deviceId, IReadOnlyDictionary<string, string?>? names, CancellationToken cancellationToken)
+    {
+        var wanted = (names ?? new Dictionary<string, string?>())
+            .Select(item => TryClassifyGangKey(item.Key, out var root, out var index)
+                ? new { Channel = (root, index), Name = string.IsNullOrWhiteSpace(item.Value) ? null : item.Value.Trim() }
+                : null)
+            .Where(item => item is not null)
+            .ToArray();
+        if (wanted.Length == 0) return false;
+
+        var stored = await dbContext.DeviceChannelLabels.AsNoTracking().Where(label => label.LogicalDeviceId == deviceId)
+            .ToDictionaryAsync(label => (label.CapabilityKey, label.ChannelIndex), label => label.FriendlyName, cancellationToken);
+        return wanted.Any(item => stored.GetValueOrDefault(item!.Channel) != item.Name);
+    }
+
+    private async Task SettleLabelsAsync(ObjectFindings findings, Guid deviceId, CancellationToken cancellationToken)
+    {
+        var source = new ChannelLabelReferenceSource(dbContext);
+        await findings.SettleAsync([new FindingObject(source.ObjectType, deviceId)],
+            await source.ReadForObjectsAsync([deviceId], cancellationToken), systemClock.UtcNow, cancellationToken);
     }
 
     private void ApplyCapabilityFriendlyNames(LogicalDevice device, Guid deviceId, IReadOnlyDictionary<string, string?> capabilityFriendlyNames)

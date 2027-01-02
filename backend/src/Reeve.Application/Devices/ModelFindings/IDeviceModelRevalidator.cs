@@ -4,5 +4,4 @@ public interface IDeviceModelRevalidator
 {
     Task RevalidateDeviceAsync(Guid deviceId, RevalidationMode mode, Guid? modelEventId,
         IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken);
-    Task RevalidateObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken);
 }

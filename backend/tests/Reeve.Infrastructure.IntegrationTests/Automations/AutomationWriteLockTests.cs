@@ -101,6 +101,29 @@ public sealed class AutomationWriteLockTests
     }
 
     [Fact]
+    public async Task Deleting_a_folder_that_holds_something_takes_the_model_lock_before_any_row()
+    {
+        var s = await SeedAsync(nameof(Deleting_a_folder_that_holds_something_takes_the_model_lock_before_any_row));
+        var folder = new AutomationFolder(Guid.NewGuid(), "Folder", null, null, s.UserId, _clock.UtcNow);
+        s.Db.AutomationFolders.Add(folder);
+        await s.Db.SaveChangesAsync();
+        await s.Db.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", folder.Id, s.Automation.Id);
+        await using var advisory = TestDbContextFactory.Create(s.DbName, ensureFresh: false);
+        await using var advisoryTransaction = await advisory.Database.BeginTransactionAsync();
+        await DeviceModelLock.TakeAsync(advisory, CancellationToken.None);
+
+        var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock)
+            .DeleteFolderAsync(s.UserId, folder.Id);
+        await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, delete);
+
+        delete.IsCompleted.Should().BeFalse("the model lock is held");
+        (await AutomationLockProbe.RowIsFreeAsync(s.DbName, "automation.automation_folders", folder.Id)).Should().BeTrue();
+        (await AutomationLockProbe.RowIsFreeAsync(s.DbName, "automation.automations", s.Automation.Id)).Should().BeTrue();
+        await advisoryTransaction.CommitAsync();
+        await delete;
+    }
+
+    [Fact]
     public async Task A_rename_does_not_wait_for_the_model_lock()
     {
         var s = await SeedAsync(nameof(A_rename_does_not_wait_for_the_model_lock));

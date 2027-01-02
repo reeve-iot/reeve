@@ -31,7 +31,7 @@ internal sealed class WorkflowSettlement(
 
     internal abstract record Write
     {
-        internal sealed record DraftPromoted(string? PreviousInputs) : Write;
+        internal sealed record DraftPromoted(string? UnpublishedInputs) : Write;
 
         internal sealed record CurrentReplaced(Func<string?> PreviousInputs) : Write;
 
@@ -106,10 +106,13 @@ internal sealed class WorkflowSettlement(
         if (versions?.DraftVersion is not { } draft || TextOf(draft) == TextOf(versions.CurrentVersion))
             return null;
 
+        var replaced = versions.CurrentVersion is { } current
+            ? current.InputParametersJson
+            : promoted.UnpublishedInputs ?? draft.InputParametersJson;
         return async token =>
         {
             if (await CurrentVersionIdAsync(id, token).ConfigureAwait(false) == draft.Id)
-                await SettleAsync(id, new(id, promoted.PreviousInputs), token).ConfigureAwait(false);
+                await SettleAsync(id, new(id, replaced), token).ConfigureAwait(false);
         };
     }
 

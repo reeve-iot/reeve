@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -16,19 +17,19 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Tests.BabyMonitor;
 
-public sealed class BabyMonitorProfileServiceRevalidationTests : IDisposable
+public sealed class BabyMonitorProfileServiceFindingCountTests : IDisposable
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
     private readonly Guid _manager = Guid.NewGuid(), _camera = Guid.NewGuid(), _other = Guid.NewGuid();
     private readonly ReeveDbContext _db;
-    private readonly IDeviceModelRevalidator _revalidator = Substitute.For<IDeviceModelRevalidator>();
     private readonly IAuthorizationService _authorization = Substitute.For<IAuthorizationService>();
     private readonly IDeviceModelFindingQuery _findings = Substitute.For<IDeviceModelFindingQuery>();
     private readonly BabyMonitorProfileService _service;
 
-    public BabyMonitorProfileServiceRevalidationTests()
+    public BabyMonitorProfileServiceFindingCountTests()
     {
-        _db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        _db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
         foreach (var id in new[] { _camera, _other })
             _db.LogicalDevices.Add(new LogicalDevice(id, DeviceTypes.Camera, "Camera", null, new DeviceSource(Guid.NewGuid(), $"cam-{id}", DeviceTypes.Camera, null, Now), Now));
         _db.SaveChanges();
@@ -39,7 +40,7 @@ public sealed class BabyMonitorProfileServiceRevalidationTests : IDisposable
             .Returns(Task.FromResult<Expression<Func<LogicalDevice, bool>>>(device => true));
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        _service = new BabyMonitorProfileService(_db, _authorization, NoPrincipal(), clock, _revalidator, _findings,
+        _service = new BabyMonitorProfileService(_db, _authorization, NoPrincipal(), clock, Substitute.For<IObjectFindings>(), _findings,
             Options.Create(new BabyMonitorOptions { Enabled = true }), new FakeBabyMonitorCluster(), NullLogger<BabyMonitorProfileService>.Instance);
     }
 
@@ -51,37 +52,6 @@ public sealed class BabyMonitorProfileServiceRevalidationTests : IDisposable
     }
 
     public void Dispose() => _db.Dispose();
-
-    [Fact]
-    public async Task Creating_a_profile_scans_it_so_a_camera_that_is_already_retired_is_reported()
-    {
-        var created = await _service.CreateAsync(_manager, Request("Nursery", _camera), CancellationToken.None);
-
-        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, created.Id,  Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Updating_a_profile_scans_it_so_the_old_finding_is_cleared()
-    {
-        var id = (await _service.CreateAsync(_manager, Request("Nursery", _camera), CancellationToken.None)).Id;
-        _revalidator.ClearReceivedCalls();
-
-        await _service.UpdateAsync(_manager, id, Request("Nursery", _other), CancellationToken.None);
-
-        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id,  Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Deleting_a_profile_scans_it_so_its_finding_does_not_outlive_it()
-    {
-        var id = (await _service.CreateAsync(_manager, Request("Nursery", _camera), CancellationToken.None)).Id;
-        _revalidator.ClearReceivedCalls();
-
-        await _service.DeleteAsync(_manager, id, CancellationToken.None);
-
-        _db.BabyMonitorProfiles.Any(profile => profile.Id == id).Should().BeFalse();
-        await _revalidator.Received(1).RevalidateObjectAsync(BabyMonitorProfileReferenceSource.ReferenceObjectType, id,  Arg.Any<CancellationToken>());
-    }
 
     [Fact]
     public async Task The_profile_list_reports_the_open_error_findings_of_each_profile()

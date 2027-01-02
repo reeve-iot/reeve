@@ -102,22 +102,6 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, IBusinessEvents
             ChannelRenumberMapReader.ButtonListDropped(deltas, eventId, logger), ChannelRenumberMapReader.ReadLabels(deltas));
     }
 
-    public async Task<IReadOnlyList<HoldChange>> SettleObjectsAsync(IReadOnlyCollection<FindingObject> objects,
-        Func<CancellationToken, Task<IReadOnlyList<DeviceReference>>> read, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        await using var own = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
-            : null;
-        await DeviceModelLock.TakeAsync(db, cancellationToken);
-        var affected = await new ObjectFindings(db, events).SettleAsync(objects, await read(cancellationToken), now, cancellationToken);
-        var changes = affected.Count == 0
-            ? []
-            : await SettleAffectedAsync(affected.Select(item => (item.ObjectType, item.ObjectId)).ToArray(), HoldSettling.PlaceOnly, now,
-                await WorkflowClosureLookup.LoadAsync(db, cancellationToken), cancellationToken);
-        if (own is not null) await own.CommitAsync(cancellationToken);
-        return changes;
-    }
-
     private async Task<List<Guid>> AutomationIdsOfAsync(IReadOnlyCollection<(string ObjectType, Guid ObjectId)> affected,
         WorkflowClosureLookup closures, CancellationToken cancellationToken)
     {

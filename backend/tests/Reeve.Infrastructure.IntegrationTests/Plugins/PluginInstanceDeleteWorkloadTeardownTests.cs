@@ -874,7 +874,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
 
     private Task CreateMeterAsync(ReeveDbContext dbContext, Guid deviceId) =>
         new Reeve.Infrastructure.Utility.UtilityMeterService(dbContext, systemClock, TestAccessContexts.Create(dbContext),
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IObjectFindings>(),
                 new Reeve.Infrastructure.Utility.PluginDeletionMeterSourceGuard(dbContext),
                 Substitute.For<Reeve.Application.Devices.IDeviceService>())
             .CreateMeterAsync(Guid.NewGuid(), new Reeve.Contracts.CreateUtilityMeterRequest(
