@@ -28,6 +28,7 @@ import DeleteIcon from '@mui/icons-material/Delete'
 import LaunchIcon from '@mui/icons-material/Launch'
 import SyncIcon from '@mui/icons-material/Sync'
 import { apiClient } from '../../lib/api'
+import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { ApiError } from '../../lib/http'
 import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
@@ -205,6 +206,9 @@ export function PluginRepositoriesPage() {
     },
     onError: (err: Error, id) => {
       setSyncError({ id, message: err.message })
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
     },
   })
 

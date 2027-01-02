@@ -32,6 +32,7 @@ import SyncIcon from '@mui/icons-material/Sync'
 import { apiClient } from '../../lib/api'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../auth/authStore'
+import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import type { WidgetRepositorySource, WidgetTrustLevel } from '../../contracts/widgetContracts'
 import type { AddWidgetRepositoryRequest } from '../../contracts/generated/dashboards'
@@ -233,18 +234,18 @@ export function WidgetRepositoriesPage() {
       apiClient.widgets.updateRepository(id, { enabled }),
   })
 
-  async function handleSync(id: string) {
-    setSyncingIds((prev) => new Set(prev).add(id))
-    try {
-      await apiClient.widgets.syncRepository(id)
-    } finally {
+  const syncMutation = useMutation({
+    mutationFn: (id: string) => apiClient.widgets.syncRepository(id),
+    onMutate: (id) => setSyncingIds((prev) => new Set(prev).add(id)),
+    onSettled: (_data, _error, id) => {
       setSyncingIds((prev) => {
         const next = new Set(prev)
         next.delete(id)
         return next
       })
-    }
-  }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.widgetRepositories })
+    },
+  })
 
   const repos = reposQuery.data ?? []
 
@@ -370,7 +371,7 @@ export function WidgetRepositoriesPage() {
                         <IconButton
                           size="small"
                           aria-label={`Sync now ${repo.name}`}
-                          onClick={() => void handleSync(repo.id)}
+                          onClick={() => syncMutation.mutate(repo.id)}
                           disabled={syncingIds.has(repo.id) || (!customRepositoriesOn && !repo.ownerIndexId)}
                         >
                           {syncingIds.has(repo.id) ? (

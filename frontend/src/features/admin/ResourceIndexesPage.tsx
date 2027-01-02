@@ -509,18 +509,18 @@ export function ResourceIndexesPage() {
     },
   })
 
-  async function handleSync(id: string) {
-    setSyncingIds((prev) => new Set(prev).add(id))
-    try {
-      await apiClient.resourceIndexes.syncIndex(id)
-    } finally {
+  const syncMutation = useMutation({
+    mutationFn: (id: string) => apiClient.resourceIndexes.syncIndex(id),
+    onMutate: (id) => setSyncingIds((prev) => new Set(prev).add(id)),
+    onSettled: (_data, _error, id) => {
       setSyncingIds((prev) => {
         const next = new Set(prev)
         next.delete(id)
         return next
       })
-    }
-  }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceIndexes })
+    },
+  })
 
   const indexes = indexesQuery.data ?? []
   const credentials = credentialsQuery.data ?? []
@@ -614,7 +614,7 @@ export function ResourceIndexesPage() {
                         <IconButton
                           size="small"
                           disabled={syncingIds.has(index.id)}
-                          onClick={() => void handleSync(index.id)}
+                          onClick={() => syncMutation.mutate(index.id)}
                           aria-label="sync now"
                         >
                           {syncingIds.has(index.id) ? <CircularProgress size={16} /> : <SyncIcon fontSize="small" />}
