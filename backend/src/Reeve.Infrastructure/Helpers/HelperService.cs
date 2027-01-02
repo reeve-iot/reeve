@@ -669,7 +669,7 @@ public sealed partial class HelperService : IHelperService
     public Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken) =>
         Task.FromResult(ReadsOf(ReferencesIn(expressionBody)));
 
-    private HelperExpressionReads ReadsOf(IReadOnlyList<HelperReference> references)
+    private HelperExpressionReads ReadsOf(List<HelperReference> references)
     {
         if (references.Count == 0)
             return new HelperExpressionReads.Devices([]);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
@@ -10,27 +11,31 @@ internal sealed record DeviceSourceRow(Guid DeviceId, SourceRow Source);
 
 internal sealed record RoomNameRow(Guid Id, string Name);
 
-internal sealed record DeviceGroupRows(
-    [property: JsonIgnore] List<DeviceRow> Devices,
-    [property: JsonIgnore] List<DeviceSourceRow> Sources,
-    [property: JsonIgnore] List<RoomNameRow> Rooms)
+[JsonConverter(typeof(AsJoinedDeviceRows))]
+internal sealed record DeviceGroupRows(List<DeviceRow> Devices, List<DeviceSourceRow> Sources, List<RoomNameRow> Rooms)
 {
-    public List<DeviceRow> Joined
+    internal List<DeviceRow> Join()
     {
-        get
-        {
-            var sources = Sources.ToLookup(row => row.DeviceId, row => row.Source);
-            var rooms = Rooms.ToDictionary(room => room.Id, room => room.Name);
-            return
-            [
-                .. Devices.Select(device => device with
-                {
-                    Sources = [.. sources[device.Id]],
-                    RoomName = device.RoomId is { } room ? rooms.GetValueOrDefault(room) : null,
-                }),
-            ];
-        }
+        var sources = Sources.ToLookup(row => row.DeviceId, row => row.Source);
+        var rooms = Rooms.ToDictionary(room => room.Id, room => room.Name);
+        return
+        [
+            .. Devices.Select(device => device with
+            {
+                Sources = [.. sources[device.Id]],
+                RoomName = device.RoomId is { } room ? rooms.GetValueOrDefault(room) : null,
+            }),
+        ];
     }
+}
+
+internal sealed class AsJoinedDeviceRows : JsonConverter<DeviceGroupRows>
+{
+    public override DeviceGroupRows Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("Device rows are written to compare two loads and are never read back.");
+
+    public override void Write(Utf8JsonWriter writer, DeviceGroupRows value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, value.Join(), options);
 }
 
 internal static class DeviceStateLoader
@@ -42,7 +47,7 @@ internal static class DeviceStateLoader
         new([typeof(Room)], async (db, rows, ct) => rows with { Rooms = await ReadRoomsAsync(db, ct).ConfigureAwait(false) }));
 
     internal static async Task<List<DeviceRow>> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
-        (await Parts.ReadAsync(db, null, null, cancellationToken).ConfigureAwait(false)).Joined;
+        (await Parts.ReadAsync(db, null, null, cancellationToken).ConfigureAwait(false)).Join();
 
     private static Task<List<DeviceRow>> ReadDevicesAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
         db.LogicalDevices.AsNoTracking()

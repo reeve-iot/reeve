@@ -7,6 +7,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Live;
 
@@ -16,7 +17,7 @@ public sealed class DeviceConfigGroupLoadTests
     private static readonly DateTimeOffset Now = new(2026, 10, 24, 9, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task The_health_of_a_source_is_not_a_change_of_the_devices_and_a_freshness_limit_is()
+    public async Task The_health_of_a_source_and_an_empty_room_are_not_changes_of_the_devices_and_a_freshness_limit_is()
     {
         await using var db = await TestDbContextFactory.CreateAsync($"device_group_{Guid.NewGuid():N}");
         var changed = AddDevice(db, "Hallway");
@@ -35,6 +36,12 @@ public sealed class DeviceConfigGroupLoadTests
 
         await db.DeviceSources.ExecuteUpdateAsync(set => set.SetProperty(source => source.Health, SourceHealth.Offline));
         await snapshot.ReloadAsync(CancellationToken.None);
+        view.Current.Should().BeSameAs(first);
+
+        db.SeedHome(SeedIds.HomeId);
+        db.Rooms.Add(new Room(Guid.NewGuid(), SeedIds.HomeId, "Empty", 0, null, Now));
+        await db.SaveChangesAsync();
+        await snapshot.ReloadAsync(new HashSet<Type> { typeof(Room) }, CancellationToken.None);
         view.Current.Should().BeSameAs(first);
 
         changed.SetFreshnessTtlSecondsOverride(30, Now);
