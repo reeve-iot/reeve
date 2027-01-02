@@ -58,9 +58,9 @@ Changed:
 - **Expressions store ids.** Saving a helper or a workflow turns a typed device or helper name into its id, so renaming
   a device no longer stops an expression, and the editor shows the current name. The upgrade converts the stored helper
   expressions. A name that fits no device or several devices is not converted: Reeve raises an alert, and you edit the
-  expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow export names standalone helpers, so it still imports
-  into another home. Stored workflows are not converted: a workflow
-  that names `${helper.<device>.<helper>}` does not start until you open it and save and publish it
+  expression ([names and ids](docs/reference/helpers.md#names-and-ids)). A workflow export names standalone helpers, so
+  it still imports into another home. Stored workflows are not converted: a workflow that names
+  `${helper.<device>.<helper>}` does not start until you open it and save and publish it
   ([upgrading](docs/operations/upgrading.md#workflows-that-read-a-helper-of-a-device-by-name)).
 - **A device shows one state everywhere.** The web application keeps one copy of each device, so a tile, a list, a widget
   and the device page cannot disagree.
