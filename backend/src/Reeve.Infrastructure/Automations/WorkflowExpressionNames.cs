@@ -1,3 +1,6 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Authorization;
 using Reeve.Application.Automations;
@@ -100,6 +103,10 @@ public sealed class WorkflowExpressionNames(
 {
     private sealed record Named(WorkflowExpressionSite Site, string Body, IReadOnlyList<HelperNameUse> Uses);
 
+    private static readonly JsonSerializerOptions AsTyped = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string Written(JsonNode document) => document.ToJsonString(AsTyped);
+
     public Guid? CurrentUserId => currentUserAccessor.UserId;
 
     public async Task<WorkflowNamedDefinition> ConvertAsync(
@@ -131,7 +138,7 @@ public sealed class WorkflowExpressionNames(
             changed = true;
         }
 
-        return new WorkflowNamedDefinition(changed ? document.ToJsonString() : definitionJson, faults);
+        return new WorkflowNamedDefinition(changed ? Written(document) : definitionJson, faults);
     }
 
     public string? WithStandaloneNames(string? definitionJson)
@@ -156,7 +163,7 @@ public sealed class WorkflowExpressionNames(
             changed = true;
         }
 
-        return changed ? document.ToJsonString() : definitionJson;
+        return changed ? Written(document) : definitionJson;
     }
 
     private static Named NamedIn(WorkflowExpressionSite site)
