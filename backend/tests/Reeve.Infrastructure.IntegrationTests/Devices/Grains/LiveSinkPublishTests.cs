@@ -649,6 +649,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             services.AddSingleton(notifier);
             services.AddActiveSourceSwitches(typedFeed, graphs, helpers);
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
+            services.AddSingleton(Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton<TelemetryLastValues>();
         });
