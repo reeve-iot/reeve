@@ -610,9 +610,9 @@ Every code an install, an update or an approval can be refused with, its HTTP st
 [why an install is refused](plugin-installs.md#why-an-install-is-refused).
 
 A repository sync has codes of its own for its answer: a manual sync answers 404 for `repository_not_found` (Reeve has no
-repository with that id) and 422 for every other reason, such as `repository_not_on_host` (GitHub or GitLab does not find
-the repository: correct its name, or configure a token if it is private), `rate_limited` (the provider limits requests:
-configure a token for it, or wait) and `sync_error` (the text says why).
+repository with that id) and 422 for every other reason, such as `repository_not_on_host` (GitHub, GitLab or the OCI
+registry does not find the repository: correct its name, or configure a token if it is private), `rate_limited` (the
+provider limits requests: configure a token for it, or wait) and `sync_error` (the text says why).
 
 ## What an operator will meet
 

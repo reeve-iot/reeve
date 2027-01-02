@@ -535,15 +535,22 @@ public class OciArtifactClientTests
     }
 
     [Fact]
-    public async Task ListTags_returns_tags_and_empty_on_404()
+    public async Task ListTags_returns_the_tags_of_the_repository()
     {
         var withTags = new RouteHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"name":"acme/plugin","tags":["1.0.0","1.1.0"]}""") });
         (await Client(withTags).ListTagsAsync("ghcr.io/acme/plugin:1.0.0", "t"))
             .Should().BeEquivalentTo("1.0.0", "1.1.0");
+    }
 
+    [Fact]
+    public async Task ListTags_names_the_repository_the_registry_does_not_have()
+    {
         var notFound = new RouteHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
-        (await Client(notFound).ListTagsAsync("ghcr.io/acme/plugin:1.0.0", "t")).Should().BeEmpty();
+
+        var list = () => Client(notFound).ListTagsAsync("ghcr.io/acme/plugin:1.0.0", "t");
+
+        (await list.Should().ThrowAsync<OciRepositoryNotFoundException>()).Which.Message.Should().Contain("'ghcr.io/acme/plugin'");
     }
 
     private const string Reference = "ghcr.io/acme/plugin:1.0.0";

@@ -24,6 +24,9 @@ public sealed record OciPluginDescriptor(
 
 public class OciPullException(string message) : Exception(message);
 
+public sealed class OciRepositoryNotFoundException(OciReference reference)
+    : OciPullException($"OCI repository '{reference.Registry}/{reference.Repository}' was not found or is private.");
+
 public sealed class OciBlobTooLargeException(long sizeBytes, long maxBytes)
     : OciPullException($"OCI blob is {sizeBytes} bytes, which exceeds the caller's cap of {maxBytes} bytes.")
 {

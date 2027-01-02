@@ -44,6 +44,7 @@ public sealed class PluginRepositoryNotOnHostTests
     [Theory]
     [InlineData(PluginRepositoryProvider.GitHub, "acme/mistyped")]
     [InlineData(PluginRepositoryProvider.GitLab, "gitlab.example.com/acme/mistyped")]
+    [InlineData(PluginRepositoryProvider.Oci, "registry.example.com/acme/mistyped")]
     public async Task A_sync_by_hand_says_that_the_host_does_not_have_the_repository(PluginRepositoryProvider provider, string slug)
     {
         var id = await AddAsync(provider, slug);
@@ -58,6 +59,7 @@ public sealed class PluginRepositoryNotOnHostTests
     [Theory]
     [InlineData(PluginRepositoryProvider.GitHub, "acme/mistyped")]
     [InlineData(PluginRepositoryProvider.GitLab, "gitlab.example.com/acme/mistyped")]
+    [InlineData(PluginRepositoryProvider.Oci, "registry.example.com/acme/mistyped")]
     public async Task The_periodic_sync_waits_longer_after_every_answer_that_the_host_does_not_have_the_repository(
         PluginRepositoryProvider provider, string slug)
     {
@@ -121,7 +123,7 @@ public sealed class PluginRepositoryNotOnHostTests
             clock,
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
             new GitLabPluginProvider(httpFactory, hostPolicy, pluginsOptions, NullLogger<GitLabPluginProvider>.Instance),
-            Substitute.For<IOciArtifactClient>(),
+            new OciArtifactClient(new HttpClient(host, disposeHandler: false), hostPolicy, new OciRegistryTokenCache(clock), NullLogger<OciArtifactClient>.Instance),
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
             Substitute.For<IPluginTypeView>(),

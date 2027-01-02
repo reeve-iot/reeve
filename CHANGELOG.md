@@ -242,6 +242,9 @@ Changed:
 
 Fixed:
 
+- **An OCI repository that its registry does not find is a failed sync.** A mistyped plugin or widget address was shown
+  as synced, only without releases. The repository now shows that the registry did not find it, and a plugin sync by hand
+  answers 422 `repository_not_on_host`.
 - **A plugin repository that GitHub or GitLab does not find is no longer asked for every five minutes.** The waits
   between its syncs grow up to six hours, as after every other failure, and a sync by hand says that the host did not find the
   repository. Its answer is now 422 `repository_not_on_host` in place of 404 `repository_not_found`.

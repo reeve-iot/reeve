@@ -111,7 +111,7 @@ public sealed class OciArtifactClient(
 
         using var response = await SendWithAuthAsync(HttpMethod.Get, oci.TagsListUrl, token, oci, _ => { }, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
-            return [];
+            throw new OciRepositoryNotFoundException(oci);
         if (!response.IsSuccessStatusCode)
             throw new OciPullException($"Failed to list OCI tags ({(int)response.StatusCode}) for {oci.Repository}.");
 
