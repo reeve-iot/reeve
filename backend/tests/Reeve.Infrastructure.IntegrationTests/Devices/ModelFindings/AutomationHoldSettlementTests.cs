@@ -5,6 +5,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
+using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
@@ -161,7 +162,7 @@ public sealed class AutomationHoldSettlementTests
     }
 
     [Fact]
-    public async Task A_caller_that_gives_up_after_the_commit_still_gets_the_hold_lifted()
+    public async Task A_caller_that_gives_up_before_the_commit_changes_nothing()
     {
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
@@ -172,11 +173,14 @@ public sealed class AutomationHoldSettlementTests
             .Do(_ => caller.Cancel());
         await using var db = Open(stage);
 
-        await ServiceOver(db, RealFindings(db), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter)
+        var delete = () => ServiceOver(db, RealFindings(db), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>(), auditWriter)
             .DeleteTriggerAsync(stage.UserId, stage.AutomationId, stage.TriggerId, caller.Token);
 
-        caller.IsCancellationRequested.Should().BeTrue();
-        (await RunsAsync(stage)).Should().BeTrue();
+        await delete.Should().ThrowAsync<OperationCanceledException>();
+        await using var check = Open(stage);
+        (await check.AutomationTriggers.AnyAsync(trigger => trigger.Id == stage.TriggerId)).Should().BeTrue();
+        (await HeldForAsync(stage)).Should().Equal(Removed);
+        (await ResumedAuditRowsAsync(stage)).Should().Be(0);
     }
 
     [Fact]
@@ -247,6 +251,240 @@ public sealed class AutomationHoldSettlementTests
         stored.Holds.Single(hold => hold.Reason == Removed).Detail.Should().Be("Device 'Hall lamp' was removed.");
     }
 
+    [Theory]
+    [InlineData(Removed)]
+    [InlineData(Model)]
+    public async Task A_save_that_fixes_the_cause_starts_the_automation_and_says_it_resumed(string cause)
+    {
+        var stage = await SeedAsync();
+        var events = new RecordedEvents();
+        await CauseAsync(stage, cause, events);
+        await using var db = Open(stage);
+
+        await SaveTriggersAsync(db, stage, events, Fix(stage, cause));
+
+        (await RunsAsync(stage)).Should().BeTrue();
+        (await ResumedAuditRowsAsync(stage)).Should().Be(1);
+        events.Of<AutomationHoldsChanged>().SelectMany(happened => happened.Resumed).Should().Equal(stage.AutomationId);
+        (await OpenDisabledAlertsAsync(stage, events)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Removed)]
+    [InlineData(Model)]
+    public async Task A_save_a_rename_and_the_switch_keep_a_hold_they_do_not_fix(string cause)
+    {
+        var stage = await SeedAsync();
+        var events = new RecordedEvents();
+        await CauseAsync(stage, cause, events);
+        var broken = await StoredTriggerAsync(stage);
+        var changesSomethingElse = cause == Removed
+            ? new UpdateAutomationRequest("Auto", null, stage.WorkflowId, """{"Note":"1"}""")
+            : new UpdateAutomationRequest("Auto", null, stage.WorkflowId, null, Triggers:
+                [broken, new UpdateAutomationTriggerItem(null, "Cron", """{"cronExpression":"0 12 * * *"}""")]);
+
+        foreach (var change in new Func<AutomationService, Task>[]
+                 {
+                     service => service.UpdateAutomationAsync(stage.UserId, stage.AutomationId, changesSomethingElse),
+                     service => service.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+                         new UpdateAutomationRequest("Renamed", null, stage.WorkflowId, null)),
+                     service => service.SetEnabledAsync(stage.UserId, stage.AutomationId, false),
+                     service => service.SetEnabledAsync(stage.UserId, stage.AutomationId, true),
+                 })
+        {
+            await using var db = Open(stage);
+            await change(ServiceOver(db, RealFindings(db, events), events));
+
+            (await HeldForAsync(stage)).Should().Equal(cause);
+        }
+
+        (await ResumedAuditRowsAsync(stage)).Should().Be(0);
+        events.Of<AutomationHoldsChanged>().SelectMany(happened => happened.Resumed).Should().BeEmpty();
+        (await OpenDisabledAlertsAsync(stage, events)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Of_two_causes_a_save_fixes_the_removed_device_and_the_alert_names_the_device_model()
+    {
+        var stage = await SeedAsync();
+        var events = new RecordedEvents();
+        await RequireEveryTriggerAsync(stage);
+        var second = await AddSecondTriggerAsync(stage, "light.brightness");
+        await ScanAsync(stage, stage.OtherDevice, events);
+        await RemoveTriggerDeviceAsync(stage);
+        await SweepAsync(stage, events);
+        (await HeldForAsync(stage)).Should().BeEquivalentTo(Removed, Model);
+        await using var db = Open(stage);
+
+        await SaveTriggersAsync(db, stage, events,
+            [new UpdateAutomationTriggerItem(second, BuiltInTriggerTypes.StateChange, StateChange(stage.OtherDevice, "light.brightness"))]);
+
+        (await HeldForAsync(stage)).Should().Equal(Model);
+        (await ResumedAuditRowsAsync(stage)).Should().Be(0);
+        await using var check = Open(stage);
+        var detail = (await check.AutomationHolds.AsNoTracking().SingleAsync(hold => hold.AutomationId == stage.AutomationId)).Detail;
+        (await OpenDisabledAlertsAsync(stage, events)).Should().ContainSingle()
+            .Which.Should().EndWith($"{AutomationDisabledReasons.Explain(Model, detail)}.")
+            .And.NotContain("was removed");
+    }
+
+    [Theory]
+    [InlineData(Removed)]
+    [InlineData(Model)]
+    public async Task A_switched_off_automation_gets_and_loses_a_hold_without_an_alert(string cause)
+    {
+        var stage = await SeedAsync();
+        var events = new RecordedEvents();
+        await using (var off = Open(stage))
+            await SwitchOffAsync(off, stage);
+
+        await CauseAsync(stage, cause, events);
+
+        (await HeldForAsync(stage)).Should().Equal(cause);
+        (await OpenDisabledAlertsAsync(stage, events)).Should().BeEmpty();
+
+        await using var db = Open(stage);
+        await SaveTriggersAsync(db, stage, events, Fix(stage, cause));
+
+        (await HeldForAsync(stage)).Should().BeEmpty();
+        (await RunsAsync(stage)).Should().BeFalse();
+        await using var check = Open(stage);
+        (await check.AlertRows.AsNoTracking().CountAsync(row => row.Kind.StartsWith("automation."))).Should().Be(0);
+        (await check.AuditEntries.CountAsync(entry => entry.EventType == "automation.disabled"
+            || entry.EventType == "automation.resumed")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Deleting_a_held_automation_clears_its_finding_and_its_alert()
+    {
+        var stage = await SeedAsync();
+        var events = new RecordedEvents();
+        await CauseAsync(stage, Model, events);
+        (await OpenDisabledAlertsAsync(stage, events)).Should().ContainSingle();
+        events.Clear();
+        await using var db = Open(stage);
+
+        await ServiceOver(db, RealFindings(db, events), events).DeleteAutomationAsync(stage.UserId, stage.AutomationId);
+
+        (await OpenDisabledAlertsAsync(stage, events)).Should().BeEmpty();
+        await using var check = Open(stage);
+        (await check.DeviceModelFindings.CountAsync(finding => finding.ClearedAtUtc == null)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_change_of_one_trigger_places_and_lifts_a_hold_like_a_save(bool adds)
+    {
+        var stage = await SeedAsync();
+        var events = new RecordedEvents();
+        var broken = StateChange(stage.OtherDevice, "light.brightness");
+        await using var db = Open(stage);
+        var service = ServiceOver(db, RealFindings(db, events), events);
+        var triggerId = stage.TriggerId;
+
+        if (adds)
+            triggerId = (await service.AddTriggerAsync(stage.UserId, stage.AutomationId,
+                new CreateAutomationTriggerRequest(BuiltInTriggerTypes.StateChange, broken))).Id;
+        else
+            await service.UpdateTriggerAsync(stage.UserId, stage.AutomationId, triggerId,
+                new UpdateAutomationTriggerRequest(BuiltInTriggerTypes.StateChange, broken));
+
+        (await HeldForAsync(stage)).Should().Equal(Model);
+        (await OpenDisabledAlertsAsync(stage, events)).Should().ContainSingle();
+        events.Clear();
+
+        if (adds)
+            await service.DeleteTriggerAsync(stage.UserId, stage.AutomationId, triggerId);
+        else
+            await service.UpdateTriggerAsync(stage.UserId, stage.AutomationId, triggerId,
+                new UpdateAutomationTriggerRequest(BuiltInTriggerTypes.StateChange, StateChange(stage.OtherDevice, "light.isOn")));
+
+        (await RunsAsync(stage)).Should().BeTrue();
+        (await ResumedAuditRowsAsync(stage)).Should().Be(1);
+        events.Of<AutomationHoldsChanged>().SelectMany(happened => happened.Resumed).Should().Equal(stage.AutomationId);
+        (await OpenDisabledAlertsAsync(stage, events)).Should().BeEmpty();
+    }
+
+    private static string StateChange(Guid device, string key) =>
+        $$"""{"deviceId":"{{device}}","canonicalCapabilityKey":"{{key}}","toValue":"true"}""";
+
+    private static UpdateAutomationTriggerItem[] Fix(Stage stage, string cause) =>
+        [new(cause == Model ? stage.TriggerId : null, BuiltInTriggerTypes.StateChange, StateChange(stage.OtherDevice, "light.isOn"))];
+
+    private static async Task CauseAsync(Stage stage, string cause, RecordedEvents events)
+    {
+        if (cause == Removed)
+        {
+            await RemoveTriggerDeviceAsync(stage);
+            await SweepAsync(stage, events);
+        }
+        else
+        {
+            await using (var db = Open(stage))
+            {
+                (await db.AutomationTriggers.SingleAsync(trigger => trigger.Id == stage.TriggerId))
+                    .Update(BuiltInTriggerTypes.StateChange, StateChange(stage.TriggerDevice, "light.brightness"));
+                await db.SaveChangesAsync();
+            }
+
+            await ScanAsync(stage, stage.TriggerDevice, events);
+        }
+
+        (await HeldForAsync(stage)).Should().Equal(cause);
+    }
+
+    private static async Task ScanAsync(Stage stage, Guid device, RecordedEvents events)
+    {
+        await using var db = Open(stage);
+        await new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events), [new AutomationTriggerReferenceSource(db)], new TestClock(Now))
+            .RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
+    }
+
+    private static async Task RequireEveryTriggerAsync(Stage stage)
+    {
+        await using var db = Open(stage);
+        await db.Automations.Where(automation => automation.Id == stage.AutomationId).ExecuteUpdateAsync(set =>
+            set.SetProperty(automation => automation.TriggerMatchMode, AutomationTriggerMatchMode.All));
+    }
+
+    private static async Task<Guid> AddSecondTriggerAsync(Stage stage, string key)
+    {
+        await using var db = Open(stage);
+        var trigger = new AutomationTrigger(Guid.NewGuid(), stage.AutomationId, BuiltInTriggerTypes.StateChange,
+            StateChange(stage.OtherDevice, key), true, Now);
+        db.AutomationTriggers.Add(trigger);
+        await db.SaveChangesAsync();
+        return trigger.Id;
+    }
+
+    private static async Task<UpdateAutomationTriggerItem> StoredTriggerAsync(Stage stage)
+    {
+        await using var db = Open(stage);
+        var trigger = await db.AutomationTriggers.AsNoTracking().SingleAsync(row => row.Id == stage.TriggerId);
+        return new UpdateAutomationTriggerItem(trigger.Id, trigger.TriggerTypeId, trigger.ConfigurationJson);
+    }
+
+    private static async Task SaveTriggersAsync(ReeveDbContext db, Stage stage, RecordedEvents events,
+        UpdateAutomationTriggerItem[] triggers) =>
+        await ServiceOver(db, RealFindings(db, events), events).UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Auto", null, stage.WorkflowId, null, Triggers: triggers));
+
+    private static async Task<IReadOnlyList<string>> HeldForAsync(Stage stage)
+    {
+        await using var db = Open(stage);
+        return [.. (await db.StoredAutomationAsync(stage.AutomationId)).HeldFor()];
+    }
+
+    private static async Task<List<string>> OpenDisabledAlertsAsync(Stage stage, RecordedEvents events)
+    {
+        await using var db = Open(stage);
+        await events.DeliverAsync(db, Now);
+        return await db.AlertRows.AsNoTracking()
+            .Where(row => row.Kind == "automation.disabled" && row.State == AlertState.Open)
+            .Select(row => row.Message).ToListAsync();
+    }
+
     private static async Task<Stage> SeedAsync()
     {
         var database = Guid.NewGuid().ToString("n");
@@ -257,7 +495,7 @@ public sealed class AutomationHoldSettlementTests
         var otherDevice = await ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
         var automation = await ModelFindingSaveScanTests.SeedBareAutomationAsync(db, userId);
         var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, BuiltInTriggerTypes.StateChange,
-            $$"""{"deviceId":"{{triggerDevice}}","canonicalCapabilityKey":"light.isOn"}""", true, Now);
+            $$"""{"deviceId":"{{triggerDevice}}","canonicalCapabilityKey":"light.isOn","toValue":"true"}""", true, Now);
         db.AutomationTriggers.Add(trigger);
         await db.SaveChangesAsync();
         return new Stage(database, userId, automation.Id, automation.WorkflowId, trigger.Id, triggerDevice, otherDevice);
@@ -321,8 +559,8 @@ public sealed class AutomationHoldSettlementTests
         await ServiceOver(db, RealFindings(db), Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>())
             .SetEnabledAsync(stage.UserId, stage.AutomationId, false);
 
-    private static IObjectFindings RealFindings(ReeveDbContext db) =>
-        new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
+    private static IObjectFindings RealFindings(ReeveDbContext db, Reeve.Infrastructure.BusinessEvents.IBusinessEvents? events = null) =>
+        new Reeve.Infrastructure.Devices.ModelFindings.ObjectFindings(db, events ?? Substitute.For<Reeve.Infrastructure.BusinessEvents.IBusinessEvents>());
 
     private static AutomationService ServiceOver(ReeveDbContext db, IObjectFindings findings,
         Reeve.Infrastructure.BusinessEvents.IBusinessEvents events,

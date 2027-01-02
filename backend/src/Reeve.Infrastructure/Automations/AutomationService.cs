@@ -620,6 +620,7 @@ public sealed class AutomationService(
         var existing = automation.Triggers.ToDictionary(trigger => trigger.Id);
         var listed = triggers.Listed;
         RefuseInvalidClaims(existing, listed);
+        var droppedIds = triggers.Dropped(automation);
         var resolved = listed
             .Select(item => (Item: item, Current: item.Id is { } id ? existing[id] : null))
             .Select(pair => (pair.Item, pair.Current, Configuration: ResolvedConfiguration(pair.Current, pair.Item)))
@@ -637,7 +638,7 @@ public sealed class AutomationService(
                 changes.Add(edited);
         }
 
-        foreach (var droppedId in triggers.Dropped(automation))
+        foreach (var droppedId in droppedIds)
         {
             var dropped = existing.GetValueOrDefault(droppedId) ?? throw new AutomationTriggerNotFoundException(droppedId);
             db.AutomationTriggers.Remove(dropped);
@@ -1107,7 +1108,7 @@ public sealed class AutomationService(
         var first = holds.FirstOrDefault();
         return new AutomationResponse(
             a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, workflowName,
-            AutomationRun.RunsNow(a), a.IsDebugMode, a.CreatedByUserId,
+            a.IsEnabled && holds.Length == 0, a.IsDebugMode, a.CreatedByUserId,
             a.CreatedAtUtc, a.UpdatedAtUtc,
             a.InputParametersJson,
             a.Triggers.Select(t => MapTriggerResponse(t, missing)).ToArray(),

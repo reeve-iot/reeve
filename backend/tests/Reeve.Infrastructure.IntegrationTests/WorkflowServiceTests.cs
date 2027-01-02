@@ -26,6 +26,8 @@ using System.Text.Json;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.Workflows;
 using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 
@@ -741,7 +743,7 @@ public sealed class WorkflowServiceTests
         (await db.Automations.SingleAsync(row => row.Id == automationId)).SetEnabled(switchedOn, _now);
         await db.SaveChangesAsync();
         var events = new RecordedEvents();
-        await using var delivery = TestDbContextFactory.Create(db.Database.GetDbConnection().Database, ensureFresh: false);
+        await using var delivery = TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}", ensureFresh: false);
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db, events), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock);
         await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, CancellationToken.None);
         (await RunsAsync(db, automationId)).Should().BeFalse();
@@ -796,7 +798,7 @@ public sealed class WorkflowServiceTests
         + "{\"name\":\"Note\",\"displayName\":\"Note\",\"type\":\"String\",\"isRequired\":false}]";
 
     private async Task<InputsStage> HeldForInputsAsync(string name, string declared = RoomParameter, string inputs = Hall,
-        string published = RoomAndTargetParameters)
+        string published = RoomAndTargetParameters, bool switchedOff = false)
     {
         var db = TestDbContextFactory.Create(name);
         var userId = Guid.NewGuid();
@@ -812,6 +814,8 @@ public sealed class WorkflowServiceTests
         var automations = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), findings: new ObjectFindings(db, events), events: events,
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
+        if (switchedOff)
+            await automations.SetEnabledAsync(userId, automationId, false);
         await workflows.UpdateWorkflowAsync(userId, workflow.Id,
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, published, null, AutoPublish: true));
         (await RunsAsync(db, automationId)).Should().BeFalse();
@@ -955,9 +959,136 @@ public sealed class WorkflowServiceTests
         var saved = await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
             new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, "{\"Room\":\"hall\",\"Target\":21}"));
 
-        saved.IsEnabled.Should().BeTrue();
         saved.Holds.Should().BeEmpty();
+        saved.IsEnabled.Should().BeTrue();
         (await ResumedAsync(stage)).Should().Be(1);
+        stage.Events.Of<AutomationHoldsChanged>().SelectMany(happened => happened.Resumed).Should().Equal(stage.AutomationId);
+        (await OpenDisabledAlertsAsync(stage)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_save_a_rename_and_the_switch_keep_an_inputs_hold_they_do_not_fix()
+    {
+        var stage = await HeldForInputsAsync(nameof(A_save_a_rename_and_the_switch_keep_an_inputs_hold_they_do_not_fix));
+
+        foreach (var change in new Func<Task>[]
+                 {
+                     () => stage.Automations.AddTriggerAsync(stage.UserId, stage.AutomationId,
+                         new CreateAutomationTriggerRequest("Cron", """{"cronExpression":"0 12 * * *"}""")),
+                     () => stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+                         new UpdateAutomationRequest("Renamed", null, stage.WorkflowId, Hall)),
+                     () => stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+                         new UpdateAutomationRequest("Renamed", null, stage.WorkflowId, "{\"Room\":\"attic\"}")),
+                     () => stage.Automations.SetEnabledAsync(stage.UserId, stage.AutomationId, false),
+                     () => stage.Automations.SetEnabledAsync(stage.UserId, stage.AutomationId, true),
+                 })
+        {
+            stage.Db.ChangeTracker.Clear();
+            await change();
+
+            (await HeldForAsync(stage)).Should().Equal(AutomationDisabledReasons.WorkflowInputsChanged);
+        }
+
+        (await ResumedAsync(stage)).Should().Be(0);
+        stage.Events.Of<AutomationHoldsChanged>().SelectMany(happened => happened.Resumed).Should().BeEmpty();
+        (await OpenDisabledAlertsAsync(stage)).Should().ContainSingle().Which.Should().Contain("Target level");
+    }
+
+    [Fact]
+    public async Task A_switched_off_automation_gets_and_loses_an_inputs_hold_without_an_alert()
+    {
+        var stage = await HeldForInputsAsync(
+            nameof(A_switched_off_automation_gets_and_loses_an_inputs_hold_without_an_alert), switchedOff: true);
+        (await HeldForAsync(stage)).Should().Equal(AutomationDisabledReasons.WorkflowInputsChanged);
+        (await OpenDisabledAlertsAsync(stage)).Should().BeEmpty();
+
+        await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, "{\"Room\":\"hall\",\"Target\":21}"));
+
+        (await HeldForAsync(stage)).Should().BeEmpty();
+        (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeFalse();
+        (await OpenDisabledAlertsAsync(stage)).Should().BeEmpty();
+        (await stage.Db.AlertRows.AsNoTracking().CountAsync(row => row.Kind.StartsWith("automation."))).Should().Be(0);
+        (await stage.Db.AuditEntries.CountAsync(entry => entry.EventType == "automation.disabled"
+            || entry.EventType == "automation.resumed")).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(AutomationDisabledReasons.DeviceModel, true)]
+    [InlineData(AutomationDisabledReasons.DeviceModel, false)]
+    [InlineData(AutomationDisabledReasons.DeviceRemoved, true)]
+    [InlineData(AutomationDisabledReasons.DeviceRemoved, false)]
+    public async Task Of_an_inputs_hold_and_a_device_hold_a_save_fixes_one_and_the_alert_names_the_other(string device, bool fixesInputs)
+    {
+        var stage = await HeldForInputsAsync(
+            nameof(Of_an_inputs_hold_and_a_device_hold_a_save_fixes_one_and_the_alert_names_the_other) + device + fixesInputs);
+        var (lamp, other, triggerId) = await HoldForDeviceAsync(stage, device);
+        (await HeldForAsync(stage)).Should().BeEquivalentTo(device, AutomationDisabledReasons.WorkflowInputsChanged);
+        stage.Db.ChangeTracker.Clear();
+
+        if (fixesInputs)
+            await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+                new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, "{\"Room\":\"hall\",\"Target\":21}"));
+        else
+            await stage.Automations.UpdateTriggerAsync(stage.UserId, stage.AutomationId, triggerId,
+                new UpdateAutomationTriggerRequest("StateChange",
+                    $$"""{"deviceId":"{{other}}","canonicalCapabilityKey":"light.isOn","toValue":"true"}"""));
+
+        var remaining = fixesInputs ? device : AutomationDisabledReasons.WorkflowInputsChanged;
+        (await HeldForAsync(stage)).Should().Equal(remaining);
+        (await ResumedAsync(stage)).Should().Be(0);
+        var detail = (await stage.Db.AutomationHolds.AsNoTracking().SingleAsync(hold => hold.AutomationId == stage.AutomationId)).Detail;
+        (await OpenDisabledAlertsAsync(stage)).Should().ContainSingle()
+            .Which.Should().EndWith($": {AutomationDisabledReasons.Explain(remaining, detail)}.");
+        lamp.Should().NotBe(other);
+    }
+
+    private async Task<(Guid Lamp, Guid Other, Guid TriggerId)> HoldForDeviceAsync(InputsStage stage, string reason)
+    {
+        var lamp = await ModelFindingSaveScanTests.SeedDeviceAsync(stage.Db, "light.isOn");
+        var other = await ModelFindingSaveScanTests.SeedDeviceAsync(stage.Db, "light.isOn");
+        var key = reason == AutomationDisabledReasons.DeviceModel ? "light.brightness" : "light.isOn";
+        var trigger = new AutomationTrigger(Guid.NewGuid(), stage.AutomationId, "StateChange",
+            $$"""{"deviceId":"{{lamp}}","canonicalCapabilityKey":"{{key}}","toValue":"true"}""", true, _now);
+        await stage.Db.AutomationTriggers.Where(row => row.AutomationId == stage.AutomationId).ExecuteDeleteAsync();
+        stage.Db.ChangeTracker.Clear();
+        stage.Db.AutomationTriggers.Add(trigger);
+        await stage.Db.SaveChangesAsync();
+        if (reason == AutomationDisabledReasons.DeviceModel)
+        {
+            await new DeviceModelRevalidator(new EfDeviceModelFindingStore(stage.Db, stage.Events),
+                    [new AutomationTriggerReferenceSource(stage.Db)], _clock)
+                .RevalidateDeviceAsync(lamp, RevalidationMode.Structural, null, null, CancellationToken.None);
+        }
+        else
+        {
+            await using (var transaction = await stage.Db.Database.BeginTransactionAsync())
+            {
+                var removed = await stage.Db.LogicalDevices.Include(row => row.Sources).SingleAsync(row => row.Id == lamp);
+                await LogicalDeviceRemoval.RemoveRowsAsync(stage.Db, stage.Events, removed, CancellationToken.None);
+                await transaction.CommitAsync();
+            }
+
+            stage.Db.ChangeTracker.Clear();
+            var devices = DeviceState.Load([], DeviceState.Load([new DeviceRow(lamp, "Hall lamp", "Light", null, [])]));
+            await new AutomationHoldSweep(stage.Db, stage.Events, new FakeConfigView<DeviceState>(devices), _clock)
+                .RunAsync(CancellationToken.None);
+        }
+
+        return (lamp, other, trigger.Id);
+    }
+
+    private static async Task<IReadOnlyList<string>> HeldForAsync(InputsStage stage) =>
+        await stage.Db.AutomationHolds.AsNoTracking().Where(hold => hold.AutomationId == stage.AutomationId)
+            .Select(hold => hold.Reason).ToListAsync();
+
+    private async Task<List<string>> OpenDisabledAlertsAsync(InputsStage stage)
+    {
+        stage.Db.ChangeTracker.Clear();
+        await stage.Events.DeliverAsync(stage.Db, _now);
+        return await stage.Db.AlertRows.AsNoTracking()
+            .Where(row => row.Kind == "automation.disabled" && row.State == Reeve.Domain.Alerts.AlertState.Open)
+            .Select(row => row.Message).ToListAsync();
     }
 
     private const string RoomAndOptionalNoteParameters =
